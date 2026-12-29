@@ -135,3 +135,9 @@ SMTP 模式支持 `starttls` 和 `tls`。保存只校验配置，不执行连接
 向 `POST /api/admin/payment-reviews/{id}` 提交 `action`、当前 `revision` 和 2 至 300 字的 `reason`。先用 `start` 将 `open` 转为 `checking`，再用 `return` 将 `checking` 转为 `returned`。状态不符或版本过期返回 HTTP 409 和 `review_conflict`，重新读取后再确认。两步均记录审计。仅处理未入账的模拟回执，不触发资金操作。
 
 订单的 `reviewPending` 包括待核对和核对中两类，`reviewReturned` 为已模拟退回数。已交付的订单可以同时有额外回执待核对。
+
+## 订单进度
+
+`GET /api/orders/{id}/events` 仅限本人。访问他人的订单和不存在的订单均返回 HTTP 404。管理员可通过 `GET /api/admin/orders/{id}/events` 查询指定订单。客服授权不包含这个接口。
+
+两个接口均按事件写入顺序倒序返回，每页最多 30 条。将非空的 `nextBefore` 原样传给 `before` 获取更早的记录。每条记录只含 `kind` 和 `createdAt`，覆盖下单、取消、入账、付款核对和交付进度。没有历史记录时返回空数组，不用订单现状推断过去事件。订单是否已经超时以订单接口返回的状态为准。

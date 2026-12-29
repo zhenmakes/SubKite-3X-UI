@@ -15,6 +15,7 @@ import { operations, query, refresh, setSession, useOrder, useSite, type Order, 
 import { dateTime, formatGB, fullLink, kindText, money } from './domain'
 import { credentials } from './credentials'
 import { reviewSummary } from './review-text'
+import { OrderTimeline } from './order-timeline'
 import { hide, show, useOverlay, type PurchaseIntent } from './overlay'
 import { Button, Details, Failure, LineStatus, Loader, Modal, Notice, Status } from './ui'
 
@@ -157,6 +158,7 @@ function Checkout({user, id}: {user: User; id: string}) {
           </Link></Button> :
           <Button className="w-full" variant="outline" onClick={hide}>返回</Button>}
       </div>
+      <OrderTimeline user={user} order={order}/>
     </>}
   </Modal>
 }

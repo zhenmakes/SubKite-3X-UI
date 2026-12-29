@@ -1,0 +1,121 @@
+// SubKite  Copyright (C) 2026  zhenmakes
+// Licensed under AGPLNC-1.0 (PerryLink edition, revised 2026-12-21;
+// LicenseRef-PerryLink-AGPLNC-1.0).
+// See LICENSE and NOTICE for the full terms.  No license is granted to
+// Anthropic, PBC or any other Excluded Party.  There is NO WARRANTY.
+
+import { expect, test, type Page } from '@playwright/test'
+import { randomUUID } from 'node:crypto'
+import type { Order } from '../src/api/client'
+
+function timeline(page: Page) {
+  return page.getByRole('dialog').getByRole('region', {name: '订单进度'})
+}
+
+test('订单进度在模拟支付和交付后自动更新，管理员从全部订单查看相同记录', async ({page, browser, baseURL}) => {
+  const headers = {'X-Requested-With': 'XMLHttpRequest'}
+  const data = {email: randomUUID() + '@example.test', password: randomUUID()}
+  expect((await page.request.post('/api/auth/register', {headers, data})).ok()).toBe(true)
+  const response = await page.request.post('/api/orders', {headers, data: {kind: 'purchase', planId: 'duo', requestId: randomUUID()}})
+  expect(response.ok()).toBe(true)
+  const {id} = await response.json()
+  await page.goto('/orders')
+  await page.getByRole('button', {name: '去支付'}).click()
+  const events = timeline(page)
+  await expect(events.getByText('订单已创建')).toBeVisible()
+  await page.getByRole('button', {name: '模拟支付'}).click()
+  const labels = ['模拟交付已完成', '模拟付款已入账', '订单已创建']
+  await expect(events.locator('li span')).toHaveText(labels)
+  await expect(events.locator('time').first()).toHaveText(/\d{2}:\d{2}:\d{2}$/)
+  const email = process.env.SUBKITE_TEST_ADMIN_EMAIL
+  const password = process.env.SUBKITE_TEST_ADMIN_PASSWORD
+  if (!email || !password) return
+  const context = await browser.newContext({baseURL})
+  try {
+    const admin = await context.newPage()
+    expect((await admin.request.post('/api/auth/login', {headers, data: {email, password}})).ok()).toBe(true)
+    await admin.goto('/admin')
+    await admin.getByRole('button', {name: '全部订单'}).click()
+    await admin.getByRole('searchbox').fill(id)
+    await admin.getByRole('row').filter({hasText: id}).getByRole('button', {name: '查看进度'}).press('Enter')
+    await expect(timeline(admin).locator('li span')).toHaveText(labels)
+  } finally {
+    await context.close()
+  }
+})
+
+test('订单进度空态与错误可恢复，游标分页保留前页，用户和管理员记录隔离', async ({page}) => {
+  const createdAt = '2026-12-01T03:04:05Z'
+  const order: Order = {
+    id: 'example', kind: 'purchase', status: 'delivered', planName: '测试套餐', currency: 'CNY',
+    amountMinor: '1000', createdAt, payBefore: '', reviewPending: 0, reviewReturned: 1, subscriptionId: 'sample', lines: [],
+  }
+  const before = '9007199254740999'
+  let phase: 'error' | 'empty' | 'ready' = 'error'
+  let failed = false
+  const kinds = ['payment.returned', 'payment.checking', 'payment.review', 'delivery.delivered',
+    'delivery.failed', 'delivery.retry', 'delivery.partial', 'unknown.private']
+  const items = Array.from({length: 30}, (_, i) => ({kind: kinds[i % kinds.length], createdAt}))
+  await page.route('/api/**', route => {
+    const {pathname, searchParams} = new URL(route.request().url())
+    const json = (data: unknown, status = 200) => route.fulfill({json: data, status})
+    if (pathname === '/api/setup') return json({initialized: true, database: 'sqlite'})
+    if (pathname === '/api/site') return json({siteName: 'SubKite', registrationEnabled: true})
+    if (pathname === '/api/me') return json({id: 'admin', role: 'admin', email: 'test@example.test'})
+    if (pathname === '/api/notifications/unread') return json({unreadCount: 0})
+    if (pathname === '/api/admin/overview') return json({
+      database: 'sqlite', users: 1, disabledUsers: 0, activeSubscriptions: 1, activePlans: 1, orders: 1,
+      paidOrders: 1, attentionOrders: 0, revenueMinor: '1000',
+    })
+    if (pathname === '/api/orders' || pathname === '/api/admin/orders') return json([order])
+    if (pathname === '/api/orders/example') return json(order)
+    if (pathname === '/api/admin/orders/example/events') {
+      return json({items: [{kind: 'order.cancelled', createdAt}], nextBefore: ''})
+    }
+    if (pathname === '/api/orders/example/events') {
+      if (phase === 'error') return json({code: 'unavailable', message: '暂时无法读取进度'}, 503)
+      if (phase === 'empty') return json({items: [], nextBefore: ''})
+      if (searchParams.has('before')) {
+        expect(searchParams.get('before')).toBe(before)
+        if (!failed) {
+          failed = true
+          return json({code: 'unavailable', message: '加载失败'}, 503)
+        }
+        return json({items: [{kind: 'order.created', createdAt}], nextBefore: ''})
+      }
+      return json({items, nextBefore: before})
+    }
+    return json([])
+  })
+  await page.goto('/orders')
+  await page.getByRole('button', {name: '详情'}).click()
+  const events = timeline(page)
+  const retry = events.getByRole('button', {name: '重试'})
+  await expect(events.getByRole('alert')).toContainText('暂时无法读取进度')
+  phase = 'empty'
+  await retry.click()
+  await expect(events.getByText('暂无进度记录')).toBeVisible()
+  phase = 'ready'
+  await events.getByRole('button', {name: '刷新订单进度'}).press('Enter')
+  const rows = events.getByRole('listitem')
+  await expect(rows).toHaveCount(30)
+  await expect(rows.first()).toContainText('已模拟退回')
+  await expect(events).not.toContainText('unknown.private')
+  await page.setViewportSize({width: 320, height: 780})
+  const more = events.getByRole('button', {name: '加载更早记录'})
+  await more.click()
+  await expect(retry).toBeVisible()
+  await expect(rows).toHaveCount(30)
+  await retry.click()
+  await expect(rows).toHaveCount(31)
+  await expect(rows.last()).toContainText('订单已创建')
+  await expect(rows.last()).toBeFocused()
+  await expect(more).toHaveCount(0)
+  expect(await page.getByRole('dialog').evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true)
+  await page.keyboard.press('Escape')
+  await page.getByRole('link', {name: '运营管理'}).click()
+  await page.getByRole('button', {name: '全部订单'}).click()
+  await page.getByRole('button', {name: '查看进度'}).click()
+  await expect(rows).toHaveCount(1)
+  await expect(rows.first()).toContainText('订单已取消')
+})

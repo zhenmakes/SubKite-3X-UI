@@ -29,14 +29,16 @@ export function money(minor: string, currency: string) {
   return `${symbol}${n / 100n}.${String(n % 100n).padStart(2, '0')}`
 }
 
-const dateFmt = new Intl.DateTimeFormat('zh-CN', {
+const dateOptions: Intl.DateTimeFormatOptions = {
   year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit',
   hourCycle: 'h23',
-})
-export function dateTime(value: string) {
+}
+const dateFmt = new Intl.DateTimeFormat('zh-CN', dateOptions)
+const secondsFmt = new Intl.DateTimeFormat('zh-CN', {...dateOptions, second: '2-digit'})
+export function dateTime(value: string, seconds = false) {
   const date = new Date(value)
   if (!value || !Number.isFinite(date.getTime()) || date.getFullYear() < 1970) return '待确认'
-  return dateFmt.format(date)
+  return (seconds ? secondsFmt : dateFmt).format(date)
 }
 
 // Refresh just after the first expiry, with a periodic check for remote sign-outs.

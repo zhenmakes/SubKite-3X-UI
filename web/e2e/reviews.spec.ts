@@ -37,6 +37,7 @@ async function mockSite(page: Page, role: string) {
     if (path === '/api/orders' || path === '/api/admin/orders') return json([order, returned])
     if (path === '/api/orders/' + order.id) return json(order)
     if (path === '/api/orders/' + returned.id) return json(returned)
+    if (path.endsWith('/events')) return json({items: [], nextBefore: ''})
     if (path === '/api/admin/tickets') return json({items: [], nextBefore: '', waitingCount: 0})
     return json([])
   })

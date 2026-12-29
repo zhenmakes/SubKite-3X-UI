@@ -326,6 +326,22 @@ type Order struct {
 	SubscriptionID string `json:"subscriptionId"`
 }
 
+// OrderEvent defines model for OrderEvent.
+type OrderEvent struct {
+	CreatedAt string `json:"createdAt"`
+
+	// Kind order.created、order.cancelled、payment.applied、payment.review、payment.checking、payment.returned、delivery.partial、delivery.failed、delivery.retry 或 delivery.delivered
+	Kind string `json:"kind"`
+}
+
+// OrderEventPage defines model for OrderEventPage.
+type OrderEventPage struct {
+	Items []OrderEvent `json:"items"`
+
+	// NextBefore 更早一页的 before，末页为空字符串
+	NextBefore string `json:"nextBefore"`
+}
+
 // Panel defines model for Panel.
 type Panel struct {
 	CheckStatus PanelCheckStatus `json:"checkStatus"`
@@ -796,6 +812,11 @@ type LineWrite = LineInput
 // PanelWrite defines model for PanelWrite.
 type PanelWrite = PanelInput
 
+// AdminOrderEventsParams defines parameters for AdminOrderEvents.
+type AdminOrderEventsParams struct {
+	Before *string `form:"before,omitempty" json:"before,omitempty"`
+}
+
 // AdminPaymentReviewsParams defines parameters for AdminPaymentReviews.
 type AdminPaymentReviewsParams struct {
 	Before  *string `form:"before,omitempty" json:"before,omitempty"`
@@ -819,6 +840,11 @@ type ListNotificationsParams struct {
 
 	// Unread 只查询未读消息，默认包含已读
 	Unread *bool `form:"unread,omitempty" json:"unread,omitempty"`
+}
+
+// ListOrderEventsParams defines parameters for ListOrderEvents.
+type ListOrderEventsParams struct {
+	Before *string `form:"before,omitempty" json:"before,omitempty"`
 }
 
 // ListTicketsParams defines parameters for ListTickets.
@@ -934,6 +960,9 @@ type ServerInterface interface {
 	// AdminOrders 管理员查询订单
 	// (GET /api/admin/orders)
 	AdminOrders(w http.ResponseWriter, r *http.Request)
+	// AdminOrderEvents 管理员按记录倒序查看指定订单的进度，每页最多 30 条
+	// (GET /api/admin/orders/{id}/events)
+	AdminOrderEvents(w http.ResponseWriter, r *http.Request, id ResourceID, params AdminOrderEventsParams)
 	// RetryOrder 管理员按原订单重试交付
 	// (POST /api/admin/orders/{id}/retry)
 	RetryOrder(w http.ResponseWriter, r *http.Request, id string)
@@ -1060,6 +1089,9 @@ type ServerInterface interface {
 	// CancelOrder 取消本人未支付的订单
 	// (POST /api/orders/{id}/cancel)
 	CancelOrder(w http.ResponseWriter, r *http.Request, id string)
+	// ListOrderEvents 用户按记录倒序查看本人订单的进度，每页最多 30 条
+	// (GET /api/orders/{id}/events)
+	ListOrderEvents(w http.ResponseWriter, r *http.Request, id ResourceID, params ListOrderEventsParams)
 	// PayOrder 模拟支付本人订单，仅限本地演示
 	// (POST /api/orders/{id}/pay)
 	PayOrder(w http.ResponseWriter, r *http.Request, id string)
@@ -1131,6 +1163,12 @@ func (_ Unimplemented) RemoveLine(w http.ResponseWriter, r *http.Request, code L
 // AdminOrders 管理员查询订单
 // (GET /api/admin/orders)
 func (_ Unimplemented) AdminOrders(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// AdminOrderEvents 管理员按记录倒序查看指定订单的进度，每页最多 30 条
+// (GET /api/admin/orders/{id}/events)
+func (_ Unimplemented) AdminOrderEvents(w http.ResponseWriter, r *http.Request, id ResourceID, params AdminOrderEventsParams) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -1386,6 +1424,12 @@ func (_ Unimplemented) CancelOrder(w http.ResponseWriter, r *http.Request, id st
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
+// ListOrderEvents 用户按记录倒序查看本人订单的进度，每页最多 30 条
+// (GET /api/orders/{id}/events)
+func (_ Unimplemented) ListOrderEvents(w http.ResponseWriter, r *http.Request, id ResourceID, params ListOrderEventsParams) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
 // PayOrder 模拟支付本人订单，仅限本地演示
 // (POST /api/orders/{id}/pay)
 func (_ Unimplemented) PayOrder(w http.ResponseWriter, r *http.Request, id string) {
@@ -1560,6 +1604,48 @@ func (siw *ServerInterfaceWrapper) AdminOrders(w http.ResponseWriter, r *http.Re
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.AdminOrders(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// AdminOrderEvents operation middleware
+func (siw *ServerInterfaceWrapper) AdminOrderEvents(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id ResourceID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", chi.URLParam(r, "id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params AdminOrderEventsParams
+
+	// ------------- Optional query parameter "before" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "before", r.URL.Query(), &params.Before, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "before"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "before", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.AdminOrderEvents(w, r, id, params)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -2494,6 +2580,48 @@ func (siw *ServerInterfaceWrapper) CancelOrder(w http.ResponseWriter, r *http.Re
 	handler.ServeHTTP(w, r)
 }
 
+// ListOrderEvents operation middleware
+func (siw *ServerInterfaceWrapper) ListOrderEvents(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id ResourceID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", chi.URLParam(r, "id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ListOrderEventsParams
+
+	// ------------- Optional query parameter "before" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "before", r.URL.Query(), &params.Before, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "before"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "before", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListOrderEvents(w, r, id, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // PayOrder operation middleware
 func (siw *ServerInterfaceWrapper) PayOrder(w http.ResponseWriter, r *http.Request) {
 
@@ -2928,6 +3056,12 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 	})
 	r.Group(func(r chi.Router) {
 		r.Post(options.BaseURL+"/api/notifications/read-all", wrapper.ReadAllNotifications)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/api/orders/{id}/events", wrapper.ListOrderEvents)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/api/admin/orders/{id}/events", wrapper.AdminOrderEvents)
 	})
 	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/api/orders", wrapper.ListOrders)

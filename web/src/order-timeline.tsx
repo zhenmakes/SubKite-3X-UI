@@ -1,0 +1,78 @@
+// SubKite  Copyright (C) 2026  zhenmakes
+// Licensed under AGPLNC-1.0 (PerryLink edition, revised 2026-12-21;
+// LicenseRef-PerryLink-AGPLNC-1.0).
+// See LICENSE and NOTICE for the full terms.  No license is granted to
+// Anthropic, PBC or any other Excluded Party.  There is NO WARRANTY.
+
+import { useRef } from 'react'
+import { History, RefreshCw } from 'lucide-react'
+import { refresh, useOrderEvents, type Order, type User } from './api/client'
+import { dateTime, money } from './domain'
+import { Button, Details, Failure, Modal, Status } from './ui'
+import './order-timeline.css'
+
+const labels: Record<string, string> = {
+  'order.created': '订单已创建',
+  'order.cancelled': '订单已取消',
+  'payment.applied': '模拟付款已入账',
+  'payment.review': '异常款项待核对',
+  'payment.checking': '已开始核对异常款项',
+  'payment.returned': '异常款项已模拟退回',
+  'delivery.partial': '订单交付待重试',
+  'delivery.failed': '订单交付失败',
+  'delivery.retry': '已安排重新交付',
+  'delivery.delivered': '模拟交付已完成',
+}
+
+function eventTone(kind: string) {
+  if (kind === 'delivery.delivered' || kind === 'payment.applied') return 'success'
+  if (['delivery.failed', 'delivery.partial', 'payment.review'].includes(kind)) return 'attention'
+  return 'normal'
+}
+
+export function OrderTimeline({user, order, admin = false}: {user: User; order: Order; admin?: boolean}) {
+  const events = useOrderEvents(user, order, admin)
+  const items = events.data?.pages.flatMap(page => page.items) ?? []
+  const rows = useRef<HTMLOListElement>(null)
+  const loadEarlier = async () => {
+    const page = await events.fetchNextPage()
+    if (page.isSuccess) requestAnimationFrame(() => {
+      const first = rows.current?.children.item(items.length)
+      if (first instanceof HTMLElement) first.focus()
+    })
+  }
+  return <section className="order-timeline" aria-label="订单进度">
+    <header>
+      <h3><History size={16} aria-hidden/>订单进度
+        {items.length > 5 && <small className="dimmed font-normal">已加载 {items.length} 条</small>}
+      </h3>
+      <button type="button" className="help-link" aria-label="刷新订单进度" onClick={() => refresh()} disabled={events.isFetching}>
+        <RefreshCw size={14} className={events.isFetching ? 'animate-spin' : ''} aria-hidden/>刷新
+      </button>
+    </header>
+    {events.isPending ? <p role="status">正在加载订单进度…</p>
+      : events.error && !events.isFetchNextPageError ? <Failure error={events.error} retry={events.refetch}/>
+      : !items.length ? <p role="status">暂无进度记录</p> : <>
+        <ol ref={rows} tabIndex={items.length > 5 ? 0 : undefined} aria-label="按时间倒序排列的进度记录">
+          {items.map(({kind, createdAt}, index) => <li data-tone={eventTone(kind)} key={index} tabIndex={-1}>
+            <span>{Object.hasOwn(labels, kind) ? labels[kind] : '订单状态已更新'}</span>
+            <time dateTime={createdAt}>{dateTime(createdAt, true)}</time>
+          </li>)}
+        </ol>
+        {events.isFetchNextPageError && <Failure error={events.error} retry={loadEarlier}/>}
+        {events.hasNextPage && !events.isFetchNextPageError && <Button variant="plain" size="sm" className="w-full"
+          disabled={events.isFetching} loading={events.isFetchingNextPage}
+          onClick={loadEarlier}>加载更早记录</Button>}
+      </>}
+  </section>
+}
+
+export function AdminProgress({user, order, close}: {user: User; order: Order; close: () => void}) {
+  return <Modal title="订单详情" description={order.planName + ' · ' + order.id} close={close}>
+    <Details rows={[
+      ['订单状态', <Status value={order.status}/>],
+      ['订单金额', money(order.amountMinor, order.currency)],
+    ]}/>
+    <OrderTimeline user={user} order={order} admin/>
+  </Modal>
+}

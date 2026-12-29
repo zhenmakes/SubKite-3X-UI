@@ -497,6 +497,42 @@ paths:
           $ref: '#/components/responses/NotificationRead'
         default:
           $ref: '#/components/responses/ApiError'
+  /api/orders/{id}/events:
+    get:
+      operationId: ListOrderEvents
+      summary: 用户按记录倒序查看本人订单的进度，每页最多 30 条
+      parameters:
+        - $ref: '#/components/parameters/ResourceID'
+        - name: before
+          in: query
+          schema: {type: string}
+      responses:
+        '200':
+          description: 仅返回公开事件和发生时间
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OrderEventPage'
+        default:
+          $ref: '#/components/responses/ApiError'
+  /api/admin/orders/{id}/events:
+    get:
+      operationId: AdminOrderEvents
+      summary: 管理员按记录倒序查看指定订单的进度，每页最多 30 条
+      parameters:
+        - $ref: '#/components/parameters/ResourceID'
+        - name: before
+          in: query
+          schema: {type: string}
+      responses:
+        '200':
+          description: 仅返回公开事件和发生时间
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OrderEventPage'
+        default:
+          $ref: '#/components/responses/ApiError'
   /api/orders:
     get:
       operationId: ListOrders
@@ -1654,6 +1690,23 @@ components:
         action: {type: string, description: start 开始核对，return 模拟退回未入账的款项}
         reason: {type: string, minLength: 2, maxLength: 300}
         revision: {type: integer, minimum: 1}
+    OrderEvent:
+      type: object
+      required: [kind, createdAt]
+      properties:
+        kind:
+          type: string
+          description: 'order.created、order.cancelled、payment.applied、payment.review、payment.checking、payment.returned、delivery.partial、delivery.failed、delivery.retry 或 delivery.delivered'
+        createdAt: {type: string}
+    OrderEventPage:
+      type: object
+      required: [items, nextBefore]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/OrderEvent'
+        nextBefore: {type: string, description: 更早一页的 before，末页为空字符串}
     Order:
       type: object
       required: [id, kind, status, planName, amountMinor, currency, createdAt, payBefore, subscriptionId, lines, reviewPending, reviewReturned]

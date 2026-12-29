@@ -232,6 +232,23 @@ export function useOrders(user: User, admin = false) {
   })
 }
 
+export function useOrderEvents(user: User, order: Order, admin: boolean) {
+  return useInfiniteQuery({
+    // Reload the latest page when payment, delivery or review status changes.
+    queryKey: ['order-events', user.id, admin, order.id, order.status, order.reviewPending, order.reviewReturned],
+    enabled: !admin || user.role === 'admin',
+    initialPageParam: '',
+    queryFn: ({pageParam, signal}) => {
+      const params = {path: {id: order.id}, query: {before: pageParam || undefined}}
+      return admin ? unwrap(api.GET('/api/admin/orders/{id}/events', {params, signal}))
+        : unwrap(api.GET('/api/orders/{id}/events', {params, signal}))
+    },
+    getNextPageParam: page => page.nextBefore || undefined,
+    staleTime: 0,
+    gcTime: 0,
+  })
+}
+
 export function useOrder(user: User, id: string) {
   return useQuery({
     queryKey: ['order', user.id, id],
@@ -257,7 +274,7 @@ export function useSubscriptions(user: User, admin = false) {
 
 export function refresh() {
   return query.invalidateQueries({predicate: q =>
-    ['orders', 'subscriptions', 'order', 'admin', 'plans', 'notifications', 'sessions', 'tickets', 'ticket', 'ticket-context']
+    ['orders', 'subscriptions', 'order', 'order-events', 'admin', 'plans', 'notifications', 'sessions', 'tickets', 'ticket', 'ticket-context']
       .includes(String(q.queryKey[0]))})
 }
 

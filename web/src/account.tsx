@@ -15,6 +15,7 @@ import { Admin } from './admin'
 import { Notifications } from './notifications'
 import { Security } from './security'
 import { Tickets } from './tickets'
+import { AdminProgress } from './order-timeline'
 import { canReportUsage } from './usage-input'
 import { UsageReport } from './usage-report'
 import { reviewSummary } from './review-text'
@@ -138,6 +139,7 @@ function Subscriptions({user}: {user: User}) {
 
 function Orders({user, reviews}: {user: User; reviews?: (orderId: string) => void}) {
   const admin = !!reviews
+  const [selected, setSelected] = useState('')
   const orders = useOrders(user, admin)
   if (orders.error) return <Failure error={orders.error} retry={orders.refetch}/>
   if (orders.isPending) return <Loader/>
@@ -155,14 +157,19 @@ function Orders({user, reviews}: {user: User; reviews?: (orderId: string) => voi
       : {header: '下单时间', accessorFn: o => dateTime(o.createdAt)},
     {header: '状态', accessorKey: 'status', cell: ({row}) => <Status value={row.original.status}/>},
     {header: '操作', id: 'actions', cell: ({row: { original: o }}) =>
-      reviews ? isRetryable(o.status) || reviewSummary(o) ? <div className="actions justify-end">
+      reviews ? <div className="actions justify-end">
+        <button className="text-link" onClick={() => setSelected(o.id)}>查看进度</button>
         {reviewSummary(o) && <button className="text-link" onClick={() => reviews(o.id)}>查看核对</button>}
         {isRetryable(o.status) && <button className="text-link"
           onClick={() => show({view: 'review', record: o, action: 'retry'})}>重新交付</button>}
-      </div> : '—'
+      </div>
         : <ViewAction onClick={() => show({view: 'order', id: o.id})}>{o.status === 'pending' ? '去支付' : '详情'}</ViewAction>},
   ]
-  return <Records rows={orders.data} columns={columns} placeholder="搜索订单号或购买项目" label={admin ? '全部订单' : '订单记录'}/>
+  const current = selected && orders.data.find(o => o.id === selected)
+  return <>
+    <Records rows={orders.data} columns={columns} placeholder="搜索订单号或购买项目" label={admin ? '全部订单' : '订单记录'}/>
+    {admin && current && <AdminProgress user={user} order={current} close={() => setSelected('')}/>}
+  </>
 }
 
 function AdminSubscriptions({user}: {user: User}) {

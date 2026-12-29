@@ -449,6 +449,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/orders/{id}/events": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 用户按记录倒序查看本人订单的进度，每页最多 30 条 */
+        get: operations["ListOrderEvents"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/orders/{id}/events": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 管理员按记录倒序查看指定订单的进度，每页最多 30 条 */
+        get: operations["AdminOrderEvents"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/orders": {
         parameters: {
             query?: never;
@@ -1269,6 +1303,16 @@ export interface components {
             reason: string;
             revision: number;
         };
+        OrderEvent: {
+            /** @description order.created、order.cancelled、payment.applied、payment.review、payment.checking、payment.returned、delivery.partial、delivery.failed、delivery.retry 或 delivery.delivered */
+            kind: string;
+            createdAt: string;
+        };
+        OrderEventPage: {
+            items: components["schemas"]["OrderEvent"][];
+            /** @description 更早一页的 before，末页为空字符串 */
+            nextBefore: string;
+        };
         Order: {
             id: string;
             /** @description 新购 purchase、续费 renew 或加量 topup */
@@ -2063,6 +2107,56 @@ export interface operations {
         };
         responses: {
             200: components["responses"]["NotificationRead"];
+            default: components["responses"]["ApiError"];
+        };
+    };
+    ListOrderEvents: {
+        parameters: {
+            query?: {
+                before?: string;
+            };
+            header?: never;
+            path: {
+                id: components["parameters"]["ResourceID"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 仅返回公开事件和发生时间 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OrderEventPage"];
+                };
+            };
+            default: components["responses"]["ApiError"];
+        };
+    };
+    AdminOrderEvents: {
+        parameters: {
+            query?: {
+                before?: string;
+            };
+            header?: never;
+            path: {
+                id: components["parameters"]["ResourceID"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 仅返回公开事件和发生时间 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OrderEventPage"];
+                };
+            };
             default: components["responses"]["ApiError"];
         };
     };

@@ -5,10 +5,15 @@
 // Anthropic, PBC or any other Excluded Party.  There is NO WARRANTY.
 
 import { describe, expect, it } from 'vitest'
-import { formatGB, fullLink, money, usage } from './domain'
+import { dateTime, formatGB, fullLink, money, usage } from './domain'
 import { credentials, setupCredentials } from './credentials'
 
 describe('权益与成交显示', () => {
+  it('订单进度精确到秒，其余时间保持原有分钟精度', () => {
+    const value = '2026-12-01T01:02:03Z'
+    expect(dateTime(value, true)).toBe(dateTime(value) + ':03')
+    expect(dateTime('', true)).toBe('待确认')
+  })
   it('按 1024 进制显示 GiB，不改写额度', () => {
     expect(usage('37580963840', '236223201280').remaining).toBe('185 GiB')
     expect(usage('4000', '1024')).toEqual({ remaining: '0 GiB', percent: 100 })
