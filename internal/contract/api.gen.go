@@ -230,6 +230,33 @@ type Reason struct {
 	Reason string `json:"reason"`
 }
 
+// SetupRequest defines model for SetupRequest.
+type SetupRequest struct {
+	// Email 单一邮箱地址，最多 254 个 UTF-8 字节
+	Email string `json:"email"`
+
+	// Password 至少 8 个字符，最多 72 个 UTF-8 字节
+	Password string `json:"password"`
+
+	// Token 配置了安装令牌时须原样提供
+	Token *string `json:"token,omitempty"`
+}
+
+// SetupStatus defines model for SetupStatus.
+type SetupStatus struct {
+	// Database sqlite 或 postgres
+	Database string `json:"database"`
+
+	// Initialized 安装已完成，禁止重复创建首位管理员
+	Initialized bool `json:"initialized"`
+
+	// TokenRequired 创建管理员需要提供安装令牌
+	TokenRequired bool `json:"tokenRequired"`
+
+	// WebSetupAllowed 当前入口可使用网页向导
+	WebSetupAllowed bool `json:"webSetupAllowed"`
+}
+
 // Subscription defines model for Subscription.
 type Subscription struct {
 	ExpiresAt string `json:"expiresAt"`
@@ -299,6 +326,9 @@ type RegisterJSONRequestBody = Credentials
 
 // CreateOrderJSONRequestBody defines body for CreateOrder for application/json ContentType.
 type CreateOrderJSONRequestBody = Purchase
+
+// CompleteSetupJSONRequestBody defines body for CompleteSetup for application/json ContentType.
+type CompleteSetupJSONRequestBody = SetupRequest
 
 // IssueLinkJSONRequestBody defines body for IssueLink for application/json ContentType.
 type IssueLinkJSONRequestBody = LinkRequest
@@ -374,6 +404,12 @@ type ServerInterface interface {
 	// ListPlans 查询当前可选套餐
 	// (GET /api/plans)
 	ListPlans(w http.ResponseWriter, r *http.Request)
+	// GetSetup 查询首次安装状态和当前访问方式
+	// (GET /api/setup)
+	GetSetup(w http.ResponseWriter, r *http.Request)
+	// CompleteSetup 首次安装时创建管理员并建立会话
+	// (POST /api/setup)
+	CompleteSetup(w http.ResponseWriter, r *http.Request)
 	// ListSubscriptions 读取本人的订阅及用量
 	// (GET /api/subscriptions)
 	ListSubscriptions(w http.ResponseWriter, r *http.Request)
@@ -520,6 +556,18 @@ func (_ Unimplemented) PayOrder(w http.ResponseWriter, r *http.Request, id strin
 // ListPlans 查询当前可选套餐
 // (GET /api/plans)
 func (_ Unimplemented) ListPlans(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// GetSetup 查询首次安装状态和当前访问方式
+// (GET /api/setup)
+func (_ Unimplemented) GetSetup(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// CompleteSetup 首次安装时创建管理员并建立会话
+// (POST /api/setup)
+func (_ Unimplemented) CompleteSetup(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -974,6 +1022,34 @@ func (siw *ServerInterfaceWrapper) ListPlans(w http.ResponseWriter, r *http.Requ
 	handler.ServeHTTP(w, r)
 }
 
+// GetSetup operation middleware
+func (siw *ServerInterfaceWrapper) GetSetup(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetSetup(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// CompleteSetup operation middleware
+func (siw *ServerInterfaceWrapper) CompleteSetup(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.CompleteSetup(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // ListSubscriptions operation middleware
 func (siw *ServerInterfaceWrapper) ListSubscriptions(w http.ResponseWriter, r *http.Request) {
 
@@ -1128,6 +1204,12 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 		ErrorHandlerFunc:   options.ErrorHandlerFunc,
 	}
 
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/api/setup", wrapper.GetSetup)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/api/setup", wrapper.CompleteSetup)
+	})
 	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/api/plans", wrapper.ListPlans)
 	})

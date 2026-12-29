@@ -7,7 +7,7 @@
 openapi: 3.0.3
 info:
   title: SubKite 订阅管理 API
-  version: 0.4.0
+  version: 0.5.0
   license:
     name: AGPLNC-1.0 (PerryLink, 2026-12-21)
     url: https://github.com/PerryLink/agplnc/blob/main/LICENSE
@@ -22,6 +22,45 @@ servers:
 security:
   - session: []
 paths:
+  /api/setup:
+    get:
+      operationId: GetSetup
+      summary: 查询首次安装状态和当前访问方式
+      security: []
+      responses:
+        '200':
+          description: 首次安装状态，不返回凭据或数据库连接信息
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SetupStatus'
+        default:
+          $ref: '#/components/responses/ApiError'
+    post:
+      operationId: CompleteSetup
+      summary: 首次安装时创建管理员并建立会话
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SetupRequest'
+      responses:
+        '200':
+          description: 已完成首次安装，管理员会话已建立
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/User'
+        '403':
+          $ref: '#/components/responses/ApiError'
+        '409':
+          $ref: '#/components/responses/ApiError'
+        '429':
+          $ref: '#/components/responses/ApiError'
+        default:
+          $ref: '#/components/responses/ApiError'
   /api/plans:
     get:
       operationId: ListPlans
@@ -498,6 +537,31 @@ components:
           schema:
             $ref: '#/components/schemas/Error'
   schemas:
+    SetupStatus:
+      type: object
+      required: [initialized, database, tokenRequired, webSetupAllowed]
+      properties:
+        initialized:
+          type: boolean
+          description: 安装已完成，禁止重复创建首位管理员
+        database:
+          type: string
+          description: sqlite 或 postgres
+        tokenRequired:
+          type: boolean
+          description: 创建管理员需要提供安装令牌
+        webSetupAllowed:
+          type: boolean
+          description: 当前入口可使用网页向导
+    SetupRequest:
+      allOf:
+        - $ref: '#/components/schemas/Credentials'
+        - type: object
+          properties:
+            token:
+              type: string
+              writeOnly: true
+              description: 配置了安装令牌时须原样提供
     AdminOverview:
       type: object
       required: [database, users, disabledUsers, orders, paidOrders, revenueMinor, activeSubscriptions, attentionOrders, activePlans]

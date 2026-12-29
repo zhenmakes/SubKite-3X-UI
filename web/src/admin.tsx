@@ -123,6 +123,7 @@ function OrderBreakdown({user}: {user: User}) {
 }
 
 const actionNames: Record<string, string> = {
+  'admin.created': '创建管理员',
   'user.disabled': '禁用用户', 'user.enabled': '启用用户',
   'plan.created': '新建套餐', 'plan.updated': '修改套餐', 'plan.published': '上架套餐', 'plan.unpublished': '下架套餐',
   'subscription.pause': '暂停订阅', 'subscription.resume': '恢复订阅', 'subscription.link_issued': '签发订阅链接',
@@ -152,7 +153,11 @@ function AuditLog({user}: {user: User}) {
       cell: ({row: {original: e}}) => <RecordItem name={actionNames[e.action] ?? e.action} id={e.subject}/>},
     {header: '操作人', accessorFn: e => e.actor || '系统'},
     {header: '时间', accessorFn: e => dateTime(e.createdAt)},
-    {header: '操作原因或详情', accessorFn: e => e.detail || '—'},
+    {header: '操作原因或详情', accessorFn: e => {
+      if (e.action === 'admin.created' && e.detail === 'web') return '网页安装向导'
+      if (e.action === 'admin.created' && e.detail === 'cli') return '命令行'
+      return e.detail || '—'
+    }},
   ]
   return <div className="audit-log">
     <Records rows={data} columns={columns} placeholder="搜索最近 100 条操作记录" label="审计日志"/>

@@ -6,7 +6,7 @@
 
 import { describe, expect, it } from 'vitest'
 import { formatGB, fullLink, money, usage } from './domain'
-import { credentials } from './credentials'
+import { credentials, setupCredentials } from './credentials'
 
 describe('权益与成交显示', () => {
   it('按 1024 进制显示 GiB，不改写额度', () => {
@@ -25,6 +25,14 @@ describe('权益与成交显示', () => {
     expect(valid('12345678')).toBe(true)
     expect(valid('山'.repeat(24))).toBe(true)
     expect(valid('山'.repeat(25))).toBe(false)
+  })
+  it('首次安装复用账号规则，逐字确认密码并保留令牌原值', () => {
+    const password = '山'.repeat(8)
+    const input = {email: 'first@example.org', password, confirmPassword: password}
+    expect(setupCredentials.safeParse(input).success).toBe(true)
+    expect(setupCredentials.safeParse({...input, confirmPassword: password + ' '}).success).toBe(false)
+    expect(setupCredentials.safeParse({...input, token: ''}).success).toBe(false)
+    expect(setupCredentials.parse({...input, token: ' example '}).token).toBe(' example ')
   })
   it('订阅链接只接受本站下载路径', () => {
     expect(fullLink('/sub/demo', 'https://local.test')).toBe('https://local.test/sub/demo')

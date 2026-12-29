@@ -35,7 +35,7 @@ type DB struct {
 // never falls back to another database or creates an in-memory store.
 func Open(ctx context.Context, driver, dsn string) (*DB, error) {
 	if dsn == "" {
-		return nil, errors.New("SUBKITE_DATABASE_URL is required")
+		return nil, errors.New("database configuration is required")
 	}
 	switch strings.ToLower(strings.TrimSpace(driver)) {
 	case "", "postgres", "postgresql", "pg":
@@ -43,8 +43,8 @@ func Open(ctx context.Context, driver, dsn string) (*DB, error) {
 		if err != nil {
 			return nil, errors.New("invalid PostgreSQL configuration")
 		}
-		if cfg.ConnConfig.Database != "subkite_dev" && cfg.ConnConfig.Database != "subkite_test" {
-			return nil, errors.New("use a dedicated subkite_dev or subkite_test database")
+		if cfg.ConnConfig.Database == "" || cfg.ConnConfig.Database == "template0" || cfg.ConnConfig.Database == "template1" {
+			return nil, errors.New("use a dedicated PostgreSQL database")
 		}
 		cfg.MaxConns = 16
 		cfg.ConnConfig.ConnectTimeout = 5 * time.Second
@@ -52,7 +52,7 @@ func Open(ctx context.Context, driver, dsn string) (*DB, error) {
 	case "sqlite":
 		return openSQLite(ctx, dsn)
 	default:
-		return nil, errors.New("SUBKITE_DB_DRIVER must be postgres or sqlite")
+		return nil, errors.New("DB_DRIVER must be postgres or sqlite")
 	}
 }
 

@@ -20,7 +20,7 @@ func TestDatabaseSelection(t *testing.T) {
 	for _, tc := range []struct{ driver, dsn string }{
 		{"", ""}, {"mysql", "unsupported"}, {"sqlite", ":memory:"},
 		{"sqlite", "postgres://localhost/subkite.db"}, {"sqlite", "broken.db?mode=memory"},
-		{"postgres", "postgres://localhost/unrelated"},
+		{"postgres", "postgres://localhost/template1"},
 	} {
 		pool, err := db.Open(ctx, tc.driver, tc.dsn)
 		require.Error(t, err)

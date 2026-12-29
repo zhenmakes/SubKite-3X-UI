@@ -70,43 +70,6 @@ func validPassword(password string) bool {
 	return len(password) <= 72 && utf8.ValidString(password) && utf8.RuneCountInString(password) >= 8
 }
 
-// EnsureAdmin is for explicit operator bootstrap only. A registration that
-// claimed the address first must never inherit administrator privileges.
-func (s *Service) EnsureAdmin(ctx context.Context, email, password string) error {
-	email, err := credentials(email, password)
-	if err != nil {
-		return err
-	}
-	hash, err := bcrypt.GenerateFromPassword([]byte(password), bcrypt.DefaultCost)
-	if err != nil {
-		return err
-	}
-	result, err := s.pool.ExecContext(ctx, `
-        INSERT INTO users(id, email, password_hash, role) VALUES ($1, $2, $3, 'admin')
-        ON CONFLICT (email) DO NOTHING`, uuid.NewString(), email, string(hash))
-	if err != nil {
-		return err
-	}
-	n, err := result.RowsAffected()
-	if err != nil || n == 1 {
-		return err
-	}
-	var existing string
-	err = s.pool.QueryRowContext(ctx, `
-        SELECT password_hash FROM users
-        WHERE email = $1 AND role = 'admin' AND disabled_at IS NULL`, email).Scan(&existing)
-	if errors.Is(err, sql.ErrNoRows) {
-		return ErrConflict
-	}
-	if err != nil {
-		return err
-	}
-	if bcrypt.CompareHashAndPassword([]byte(existing), []byte(password)) != nil {
-		return ErrConflict
-	}
-	return nil
-}
-
 func (s *Service) Register(w http.ResponseWriter, r *http.Request, email, password string) (User, error) {
 	return s.signIn(w, r, email, password, true)
 }
@@ -165,17 +128,7 @@ func (s *Service) signIn(w http.ResponseWriter, r *http.Request, email, password
 	if err != nil {
 		return User{}, err
 	}
-	if old := sessionDigest(r); old != nil {
-		if _, err = tx.ExecContext(ctx, "DELETE FROM auth_sessions WHERE token_hash = $1", old); err != nil {
-			return User{}, err
-		}
-	}
-	if _, err = tx.ExecContext(ctx, "DELETE FROM auth_sessions WHERE expires_at <= CURRENT_TIMESTAMP"); err != nil {
-		return User{}, err
-	}
-	token, digest := newToken()
-	_, err = tx.ExecContext(ctx, `INSERT INTO auth_sessions(token_hash, user_id, expires_at)
-        VALUES ($1, $2, $3)`, digest, user.ID, time.Now().UTC().Add(sessionTTL))
+	token, err := issueSession(r, tx, user.ID)
 	if err != nil {
 		return User{}, err
 	}
@@ -184,6 +137,27 @@ func (s *Service) signIn(w http.ResponseWriter, r *http.Request, email, password
 	}
 	s.cookie(w, token, int(sessionTTL.Seconds()))
 	return user, nil
+}
+
+// issueSession rotates the old browser session inside the caller's transaction.
+// The cookie must not be exposed until after the transaction commits.
+func issueSession(r *http.Request, tx *sql.Tx, userID string) (string, error) {
+	ctx := r.Context()
+	if old := sessionDigest(r); old != nil {
+		if _, err := tx.ExecContext(ctx, "DELETE FROM auth_sessions WHERE token_hash = $1", old); err != nil {
+			return "", err
+		}
+	}
+	if _, err := tx.ExecContext(ctx, "DELETE FROM auth_sessions WHERE expires_at <= CURRENT_TIMESTAMP"); err != nil {
+		return "", err
+	}
+	token, digest := newToken()
+	_, err := tx.ExecContext(ctx, `INSERT INTO auth_sessions(token_hash, user_id, expires_at)
+        VALUES ($1, $2, $3)`, digest, userID, time.Now().UTC().Add(sessionTTL))
+	if err != nil {
+		return "", err
+	}
+	return token, nil
 }
 
 func (s *Service) Current(r *http.Request) (User, error) {

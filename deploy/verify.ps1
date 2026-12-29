@@ -12,7 +12,7 @@ Push-Location (Split-Path -Parent $PSScriptRoot)
 $server=$null
 $testDir=$null
 $varsToRestore=@{}
-foreach ($name in @('SUBKITE_MODE','SUBKITE_DB_DRIVER','SUBKITE_TEST_DATABASE_URL','SUBKITE_DATABASE_URL','SUBKITE_ADMIN_EMAIL','SUBKITE_ADMIN_PASSWORD',
+foreach ($name in @('DB_DRIVER','DB_NAME','DB_USER','DB_HOST','APP_URL','APP_PORT','SQLITE_PATH','APP_SECRET','SETUP_TOKEN','SUBKITE_LOCAL_PROXY','SUBKITE_MODE','SUBKITE_DB_DRIVER','SUBKITE_TEST_DATABASE_URL','SUBKITE_DATABASE_URL','SUBKITE_ADMIN_EMAIL','SUBKITE_ADMIN_PASSWORD',
     'SUBKITE_TEST_ADMIN_EMAIL','SUBKITE_TEST_ADMIN_PASSWORD','SUBKITE_PAYMENT_KEY','SUBKITE_TEST_URL','SUBKITE_ADDR','SUBKITE_PUBLIC_URL','SUBKITE_DEMO_OFFLINE')) {
     $varsToRestore[$name]=[Environment]::GetEnvironmentVariable($name,'Process')
 }
@@ -20,6 +20,8 @@ try {
     if (Get-NetTCPConnection -LocalPort 18090 -State Listen -ErrorAction SilentlyContinue) {
         throw 'Port 18090 is already in use. Stop the development API before running this test.'
     }
+    # An empty process variable would override a value supplied by .env.
+    foreach ($name in $varsToRestore.Keys) { Remove-Item -LiteralPath "Env:$name" -ErrorAction SilentlyContinue }
     if ($SQLite) {
         $testDir = [IO.Directory]::CreateTempSubdirectory('subkite-test-')
         $env:SUBKITE_DB_DRIVER='sqlite'
@@ -27,16 +29,28 @@ try {
         # This variable is for PostgreSQL-only test suites.
         $env:SUBKITE_TEST_DATABASE_URL=$null
     } else {
-        $password = (Get-Content -LiteralPath .env | Where-Object {$_ -match '^SUBKITE_DB_PASSWORD=[A-Fa-f0-9]+$'}) -replace '^SUBKITE_DB_PASSWORD=',''
-        if (!$password) {throw 'Expected a local .env with a generated database password'}
-        $exists=docker compose exec -T postgres psql -U subkite -d subkite_dev -Atc "SELECT 1 FROM pg_database WHERE datname='subkite_test'"
-        if ($LASTEXITCODE -ne 0) {throw 'Start the local Compose database first'}
+        # Only the loopback port of the bundled postgres service is eligible.
+        $cfg = docker compose --profile postgres config --format json | ConvertFrom-Json
+        if ($LASTEXITCODE -ne 0) {throw 'Compose configuration failed'}
+        $pg = $cfg.services.postgres.environment
+        if (!$pg.POSTGRES_PASSWORD -or $pg.POSTGRES_DB -eq 'subkite_test') {
+            throw 'Use a dedicated development database and a separate subkite_test database.'
+        }
+        $mapping = docker compose --profile postgres port postgres 5432
+        if ($LASTEXITCODE -ne 0 -or $mapping -notmatch '^127[.]0[.]0[.]1:([0-9]+)$') {
+            throw 'Start the local bundled PostgreSQL service first'
+        }
+        $pgPort = $Matches[1]
+        $exists=docker compose --profile postgres exec -T postgres psql -U $pg.POSTGRES_USER -d $pg.POSTGRES_DB -Atc "SELECT 1 FROM pg_database WHERE datname='subkite_test'"
+        if ($LASTEXITCODE -ne 0) {throw 'Could not verify test database'}
         if ($exists -ne '1') {
-            docker compose exec -T postgres createdb -U subkite subkite_test
+            docker compose --profile postgres exec -T postgres createdb -U $pg.POSTGRES_USER subkite_test
             if ($LASTEXITCODE -ne 0) {throw 'Failed to initialize test database'}
         }
         $env:SUBKITE_DB_DRIVER='postgres'
-        $env:SUBKITE_DATABASE_URL="postgres://subkite:$password@127.0.0.1:15438/subkite_test?sslmode=disable"
+        $user = [Uri]::EscapeDataString($pg.POSTGRES_USER)
+        $password = [Uri]::EscapeDataString($pg.POSTGRES_PASSWORD)
+        $env:SUBKITE_DATABASE_URL="postgres://${user}:$password@127.0.0.1:${pgPort}/subkite_test?sslmode=disable"
         $env:SUBKITE_TEST_DATABASE_URL=$env:SUBKITE_DATABASE_URL
     }
     $env:SUBKITE_MODE='demo'
@@ -80,7 +94,10 @@ try {
         Stop-Process -InputObject $server
         $server.WaitForExit()
     }
-    foreach ($key in $varsToRestore.Keys) {[Environment]::SetEnvironmentVariable($key, $varsToRestore[$key], 'Process')}
+    foreach ($key in $varsToRestore.Keys) {
+        if ($null -eq $varsToRestore[$key]) { Remove-Item -LiteralPath "Env:$key" -ErrorAction SilentlyContinue }
+        else { [Environment]::SetEnvironmentVariable($key,$varsToRestore[$key],'Process') }
+    }
     Pop-Location
     if ($testDir) {
         foreach ($suffix in '', '-shm', '-wal', '-journal', '-migrate.lock') {

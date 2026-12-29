@@ -6,17 +6,17 @@
 
 # Local demo operator. Never send the credential to a public panel.
 [CmdletBinding()]
-param([switch] $Show, [switch] $SQLite)
+param([switch] $Show, [switch] $SQLite, [switch] $Postgres)
 $ErrorActionPreference='Stop'
 Push-Location (Split-Path -Parent $PSScriptRoot)
 try {
     $file = if ($SQLite) { '.local\demo-admin-sqlite.xml' } else { '.local\demo-admin.xml' }
-    $base = if ($SQLite) { 'compose.sqlite.yaml' } else { 'compose.yaml' }
-    $origin = if ($SQLite) { 'http://localhost:18092' } else { 'http://127.0.0.1:18091' }
+    . ./deploy/compose.ps1
+    if ($Postgres -and $SQLite) {throw 'Choose one database.'}
     if ($Show) {
         if (!(Test-Path -LiteralPath $file)) { throw 'Run demo-admin.ps1 once to initialize the local operator.' }
         $account = Import-Clixml -LiteralPath $file
-        Write-Host "Local demo only   $origin/admin"
+        Write-Host "CLI-created administrator credentials"
         Write-Host "Email     $($account.UserName)"
         Write-Host "Password  $($account.GetNetworkCredential().Password)"
         return
@@ -37,8 +37,9 @@ try {
     try {
         $env:SUBKITE_ADMIN_EMAIL=$account.UserName
         $env:SUBKITE_ADMIN_PASSWORD=$account.GetNetworkCredential().Password
-        docker compose -f $base --profile app exec -T -e SUBKITE_ADMIN_EMAIL -e SUBKITE_ADMIN_PASSWORD app /app/subkite admin
-        if ($LASTEXITCODE -ne 0) { throw 'Could not initialize demo operator. Existing accounts are never promoted.' }
+        Invoke-SubKiteCompose -SQLite:$SQLite -Postgres:$Postgres -DockerArgs @(
+            'exec','-T','-e','SUBKITE_ADMIN_EMAIL','-e','SUBKITE_ADMIN_PASSWORD','app','/app/subkite','admin'
+        )
     } finally {
         $env:SUBKITE_ADMIN_EMAIL,$env:SUBKITE_ADMIN_PASSWORD=$previous
     }

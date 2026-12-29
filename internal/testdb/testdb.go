@@ -25,11 +25,19 @@ import (
 
 func Each(t *testing.T, test func(*testing.T, *db.DB)) {
 	t.Helper()
+	EachEmpty(t, func(t *testing.T, pool *db.DB) {
+		migrateTwice(t, pool)
+		test(t, pool)
+	})
+}
+
+// EachEmpty provides the same isolation for tests which control migration versions.
+func EachEmpty(t *testing.T, test func(*testing.T, *db.DB)) {
+	t.Helper()
 	t.Run("SQLite", func(t *testing.T) {
 		pool, err := db.Open(t.Context(), "sqlite", filepath.Join(t.TempDir(), "local test.db"))
 		require.NoError(t, err)
 		t.Cleanup(func() { require.NoError(t, pool.Close()) })
-		migrateTwice(t, pool)
 		test(t, pool)
 	})
 	t.Run("PostgreSQL", func(t *testing.T) {
@@ -56,7 +64,6 @@ func Each(t *testing.T, test func(*testing.T, *db.DB)) {
 			_, err := pool.ExecContext(ctx, "DROP SCHEMA "+schema+" CASCADE")
 			require.NoError(t, err)
 		})
-		migrateTwice(t, pool)
 		test(t, pool)
 	})
 }

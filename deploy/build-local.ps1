@@ -7,11 +7,14 @@
 # Build Linux/amd64 images without pulling Docker Hub base images.
 # Requires Docker Desktop, Go, pnpm and tar. PG also needs postgres:18-alpine.
 [CmdletBinding()]
-param([switch] $BuildOnly, [switch] $SQLite)
+param([switch] $BuildOnly, [switch] $SQLite, [switch] $Postgres)
 $ErrorActionPreference = 'Stop'
 Push-Location (Split-Path -Parent $PSScriptRoot)
 try {
-    & ./deploy/init-env.ps1
+    . ./deploy/compose.ps1
+    if ($Postgres -and $SQLite) {throw 'Choose one database.'}
+    if ($Postgres) { & ./deploy/init-env.ps1 }
+    $options = @{SQLite=$SQLite; Postgres=$Postgres; LocalBuild=$true}
     New-Item -ItemType Directory -Force -Path .local/images | Out-Null
     Copy-Item -LiteralPath LICENSE,NOTICE -Destination .local/images
     $archive = '.local/caddy-linux-amd64.tgz'
@@ -51,15 +54,10 @@ try {
         Remove-Item -LiteralPath $existing.FullName -Recurse -Force
     }
     Copy-Item -LiteralPath web/dist -Destination $dist -Recurse
-    $base = if ($SQLite) { 'compose.sqlite.yaml' } else { 'compose.yaml' }
-    $compose = @('-f', $base, '-f', 'compose.local.yaml', '--profile', 'app')
-    docker compose @compose build app web
-    if ($LASTEXITCODE -ne 0) {throw 'Compose build failed'}
+    Invoke-SubKiteCompose @options -DockerArgs @('build','app','web')
     if ($BuildOnly) {return}
-    docker compose @compose up -d --wait
-    if ($LASTEXITCODE -ne 0) {throw 'Compose startup failed'}
-    $origin = if ($SQLite) { 'http://localhost:18092' } else { 'http://127.0.0.1:18091' }
-    Write-Host "Demo ready at $origin/"
+    Invoke-SubKiteCompose @options -DockerArgs @('up','-d','--wait')
+    Invoke-SubKiteCompose @options -DockerArgs @('ps')
 } finally {
     Pop-Location
 }

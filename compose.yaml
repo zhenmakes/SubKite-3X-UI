@@ -4,63 +4,83 @@
 # See LICENSE and NOTICE for the full terms.  No license is granted to
 # Anthropic, PBC or any other Excluded Party.  There is NO WARRANTY.
 
+# SQLite works with no environment file. See .env.example for PostgreSQL.
 name: subkite
+
+x-build: &build
+  context: "${SUBKITE_BUILD_CONTEXT:-.}"
+  dockerfile: "${SUBKITE_DOCKERFILE:-deploy/Dockerfile}"
 
 services:
   postgres:
+    profiles: [postgres]
     image: postgres:18-alpine
     environment:
-      POSTGRES_USER: subkite
-      POSTGRES_DB: subkite_dev
-      POSTGRES_PASSWORD: ${SUBKITE_DB_PASSWORD:?Set SUBKITE_DB_PASSWORD in .env}
+      POSTGRES_USER: "${DB_USER:-subkite}"
+      POSTGRES_DB: &database "${DB_NAME:-subkite}"
+      POSTGRES_PASSWORD: "${DB_PASSWORD:-${SUBKITE_DB_PASSWORD:-}}"
+      TZ: "${TZ:-UTC}"
     ports:
-      - "127.0.0.1:15438:5432"
+      - "127.0.0.1:${PG_HOST_PORT:-15438}:5432"
     volumes:
       - devdata:/var/lib/postgresql
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U subkite -d subkite_dev"]
+      test: ["CMD-SHELL", 'pg_isready -U "$$POSTGRES_USER" -d "$$POSTGRES_DB"']
       interval: 3s
       timeout: 3s
       retries: 20
     restart: unless-stopped
 
   app:
-    profiles: [app]
-    image: subkite-app:demo
-    pull_policy: never
     build:
-      context: .
-      dockerfile: deploy/Dockerfile
+      <<: *build
       target: app
     command: ["all"]
     environment:
       SUBKITE_MODE: demo
-      SUBKITE_DATABASE_URL: "postgres://subkite:${SUBKITE_DB_PASSWORD:?Set SUBKITE_DB_PASSWORD in .env}@postgres:5432/subkite_dev?sslmode=disable"
-      SUBKITE_PAYMENT_KEY: "${SUBKITE_PAYMENT_KEY:-}"
       SUBKITE_ADDR: ":18090"
-      SUBKITE_PUBLIC_URL: "http://127.0.0.1:18091"
+      SUBKITE_LOCAL_PROXY: "true"
+      APP_PORT: "${APP_PORT:-8080}"
+      APP_URL: "${APP_URL:-}"
+      TZ: "${TZ:-UTC}"
+      SETUP_TOKEN: "${SETUP_TOKEN:-}"
+      APP_SECRET: "${APP_SECRET:-${SUBKITE_PAYMENT_KEY:-}}"
+      DB_DRIVER: "${DB_DRIVER:-${SUBKITE_DB_DRIVER:-${SUBKITE_DB_PASSWORD:+postgres}}}"
+      SQLITE_PATH: "${SQLITE_PATH:-/data/subkite.db}"
+      DB_HOST: "${DB_HOST:-postgres}"
+      DB_PORT: "${DB_PORT:-5432}"
+      DB_NAME: *database
+      DB_USER: "${DB_USER:-subkite}"
+      DB_PASSWORD: "${DB_PASSWORD:-${SUBKITE_DB_PASSWORD:-}}"
+      DB_SSLMODE: "${DB_SSLMODE:-}"
     depends_on:
       postgres:
         condition: service_healthy
+        required: false
+    volumes:
+      - sqlite-data:/data
+    tmpfs:
+      - /tmp:uid=65532,gid=65532,mode=0700
     healthcheck:
-      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:18090/healthz"]
+      test: ["CMD", "/app/subkite", "healthcheck"]
       interval: 5s
       timeout: 3s
       retries: 12
     restart: unless-stopped
 
   web:
-    profiles: [app]
     build:
-      context: .
-      dockerfile: deploy/Dockerfile
+      <<: *build
       target: web
     ports:
-      - "127.0.0.1:18091:8080"
+      - "127.0.0.1:${APP_PORT:-8080}:8080"
+    tmpfs:
+      - /tmp:uid=65532,gid=65532,mode=0700
     depends_on:
       app:
         condition: service_healthy
     restart: unless-stopped
 
 volumes:
+  sqlite-data:
   devdata:

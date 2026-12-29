@@ -1,111 +1,120 @@
-# SubKite 本机 Docker Compose 演示
+# SubKite 部署指南
 
-在[项目根目录](../README.md)使用 Docker Compose v2 或更高版本执行命令。两种模式提供相同的演示功能，按使用场景选择其中一套即可。
+[项目首页](../README.md) · [Compose 配置](../compose.yaml) · [环境变量示例](../.env.example) · [开发与验证](../docs/07-本机开发与验证.md)
 
-| 数据库 | Compose 文件与项目名 | 本机入口 | 数据位置 |
-| --- | --- | --- | --- |
-| PostgreSQL 18（默认） | `compose.yaml` · `subkite` | [127.0.0.1:18091](http://127.0.0.1:18091/) | 原有卷 `subkite_devdata` |
-| SQLite（单机轻量） | `compose.sqlite.yaml` · `subkite-sqlite` | [localhost:18092](http://localhost:18092/) | 独立卷 `subkite-sqlite_sqlite-data` |
+> **已有部署请先阅读[升级说明](#升级已有部署)。** 当前版本仅供开发与评估，使用模拟支付和模拟交付。请使用测试数据并限制访问范围。
 
-两个项目可同时运行，账号、订单、订阅和任务相互独立，切换启动命令不会搬迁数据。请保持上表中的主机名，浏览器的会话 Cookie 按主机名区分，同一主机名使用不同端口仍会共用 Cookie。可用独立浏览器配置文件分别登录。
+## 全新安装
 
-## 启动与数据库升级
-
-两套 Compose 都由 `app` 在启动时初始化数据库。Go 应用先用 Goose 更新业务表，再用 River 更新任务队列表。首次启动会创建所需的表，后续启动只应用待执行的版本。任一步失败，应用进程都会退出，API 与 Worker 都不会开始工作。排查时查看 `app` 日志，修复问题后重新启动。首次初始化管理员请等应用健康检查通过。
-
-升级已有环境前建议备份数据库。日常安装和升级无需手动执行迁移。如需在维护窗口提前更新表结构，可在配置好同一数据库连接的环境中运行 `subkite migrate`。此命令执行完迁移后退出，不启动业务服务。
-
-从旧版 Compose 更新时，如果 Docker 提示有遗留容器，请先用 `docker ps -a --filter name=migrate` 核对。仅当确认属于本项目且状态为 `Exited (0)` 时，才按实际名称移除旧的 `subkite-migrate-1` 或 `subkite-sqlite-migrate-1`。保留数据卷。
-
-## SQLite 快速启动
-
-Windows 使用 Linux amd64 容器时，准备 Docker Desktop、Go、Node.js、pnpm 12.6.0、curl 和 tar。无需下载 PostgreSQL 镜像。使用 PowerShell 执行以下命令。
-
-```powershell
-.\deploy\build-local.ps1 -SQLite
-.\deploy\demo-admin.ps1 -SQLite
-```
-
-打开 [SQLite 演示首页](http://localhost:18092/) 或 [运营管理](http://localhost:18092/admin)。本机管理员凭据单独写入 `.local/demo-admin-sqlite.xml`，在私密窗口执行 `.\deploy\demo-admin.ps1 -SQLite -Show` 查看。只构建镜像可执行 `.\deploy\build-local.ps1 -SQLite -BuildOnly`。在本机构建方式下，用下面的命令查看状态、停止或重新启动。
-
-```powershell
-docker compose -f compose.sqlite.yaml -f compose.local.yaml ps -a
-docker compose -f compose.sqlite.yaml -f compose.local.yaml stop
-docker compose -f compose.sqlite.yaml -f compose.local.yaml up -d --wait
-```
-
-使用标准 Dockerfile 从基础镜像构建时，根目录 `.env` 中只需设置 `SUBKITE_PAYMENT_KEY`，值为随机生成的 64 个十六进制字符。Windows 用户可用 `.\deploy\init-env.ps1` 初始化。已有文件会保留。使用以下命令时，单独指定 `compose.sqlite.yaml`，不要叠加 `compose.yaml`。
+准备 Docker 和 Docker Compose v2.20.2 或更高版本。首次构建需要下载基础镜像和依赖。在仓库根目录执行以下命令。
 
 ```sh
-docker compose -f compose.sqlite.yaml config --quiet
-docker compose -f compose.sqlite.yaml build app web
-docker compose -f compose.sqlite.yaml up -d --wait
-docker compose -f compose.sqlite.yaml ps -a
-docker compose -f compose.sqlite.yaml logs --tail 50 app
+docker compose up -d
+docker compose ps
 ```
 
-SQLite 项目只运行 `app` 和 `web` 两个容器。`app` 使用 `SUBKITE_DB_DRIVER=sqlite` 和 `SUBKITE_DATABASE_URL=/data/subkite.db`，将数据库文件写入非 root 用户可写的 `/data` 卷。迁移成功后，应用以单实例运行 API 和 River Worker，Caddy 仅向本机提供服务。无需为 SQLite 开放数据库端口。
+1. 等待 `app` 健康检查通过、`web` 启动，打开 [SubKite](http://localhost:8080/)。
+2. 在向导中填写首位管理员的邮箱和密码。完成后自动登录。已有管理员时，系统直接跳过向导。
+3. 如需测试购买流程，退出管理员账号后注册普通用户。普通注册不会授予管理权限。
 
-保留整个数据卷，包括 SQLite 可能生成的日志文件。备份前先停止应用，将卷内容备份到受保护的位置。日常停机使用 `stop`，`down -v` 会删除持久卷。保管好本机管理员凭据和 `.env`。
+默认使用 SQLite，无需创建 `.env`，也无需安装 Go、Node.js 或 PostgreSQL。首次创建数据库、升级表结构和启动后台任务均由 `app` 完成。
 
-在已装好前端依赖、Chrome 和 Go 的 Windows 开发机上，运行 `.\deploy\verify.ps1 -SQLite` 可使用临时文件数据库进行验收，无需启动 Docker。脚本使用本机 18090 和 18192 端口，结束后清理本次 SQLite 数据库。PowerShell 版本与其他开发依赖见[本机开发与验证](../docs/07-本机开发与验证.md)。
+## 配置文件和变量
 
-## PostgreSQL 启动
+所有模式共用根目录的 `compose.yaml`。需要调整默认值时，在同一目录创建 `.env`，可从 [.env.example](../.env.example) 复制并按需填写。请勿覆盖已有配置。Compose 读取文件并向容器传入所需变量。直接运行 Go 程序时，需将相应变量设置到进程环境中。
 
-默认只启动开发数据库，启用 `app` 配置后还会构建 Go 服务和静态网站。容器和开发机上的原生服务共用同一套 PostgreSQL 演示数据库，切换之前请停止另一种启动方式的 API 与 Worker。
-
-### Windows 本机构建
-
-此方式使用 Linux amd64 容器和本机编译的应用。先准备 `postgres:18-alpine` 镜像、Go、Node.js、pnpm 12.6.0、curl 和 tar。首次构建或更新代码后，在项目根目录的 PowerShell 中运行以下命令。脚本复用本地 `.env` 或在缺失时生成随机值，校验 Caddy 2.11.9 的官方 Linux amd64 压缩包，再将静态文件和二进制程序放入独立的精简镜像。该构建只用于本地模拟，不包含面向真实第三方的证书或连接配置。
-
-```powershell
-.\deploy\build-local.ps1
-.\deploy\demo-admin.ps1
-```
-
-第二条命令初始化 `admin@subkite.test` 并检查同名账号，不会把普通用户提升为管理员。凭据写入受当前 Windows 用户保护的 `.local/demo-admin.xml`。在私密窗口用 `.\deploy\demo-admin.ps1 -Show` 查看。已有数据库时请保管对应的本地凭据，换机前单独备份。
-
-如需提前构建镜像并保持现有服务运行，单独执行 `.\deploy\build-local.ps1 -BuildOnly`。准备好后再运行下方的 `up` 命令，首次启动后再初始化管理员。
-
-打开[本地演示首页](http://127.0.0.1:18091/)。本机构建方式的状态查询、停止和重新启动命令如下。
-
-```powershell
-docker compose -f compose.yaml -f compose.local.yaml --profile app ps -a
-docker compose -f compose.yaml -f compose.local.yaml --profile app stop
-docker compose -f compose.yaml -f compose.local.yaml --profile app up -d --wait
-```
-
-### 从基础镜像构建
-
-能访问 Docker Hub 时可单独使用 `compose.yaml`。Windows 用户可先运行 `.\deploy\init-env.ps1` 生成本地环境变量。以下命令针对标准构建，已使用本机编译方案的实例请沿用上方两个 Compose 文件的命令。
-
-根目录的本地 `.env` 需设置 `SUBKITE_DB_PASSWORD` 与 `SUBKITE_PAYMENT_KEY`。建议分别随机生成，数据库密码使用十六进制文本以便嵌入连接地址，模拟支付密钥使用 64 个十六进制字符。已有开发数据卷时沿用该库的原密码。不要将这些值写进镜像或提交到仓库。默认数据库用户为 `subkite`，开发库为 `subkite_dev`，独立验收库为 `subkite_test`。
-
-```sh
-docker compose --profile app config --quiet
-docker compose --profile app build app web
-docker compose --profile app up -d
-docker compose --profile app ps -a
-```
-
-首次构建需要访问镜像和依赖仓库。等 `app` 显示 healthy 且 `web` 已运行后，访问 [本地演示首页](http://127.0.0.1:18091/) 或 [健康检查](http://127.0.0.1:18091/healthz)。生成的订阅下载地址也使用此本机入口。仅用于同一台机器上的模拟联调。
-
-| 服务 | 运行方式 | 入口 |
+| 变量 | Compose 默认值 | 用途 |
 | --- | --- | --- |
-| postgres | PostgreSQL 18，复用开发卷 `devdata` | 本机回环端口 15438，容器内使用 `postgres:5432` |
-| app | 等待 PostgreSQL 就绪，运行 `all` 自动迁移，再在同一进程处理 API 和 River 任务 | 仅容器网络可访问 `app:18090` |
-| web | Vite 构建文件由 Caddy 提供，代理 `/api/`、`/sub/` 和 `/healthz`，仅 HTML 页面使用单页应用回退 | 本机回环端口 18091 |
+| `APP_PORT` | `8080` | 网站的宿主机端口，绑定回环地址。端口冲突时修改此项 |
+| `APP_URL` | `http://localhost:<APP_PORT>` | 浏览器访问的站点根地址，留空时跟随端口。无需填写路径、查询参数或片段 |
+| `TZ` | `UTC` | 应用时区，使用 IANA 时区名称 |
+| `SETUP_TOKEN` | 空 | 首次安装令牌。设置后所有网页安装均需填写，长度为 16 至 256 字节，不含空白字符 |
+| `APP_SECRET` | 自动生成 | 应用签名密钥。留空时随机生成并保存在业务库中，后续启动复用。手动指定时使用 64 个十六进制字符 |
+| `DB_DRIVER` | `sqlite` | 数据库引擎，可选 `sqlite` 或 `postgres` |
+| `SQLITE_PATH` | `/data/subkite.db` | 容器内数据库路径，保存在 `/data` 持久卷下 |
+| `COMPOSE_PROFILES` | 空 | 设为 `postgres` 时，Compose 同时管理 PostgreSQL 容器 |
 
-Go 镜像包含已嵌入二进制程序的迁移文件。修改迁移、Go 代码或前端后，重新运行上方构建与启动命令。为避免把订阅凭据写入请求日志，Caddy 未启用访问日志，默认日志还排除了 HTTP 模块。排查错误时先检查健康状态、迁移和业务进程。
+修改配置后执行 `docker compose up -d` 以应用变更。不要提交实际的 `.env`、密码、数据库、备份或完整订阅地址。检查配置时使用 `docker compose config --quiet`，避免在终端或日志中显示敏感值。
 
-### PostgreSQL 标准构建的状态查询与停止
+### PostgreSQL
 
-```sh
-docker compose --profile app ps -a
-docker compose --profile app logs --tail 50 app
-docker compose --profile app stop web app
+| 变量 | 默认值 | 用途 |
+| --- | --- | --- |
+| `DB_HOST` | `postgres` | 内置数据库服务名，外部部署改为应用容器可达的数据库主机名 |
+| `DB_PORT` | `5432` | 应用连接数据库时使用的端口 |
+| `DB_USER` | `subkite` | 数据库用户 |
+| `DB_NAME` | `subkite` | 业务数据库名，升级时应使用原库名 |
+| `DB_PASSWORD` | 无 | PostgreSQL 必填。新库使用独立随机密码，已有库沿用其有效密码 |
+| `DB_SSLMODE` | 内置 `disable`，外部 `require` | 按数据库的 TLS 配置选择连接模式 |
+| `PG_HOST_PORT` | `15438` | 仅用于内置 PostgreSQL 在宿主机上的回环端口，与 `DB_PORT` 分开配置 |
+
+**内置 PostgreSQL** 由 Compose 创建并管理。如果从 `.env.example` 复制配置，保留 `COMPOSE_PROFILES=${DB_DRIVER}`，将 `DB_DRIVER` 改为 `postgres` 并填写 `DB_PASSWORD` 即可。也可使用下方最小配置，启动前填好密码。保持容器间连接使用 `postgres:5432`。
+
+```dotenv
+COMPOSE_PROFILES=postgres
+DB_DRIVER=postgres
+DB_PASSWORD=
 ```
 
-最后一条命令会保留运行中的开发数据库。要暂停整个演示环境，包括数据库，可用 `docker compose --profile app stop`。停止服务保留开发卷和演示数据。
+**外部 PostgreSQL** 需要预先准备专用数据库，并为应用用户授予执行迁移所需的建表及读写权限。清空 `COMPOSE_PROFILES`，替换示例主机名并填写数据库密码，其他变量按实际连接参数修改。
 
-配置固定为 `SUBKITE_MODE=demo`。此处不对公网开放，不连接正式支付渠道、生产节点或线上业务数据库。
+```dotenv
+COMPOSE_PROFILES=
+DB_DRIVER=postgres
+DB_HOST=db.example.org
+DB_PORT=5432
+DB_NAME=subkite
+DB_USER=subkite
+DB_PASSWORD=
+DB_SSLMODE=require
+```
+
+密码含有 `$` 或 `#` 等特殊字符时，请在 `.env` 中用单引号包裹密码。配置后执行 `docker compose config --services` 核对服务，再执行 `docker compose up -d`。内置 PostgreSQL 模式包含 `app`、`web` 和 `postgres`。SQLite 和外部 PostgreSQL 仅包含 `app`、`web`。切换数据库不会迁移或合并数据。
+
+## 反向代理和管理员初始化
+
+`web` 仅通过宿主机的回环地址提供服务。Caddy 托管前端并将 `/api/`、`/sub/` 和 `/healthz` 转发至应用。Compose 内部的 `SUBKITE_LOCAL_PROXY=true` 仅适用于应用端口未发布、网络受信任且网站仅绑定宿主机回环地址的部署。若通过受信任的域名访问，将同机反向代理的上游设为 `http://127.0.0.1:<APP_PORT>`，将 `APP_URL` 设为实际 HTTPS 站点根地址，保留原始主机名。请避免在代理日志中记录完整的订阅路径。
+
+非回环站点的首次安装需提前设置随机 `SETUP_TOKEN`，或在开放访问前从命令行初始化管理员。令牌仅用于网页安装，完成后可从 `.env` 删除并重新应用配置。若多人同时访问尚未初始化的本地站点，也建议设置该令牌。
+
+使用命令行时，先等待 `app` 健康，再通过当前终端的环境变量安全提供 `SUBKITE_ADMIN_EMAIL` 和 `SUBKITE_ADMIN_PASSWORD`，运行以下命令。用完后清除这两个变量。
+
+```sh
+docker compose exec -T -e SUBKITE_ADMIN_EMAIL -e SUBKITE_ADMIN_PASSWORD app /app/subkite admin
+```
+
+此命令不会将已有普通用户提升为管理员。完成后从网页正常登录。
+
+## 升级已有部署
+
+1. **先核对并备份。** 在旧版本下记录 Compose 项目名、卷名、数据库连接及网站地址，保留原始环境配置和手动指定的密钥。停止写入后备份数据库。SQLite 应在应用停止后备份整个数据卷，包含可能存在的日志文件。PostgreSQL 请备份原业务库并检查恢复方式。
+2. **沿用原数据。** 旧版默认使用 PostgreSQL，新版全新安装默认使用 SQLite。更新代码后按下表调整配置，再启动服务。自定义过项目名、卷、库名或端口的部署以实际值为准。
+3. **核对后启动。** 使用相同项目名执行 `docker compose config --services`，再执行 `docker compose up -d --build` 和 `docker compose ps`。应用会自动执行尚未完成的迁移。确认原管理员可登录，核对订单和订阅。若原来已有管理员却再次出现向导，请先检查项目名、卷和数据库连接，避免在空库创建账号。
+
+| 旧版默认部署 | 需要保留的配置 |
+| --- | --- |
+| PostgreSQL | 项目名 `subkite`，卷 `subkite_devdata`。设置 `COMPOSE_PROFILES=postgres`、`DB_DRIVER=postgres`、`DB_NAME=subkite_dev`、`APP_PORT=18091` 和 `APP_URL=http://127.0.0.1:18091`，保留原数据库密码与应用密钥 |
+| SQLite | 项目名 `subkite-sqlite`，卷 `subkite-sqlite_sqlite-data`。设置 `COMPOSE_PROJECT_NAME=subkite-sqlite`、`COMPOSE_PROFILES=`、`DB_DRIVER=sqlite`、`APP_PORT=18092`，保留原文件路径和应用密钥 |
+
+旧版的 `SUBKITE_DB_PASSWORD` 和 `SUBKITE_PAYMENT_KEY` 仍可使用，分别对应 `DB_PASSWORD`、`APP_SECRET`。更名时沿用原值。若旧版使用自定义站点地址，请同步设置 `APP_URL`。若通过命令行指定项目名，例如 `docker compose -p subkite-sqlite ps`，后续所有操作应使用同一项目名。
+
+## 日常维护
+
+```sh
+docker compose ps -a
+docker compose logs --tail 50 app
+docker compose stop
+docker compose up -d
+```
+
+前两条命令用于检查服务状态和迁移日志。后两条分别停止和启动服务，并保留数据卷。`down -v` 会删除持久卷，请勿用于日常停机。
+
+Goose 先升级业务表，River 再升级任务队列。迁移失败时应用退出，API 与后台任务均不会启动。修复后重新启动服务即可。维护窗口如需预先迁移，可在相同数据库配置下运行 `subkite migrate`。常规启动无需手动执行该命令。
+
+## Windows 本机构建
+
+标准安装只需 Docker 和 Compose。若希望在 Windows 上自行编译 Linux amd64 镜像，可准备 Docker Desktop、Go、Node.js、pnpm、curl 和 tar，使用 PowerShell 执行 `.\deploy\build-local.ps1`。默认遵循当前配置，添加 `-BuildOnly` 可仅构建镜像。
+
+`-SQLite` 和 `-Postgres` 分别针对旧版独立 SQLite 项目和本机 PostgreSQL 开发库，使用上表中的旧版项目名与端口。只有 `-Postgres` 构建会调用 `init-env.ps1`，缺少 `.env` 时为内置开发库生成配置，不会覆盖现有文件。
+
+新装无需运行管理员脚本。需要通过脚本创建演示管理员时，可使用 `.\deploy\demo-admin.ps1` 并选取与构建时相同的模式。脚本用当前 Windows 用户的凭据保护机制保存演示密码，添加 `-Show` 可在私密窗口中查看脚本生成的凭据。开发工具版本和隔离验收步骤见[开发与验证](../docs/07-本机开发与验证.md)。

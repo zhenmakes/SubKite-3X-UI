@@ -77,6 +77,14 @@ export function Loader() {
   </div>
 }
 
+export function Legal() {
+  return <div className="legal">
+    <span>SubKite © 2026 zhenmakes</span>
+    <span>可按 <a href="/LICENSE.txt" target="_blank" rel="noopener">AGPLNC-1.0</a> 分发，不提供担保</span>
+    <a href="/NOTICE.txt" target="_blank" rel="noopener">许可声明</a>
+  </div>
+}
+
 export function Status({ value }: {value: string}) {
   const tone = ['active', 'delivered', 'ready'].includes(value) ? 'ok'
     : ['failed', 'review', 'exhausted', 'paused', 'partial'].includes(value) ? 'attention'

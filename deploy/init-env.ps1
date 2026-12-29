@@ -18,10 +18,14 @@ function New-DemoSecretHex {
     try { $rng.GetBytes($key) } finally { $rng.Dispose() }
     return [BitConverter]::ToString($key).Replace('-', '')
 }
-$lines = @("SUBKITE_DB_PASSWORD=$(New-DemoSecretHex)", "SUBKITE_PAYMENT_KEY=$(New-DemoSecretHex)")
+$lines = @(
+    'COMPOSE_PROFILES=postgres', 'DB_DRIVER=postgres', 'DB_HOST=postgres',
+    'DB_USER=subkite', 'DB_NAME=subkite_dev', 'APP_PORT=18091',
+    'APP_URL=http://127.0.0.1:18091', "DB_PASSWORD=$(New-DemoSecretHex)"
+)
 $targetFile = [IO.File]::Open($target, [IO.FileMode]::CreateNew)
 try {
     $bytes = [Text.Encoding]::ASCII.GetBytes(($lines -join [Environment]::NewLine) + [Environment]::NewLine)
     $targetFile.Write($bytes,0,$bytes.Length)
 } finally { $targetFile.Dispose() }
-Write-Host 'Created .env for the local demo.'
+Write-Host 'Created .env for the bundled PostgreSQL demo.'

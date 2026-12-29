@@ -24,6 +24,9 @@ func demoFile(t *testing.T) *db.DB {
 	path := filepath.Join(t.TempDir(), "demo.db")
 	key := make([]byte, 32)
 	rand.Read(key)
+	for _, name := range []string{"DB_DRIVER", "DB_NAME", "DB_HOST", "SQLITE_PATH", "APP_SECRET", "APP_URL", "APP_PORT", "SETUP_TOKEN", "SUBKITE_LOCAL_PROXY"} {
+		t.Setenv(name, "")
+	}
 	t.Setenv("SUBKITE_MODE", "demo")
 	t.Setenv("SUBKITE_DB_DRIVER", "sqlite")
 	t.Setenv("SUBKITE_DATABASE_URL", path)

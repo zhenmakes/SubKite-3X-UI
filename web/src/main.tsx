@@ -11,14 +11,27 @@ import { createRootRoute, createRoute, createRouter, lazyRouteComponent, Link, O
 import { BookOpen, FlaskConical, Layers3, LayoutGrid, LogOut, ReceiptText, ShieldCheck } from 'lucide-react'
 import '@fontsource-variable/inter'
 import './style.css'
-import { operations, query, setSession, useSession } from './api/client'
+import { operations, query, setSession, useSession, useSetup } from './api/client'
 import { PlansPage, GuidePage } from './plans'
-import { Button, Failure, Loader } from './ui'
+import { Button, Failure, Legal, Loader } from './ui'
 import { hide, show, useOverlay } from './overlay'
 import { ThemePicker } from './theme'
 
 const Account = lazyRouteComponent(() => import('./account'), 'Account')
 const Dialogs = lazy(() => import('./dialogs').then(m => ({default: m.Dialogs})))
+const Setup = lazy(() => import('./setup'))
+
+function Startup() {
+  const {data, error, isPending, isFetching, refetch} = useSetup()
+  if (isPending) return <Loader/>
+  if (error) return <main className="container-wrap empty">
+    <h1>无法读取安装状态</h1><Failure error={error} retry={() => void refetch()}/>
+  </main>
+  if (!data.initialized) return <Suspense fallback={<Loader/>}>
+    <Setup status={data} retry={() => void refetch()} checking={isFetching}/>
+  </Suspense>
+  return <Layout/>
+}
 
 function Header({workspace}: {workspace: boolean}) {
   const {data: user, isPending} = useSession()
@@ -64,11 +77,7 @@ function Layout() {
         <Suspense fallback={<Loader/>}><Outlet/></Suspense>
       </main>
       <footer className="container-wrap site-footer">
-        <div className="legal">
-          <span>SubKite © 2026 zhenmakes</span>
-          <span>可按 <a href="/LICENSE.txt" target="_blank" rel="noopener">AGPLNC-1.0</a> 分发，不提供担保</span>
-          <a href="/NOTICE.txt" target="_blank" rel="noopener">许可声明</a>
-        </div>
+        <Legal/>
         <span className="flex items-center gap-2"><FlaskConical size={14}/>本地演示 · 流量直连</span>
       </footer>
     </div>
@@ -77,7 +86,7 @@ function Layout() {
 }
 
 const rootRoute = createRootRoute({
-  component: Layout,
+  component: Startup,
   notFoundComponent: () => <div className="empty">
     <h1>页面不存在</h1><Button asChild><Link to="/">返回套餐页</Link></Button>
   </div>,

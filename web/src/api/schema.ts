@@ -4,6 +4,24 @@
  */
 
 export interface paths {
+    "/api/setup": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 查询首次安装状态和当前访问方式 */
+        get: operations["GetSetup"];
+        put?: never;
+        /** 首次安装时创建管理员并建立会话 */
+        post: operations["CompleteSetup"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/plans": {
         parameters: {
             query?: never;
@@ -401,6 +419,20 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        SetupStatus: {
+            /** @description 安装已完成，禁止重复创建首位管理员 */
+            initialized: boolean;
+            /** @description sqlite 或 postgres */
+            database: string;
+            /** @description 创建管理员需要提供安装令牌 */
+            tokenRequired: boolean;
+            /** @description 当前入口可使用网页向导 */
+            webSetupAllowed: boolean;
+        };
+        SetupRequest: components["schemas"]["Credentials"] & {
+            /** @description 配置了安装令牌时须原样提供 */
+            token?: string;
+        };
         AdminOverview: {
             /** @description sqlite 或 postgres */
             database: string;
@@ -593,6 +625,55 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
+    GetSetup: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 首次安装状态，不返回凭据或数据库连接信息 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SetupStatus"];
+                };
+            };
+            default: components["responses"]["ApiError"];
+        };
+    };
+    CompleteSetup: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SetupRequest"];
+            };
+        };
+        responses: {
+            /** @description 已完成首次安装，管理员会话已建立 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["User"];
+                };
+            };
+            403: components["responses"]["ApiError"];
+            409: components["responses"]["ApiError"];
+            429: components["responses"]["ApiError"];
+            default: components["responses"]["ApiError"];
+        };
+    };
     ListPlans: {
         parameters: {
             query?: never;

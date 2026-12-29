@@ -33,6 +33,20 @@ jobs:
           node-version: "26"
       - run: npm install -g pnpm@12.6.0
       - run: pnpm --dir web install --frozen-lockfile
+      - name: Verify Compose service selection
+        run: |
+          set -euo pipefail
+          check_services() {
+            docker compose --env-file "$1" config --quiet
+            test "$(docker compose --env-file "$1" config --services | sort | paste -sd,)" = "$2"
+          }
+          touch "$RUNNER_TEMP/empty.env"
+          check_services "$RUNNER_TEMP/empty.env" app,web
+          check_services .env.example app,web
+          sed -e 's/^DB_DRIVER=sqlite/DB_DRIVER=postgres/' -e 's/^DB_PASSWORD=$/DB_PASSWORD=test/' .env.example > "$RUNNER_TEMP/pg.env"
+          check_services "$RUNNER_TEMP/pg.env" app,postgres,web
+          sed -e 's/^COMPOSE_PROFILES=.*/COMPOSE_PROFILES=/' -e 's/^DB_HOST=postgres/DB_HOST=db.example.org/' "$RUNNER_TEMP/pg.env" > "$RUNNER_TEMP/external.env"
+          check_services "$RUNNER_TEMP/external.env" app,web
       - name: Check generated code
         run: |
           go generate ./api
@@ -64,8 +78,8 @@ jobs:
             if [[ "$driver" == postgres ]]; then
               export SUBKITE_DATABASE_URL="$SUBKITE_TEST_DATABASE_URL"
             else
-              export SUBKITE_DATABASE_URL="$RUNNER_TEMP/subkite-test.db"
-              unset SUBKITE_TEST_DATABASE_URL
+              export DB_DRIVER=sqlite SQLITE_PATH="$RUNNER_TEMP/subkite-test.db"
+              unset SUBKITE_TEST_DATABASE_URL SUBKITE_DATABASE_URL SUBKITE_PAYMENT_KEY
             fi
             "$RUNNER_TEMP/subkite" all &
             server=$!

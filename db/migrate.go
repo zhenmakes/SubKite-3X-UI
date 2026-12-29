@@ -10,6 +10,7 @@ import (
 	"context"
 	"database/sql"
 	"embed"
+	"errors"
 	"fmt"
 	"io/fs"
 	"time"
@@ -49,7 +50,40 @@ func Migrate(ctx context.Context, pool *DB) error {
 	})
 }
 
+// A newly configured database must be empty or contain a previous SubKite
+// schema. In particular, never adopt a different application's Goose history.
+func checkSchema(ctx context.Context, pool *DB) error {
+	query := `SELECT table_name FROM information_schema.tables
+ WHERE table_schema=current_schema() AND table_type='BASE TABLE'`
+	if pool.SQLite() {
+		query = `SELECT name FROM sqlite_schema WHERE type='table' AND name NOT LIKE 'sqlite_%'`
+	}
+	rows, err := pool.QueryContext(ctx, query)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	tables := map[string]bool{}
+	for rows.Next() {
+		var name string
+		if err := rows.Scan(&name); err != nil {
+			return err
+		}
+		tables[name] = true
+	}
+	if err = rows.Err(); err != nil {
+		return err
+	}
+	if len(tables) == 0 || (tables["goose_db_version"] && (len(tables) == 1 || (tables["users"] && tables["auth_sessions"]))) {
+		return nil
+	}
+	return errors.New("expected an empty database or existing SubKite schema")
+}
+
 func migrate(ctx context.Context, pool *DB) error {
+	if err := checkSchema(ctx, pool); err != nil {
+		return err
+	}
 	path, dialect := "migrations", goose.DialectPostgres
 	if pool.SQLite() {
 		path, dialect = "sqlite", goose.DialectSQLite3

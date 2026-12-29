@@ -10,6 +10,7 @@ import type { paths, components } from './schema'
 import { isDelivering } from '../domain'
 
 type Model = components['schemas']
+export type SetupStatus = Model['SetupStatus']
 export type User = Model['User']
 export type Order = Model['Order']
 export type Subscription = Model['Subscription']
@@ -32,7 +33,7 @@ type Result<T> = { data?: T; error?: unknown; response: Response }
 
 async function unwrap<T>(call: Promise<Result<T>>): Promise<NonNullable<T>> {
   const result = await call.catch(() => { throw new Error('未收到服务器响应，请检查网络后刷新。') })
-  if (result.response.status === 401 && !result.response.url.includes('/api/auth/')) {
+  if (result.response.status === 401 && !result.response.url.includes('/api/auth/') && !result.response.url.endsWith('/api/setup')) {
     // Link rotation also returns 401 for a mistyped confirmation password.
     if (result.response.url.endsWith('/link')) void query.invalidateQueries({queryKey: ['me']})
     else void setSession(null)
@@ -46,8 +47,17 @@ async function unwrap<T>(call: Promise<Result<T>>): Promise<NonNullable<T>> {
 
 export async function setSession(user: User | null) {
   await query.cancelQueries()
-  query.removeQueries({ predicate: q => !['me', 'plans'].includes(String(q.queryKey[0])) })
+  query.removeQueries({ predicate: q => !['setup', 'me', 'plans'].includes(String(q.queryKey[0])) })
   query.setQueryData(['me'], user)
+}
+
+export function useSetup() {
+  return useQuery({
+    queryKey: ['setup'],
+    queryFn: ({signal}) => unwrap(api.GET('/api/setup', {signal})),
+    staleTime: Infinity,
+    networkMode: 'always',
+  })
 }
 
 export function useSession() {
@@ -137,6 +147,13 @@ export function useAudit(user: User) {
 }
 
 export const operations = {
+  setup: (body: Model['SetupRequest']) => unwrap(api.POST('/api/setup', {body}).then(result => {
+    // Another installation or a deployment change may have closed the wizard.
+    if (result.error?.code === 'setup_complete' || result.error?.code === 'setup_forbidden') {
+      void query.invalidateQueries({queryKey: ['setup']})
+    }
+    return result
+  })),
   login: (body: Model['Credentials']) => unwrap(api.POST('/api/auth/login', {body})),
   register: (body: Model['Credentials']) => unwrap(api.POST('/api/auth/register', {body})),
   logout: () => unwrap(api.POST('/api/auth/logout')),

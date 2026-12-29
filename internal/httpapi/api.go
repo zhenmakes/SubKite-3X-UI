@@ -32,11 +32,15 @@ type API struct {
 	q      *store.Queries
 	auth   *auth.Service
 	orders *commerce.Service
+	setup  SetupConfig
 }
 type userKey struct{}
 
-func New(pool *db.DB, accounts *auth.Service, orders *commerce.Service) http.Handler {
-	a := &API{pool, store.New(pool), accounts, orders}
+func New(pool *db.DB, accounts *auth.Service, orders *commerce.Service, setup ...SetupConfig) http.Handler {
+	a := &API{pool: pool, q: store.New(pool), auth: accounts, orders: orders}
+	if len(setup) > 0 {
+		a.setup = setup[0]
+	}
 	r := chi.NewRouter()
 	r.Use(a.protect)
 	r.Get("/healthz", func(w http.ResponseWriter, r *http.Request) {
@@ -75,7 +79,7 @@ func (a *API) protect(next http.Handler) http.Handler {
 				return
 			}
 		}
-		if strings.HasPrefix(path, "/api/") && path != "/api/plans" && !strings.HasPrefix(path, "/api/auth/") {
+		if strings.HasPrefix(path, "/api/") && path != "/api/plans" && path != "/api/setup" && !strings.HasPrefix(path, "/api/auth/") {
 			user, err := a.auth.Current(r)
 			if err != nil {
 				fail(w, err)
@@ -147,6 +151,15 @@ func readJSON(w http.ResponseWriter, r *http.Request, v any) bool {
 	return true
 }
 func (a *API) Register(w http.ResponseWriter, r *http.Request) {
+	ready, err := a.auth.Initialized(r.Context())
+	if err != nil {
+		fail(w, err)
+		return
+	}
+	if !ready {
+		problem(w, 403, "setup_required", "请先完成首次安装")
+		return
+	}
 	var body contract.Credentials
 	if !readJSON(w, r, &body) {
 		return

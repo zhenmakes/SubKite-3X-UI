@@ -8,13 +8,11 @@ package main
 
 import (
 	"context"
-	"encoding/hex"
 	"errors"
 	"fmt"
 	"log/slog"
 	"net"
 	"net/http"
-	"net/url"
 	"os"
 	"os/signal"
 	"syscall"
@@ -24,6 +22,7 @@ import (
 	"subkite.local/subscriptions/internal/adapters/demopanel"
 	"subkite.local/subscriptions/internal/auth"
 	"subkite.local/subscriptions/internal/commerce"
+	"subkite.local/subscriptions/internal/config"
 	"subkite.local/subscriptions/internal/httpapi"
 )
 
@@ -35,13 +34,6 @@ func main() {
 		os.Exit(1)
 	}
 }
-func env(key, fallback string) string {
-	if v := os.Getenv(key); v != "" {
-		return v
-	}
-	return fallback
-}
-
 func run(ctx context.Context, args []string) error {
 	if len(args) != 1 {
 		return errors.New("usage: subkite migrate|admin|all|api|worker|healthcheck")
@@ -59,20 +51,16 @@ func run(ctx context.Context, args []string) error {
 		}
 		return nil
 	}
-	if os.Getenv("SUBKITE_MODE") != "demo" {
-		return errors.New("only local demo mode is implemented, set SUBKITE_MODE=demo")
+	cfg, err := config.Load(os.Getenv)
+	if err != nil {
+		return err
 	}
-	pool, err := db.Open(ctx, os.Getenv("SUBKITE_DB_DRIVER"), os.Getenv("SUBKITE_DATABASE_URL"))
+	pool, err := db.Open(ctx, cfg.Driver, cfg.DatabaseURL)
 	if err != nil {
 		return err
 	}
 	defer pool.Close()
-	addr := env("SUBKITE_ADDR", "127.0.0.1:18090")
-	public, err := url.Parse(env("SUBKITE_PUBLIC_URL", "http://127.0.0.1:18090"))
-	if err != nil || (public.Hostname() != "127.0.0.1" && public.Hostname() != "localhost") || (public.Scheme != "http" && public.Scheme != "https") {
-		return errors.New("SUBKITE_PUBLIC_URL must be a local origin")
-	}
-	accounts := auth.New(pool, public.Scheme == "https")
+	accounts := auth.New(pool, cfg.Secure)
 	switch cmd {
 	case "migrate":
 		return db.Migrate(ctx, pool)
@@ -82,13 +70,16 @@ func run(ctx context.Context, args []string) error {
 	default:
 		return errors.New("unknown command")
 	}
-	key, err := hex.DecodeString(os.Getenv("SUBKITE_PAYMENT_KEY"))
-	if err != nil || len(key) != 32 {
-		return errors.New("SUBKITE_PAYMENT_KEY must be 32 random bytes in hex")
-	}
 	// A failed migration must prevent both job consumption and HTTP readiness.
 	if err := db.Migrate(ctx, pool); err != nil {
 		return fmt.Errorf("startup migration failed: %w", err)
+	}
+	key := cfg.Secret
+	if key == nil {
+		key, err = pool.AppSecret(ctx)
+		if err != nil {
+			return errors.New("cannot initialize application secret")
+		}
 	}
 	slog.Info("database ready", "database", pool.DriverName(), "command", cmd)
 	panel := demopanel.Panel{Pool: pool, Offline: os.Getenv("SUBKITE_DEMO_OFFLINE")}
@@ -112,12 +103,17 @@ func run(ctx context.Context, args []string) error {
 		<-ctx.Done()
 		return nil
 	}
-	listener, err := net.Listen("tcp", addr)
+	listener, err := net.Listen("tcp", cfg.Addr)
 	if err != nil {
 		return err
 	}
-	server := &http.Server{Handler: httpapi.New(pool, accounts, orders), ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 12 * time.Second, WriteTimeout: 25 * time.Second, IdleTimeout: time.Minute}
-	slog.Info("local demo listening", "addr", addr, "command", cmd, "database", pool.DriverName())
+	setup := httpapi.SetupConfig{Token: cfg.SetupToken, PublicURL: cfg.PublicURL, LocalProxy: cfg.LocalProxy}
+	server := &http.Server{
+		Handler:           httpapi.New(pool, accounts, orders, setup),
+		ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 12 * time.Second,
+		WriteTimeout: 25 * time.Second, IdleTimeout: time.Minute,
+	}
+	slog.Info("local demo listening", "addr", cfg.Addr, "command", cmd, "database", pool.DriverName())
 	done := make(chan error, 1)
 	go func() { done <- server.Serve(listener) }()
 	select {

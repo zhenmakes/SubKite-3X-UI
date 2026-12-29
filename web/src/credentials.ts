@@ -15,3 +15,10 @@ export const credentials = z.object({
     .refine(v => [...v].length >= 8, '密码至少需要 8 个字符')
     .refine(v => bytes(v) <= 72, '密码不能超过 72 个字节'),
 })
+
+export const setupCredentials = credentials.extend({
+  confirmPassword: z.string(),
+  token: z.string().min(1, '请输入安装令牌').optional(),
+}).refine(data => data.password === data.confirmPassword, {
+  path: ['confirmPassword'], message: '两次输入的密码不一致',
+})

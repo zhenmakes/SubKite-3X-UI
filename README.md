@@ -23,27 +23,28 @@ SubKite 使用 Go 提供 API 和后台任务，使用 React 与 TypeScript 构�
 
 | 数据库 | 适用场景 | Compose 服务 |
 | --- | --- | --- |
-| SQLite | 单机评估和轻量部署 | `app`、`web` |
-| PostgreSQL | 需要独立数据库服务或较高写入并发的环境 | `app`、`web`、`postgres` |
+| SQLite（默认） | 单机评估和轻量部署 | `app`、`web` |
+| 内置 PostgreSQL | 由 Compose 一同管理数据库 | `app`、`web`、`postgres` |
+| 外部 PostgreSQL | 连接已有的专用数据库 | `app`、`web` |
 
 应用在启动时检查并应用业务表和任务队列的迁移。迁移失败时，应用会停止启动。升级前请备份数据。切换数据库模式不会自动转移已有数据。
 
 ## 快速开始
 
-以下步骤使用 Docker Compose v2、POSIX shell 和 OpenSSL 启动 SQLite 演示。在仓库根目录执行命令。首次运行会在缺少 `.env` 时创建该文件。若文件已存在，请确认其中的 `SUBKITE_PAYMENT_KEY` 是由 32 个随机字节编码而成的 64 位十六进制字符串。
+全新安装默认使用 SQLite，无需预先创建配置文件。安装 Docker 和 Docker Compose v2.20.2 或更高版本后，在仓库根目录执行以下命令。
 
 ```sh
-if [ ! -e .env ]; then
-  (umask 077 && printf 'SUBKITE_PAYMENT_KEY=%s\n' "$(openssl rand -hex 32)" > .env)
-fi
-docker compose -f compose.sqlite.yaml build app web
-docker compose -f compose.sqlite.yaml up -d --wait
-docker compose -f compose.sqlite.yaml ps
+docker compose up -d
+docker compose ps
 ```
 
-通过 `ps` 输出中 `web` 服务发布的地址访问网站。注册测试账号后，可以选购套餐并完成模拟支付，在「我的订阅」中查看交付结果。管理员需单独初始化。
+1. 等待应用就绪，在运行 Docker 的电脑上打开 [http://localhost:8080/](http://localhost:8080/)。
+2. 按安装向导创建首位管理员。完成后系统会自动登录。已有管理员的数据库会跳过向导。
+3. 在运营后台管理套餐。可另行注册普通测试账号，体验购买、模拟支付与订阅交付。
 
-PostgreSQL 配置、管理员初始化和升级维护步骤见[部署指南](deploy/README.md)。请将环境配置、凭据和数据库文件保存在版本控制之外。
+所有部署方式共用 [compose.yaml](compose.yaml)。如需调整访问地址、时区或数据库，参考 [.env.example](.env.example) 配置可选的 `.env`。请勿提交实际环境配置、凭据或数据库文件。
+
+**已有部署请先阅读[升级说明](deploy/README.md#升级已有部署)**，确认原数据库和存储卷。PostgreSQL 配置、反向代理和管理员初始化详见[部署指南](deploy/README.md)。
 
 ## 开发与贡献
 
@@ -85,27 +86,28 @@ Go runs the API and background jobs. React and TypeScript power the web interfac
 
 | Database | Recommended use | Compose services |
 | --- | --- | --- |
-| SQLite | Single-host evaluation and lightweight deployments | `app`, `web` |
-| PostgreSQL | Deployments that need a separate database server or more concurrent writes | `app`, `web`, `postgres` |
+| SQLite (default) | Single-host evaluation and lightweight deployments | `app`, `web` |
+| Bundled PostgreSQL | Manage the database with the application in Compose | `app`, `web`, `postgres` |
+| External PostgreSQL | Connect to an existing dedicated database | `app`, `web` |
 
 The application checks and applies schema and job queue migrations at startup. A migration failure stops startup. Back up your data before upgrading. Switching database engines does not transfer existing records.
 
 ### Quick start
 
-Use Docker Compose v2, a POSIX shell, and OpenSSL to start the SQLite demo. Run these commands from the repository root. They create `.env` only if it is missing. If the file already exists, make sure `SUBKITE_PAYMENT_KEY` contains 32 random bytes encoded as 64 hexadecimal characters.
+A fresh installation uses SQLite without a configuration file. With Docker and Docker Compose v2.20.2 or later installed, run the following commands from the repository root.
 
 ```sh
-if [ ! -e .env ]; then
-  (umask 077 && printf 'SUBKITE_PAYMENT_KEY=%s\n' "$(openssl rand -hex 32)" > .env)
-fi
-docker compose -f compose.sqlite.yaml build app web
-docker compose -f compose.sqlite.yaml up -d --wait
-docker compose -f compose.sqlite.yaml ps
+docker compose up -d
+docker compose ps
 ```
 
-Open the address published by the `web` service in the `ps` output. Register a test account, select a plan, complete the simulated checkout, and review the result under **我的订阅** (My subscriptions). Administrator accounts require separate initialization.
+1. Wait for the application to become healthy, then open [http://localhost:8080/](http://localhost:8080/) on the Docker host.
+2. Create the first administrator in the setup wizard. The wizard signs you in automatically. Databases with an existing administrator skip this step.
+3. Manage plans in the dashboard. Register a separate test account to try checkout, simulated payments, and fulfillment.
 
-See the [deployment guide](deploy/README.md) for PostgreSQL configuration, administrator setup, and upgrades. Keep environment files, credentials, and databases out of version control.
+All deployment options use [compose.yaml](compose.yaml). To customize the site address, time zone, or database, use [.env.example](.env.example) as a template for an optional `.env` file. Keep environment files, credentials, and databases out of version control.
+
+**For an existing installation, read the [upgrade instructions](deploy/README.md#升级已有部署) first.** Confirm the database and volumes before you start the new version. The [deployment guide](deploy/README.md) covers PostgreSQL, reverse proxies, and administrator setup.
 
 ### Development and contributions
 
