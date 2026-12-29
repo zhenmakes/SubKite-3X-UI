@@ -188,6 +188,120 @@ paths:
           $ref: '#/components/responses/ApiError'
         default:
           $ref: '#/components/responses/ApiError'
+  /api/tickets:
+    get:
+      operationId: ListTickets
+      summary: 按更新时间查询本人的工单，每页最多 20 条
+      parameters:
+        - name: before
+          in: query
+          schema: {type: string}
+          description: 上页返回的非空游标
+        - name: status
+          in: query
+          schema: {type: string}
+          description: waiting_staff、waiting_user 或 closed，省略时返回全部状态
+      responses:
+        '200':
+          description: 工单列表及待回复计数
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TicketPage'
+        default:
+          $ref: '#/components/responses/ApiError'
+    post:
+      operationId: CreateTicket
+      summary: 提交问题，可选关联本人的订单或订阅
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TicketInput'
+      responses:
+        '200':
+          $ref: '#/components/responses/TicketSaved'
+        default:
+          $ref: '#/components/responses/ApiError'
+  /api/tickets/{id}:
+    get:
+      operationId: GetTicket
+      summary: 查看本人的工单及消息
+      parameters:
+        - $ref: '#/components/parameters/ResourceID'
+      responses:
+        '200':
+          $ref: '#/components/responses/TicketSaved'
+        default:
+          $ref: '#/components/responses/ApiError'
+  /api/tickets/{id}/reply:
+    post:
+      operationId: ReplyTicket
+      summary: 回复或关闭本人的工单
+      parameters:
+        - $ref: '#/components/parameters/ResourceID'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TicketReply'
+      responses:
+        '200':
+          $ref: '#/components/responses/TicketSaved'
+        default:
+          $ref: '#/components/responses/ApiError'
+  /api/admin/tickets:
+    get:
+      operationId: AdminListTickets
+      summary: 按更新时间查询管理范围内的工单，每页最多 20 条
+      parameters:
+        - name: before
+          in: query
+          schema: {type: string}
+          description: 上页返回的非空游标
+        - name: status
+          in: query
+          schema: {type: string}
+          description: waiting_staff、waiting_user 或 closed，省略时返回全部状态
+      responses:
+        '200':
+          description: 工单列表及待回复计数
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TicketPage'
+        default:
+          $ref: '#/components/responses/ApiError'
+  /api/admin/tickets/{id}:
+    get:
+      operationId: AdminGetTicket
+      summary: 查看管理范围内的工单及消息
+      parameters:
+        - $ref: '#/components/parameters/ResourceID'
+      responses:
+        '200':
+          $ref: '#/components/responses/TicketSaved'
+        default:
+          $ref: '#/components/responses/ApiError'
+  /api/admin/tickets/{id}/reply:
+    post:
+      operationId: AdminReplyTicket
+      summary: 回复或关闭管理范围内的工单
+      parameters:
+        - $ref: '#/components/parameters/ResourceID'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TicketReply'
+      responses:
+        '200':
+          $ref: '#/components/responses/TicketSaved'
+        default:
+          $ref: '#/components/responses/ApiError'
   /api/me/sessions:
     get:
       operationId: ListSessions
@@ -842,6 +956,12 @@ components:
         application/json:
           schema:
             $ref: '#/components/schemas/SessionsRevoked'
+    TicketSaved:
+      description: 最新工单状态及按修订号排列的全部消息
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/TicketDetail'
     StatusChanged:
       description: 账号状态已更新
       content:
@@ -1294,6 +1414,66 @@ components:
       required: [revoked]
       properties:
         revoked: {type: integer, minimum: 0}
+    Ticket:
+      type: object
+      required: [id, subject, resourceType, resourceId, status, createdAt, updatedAt, revision]
+      properties:
+        id: {type: string}
+        subject: {type: string}
+        resourceType: {type: string, description: none、order 或 subscription}
+        resourceId: {type: string}
+        status: {type: string, description: waiting_staff、waiting_user 或 closed}
+        createdAt: {type: string}
+        updatedAt: {type: string}
+        revision: {type: integer}
+    TicketMessage:
+      type: object
+      required: [kind, staff, body, createdAt, revision]
+      properties:
+        kind: {type: string, description: created、replied 或 closed}
+        staff: {type: boolean}
+        body: {type: string}
+        createdAt: {type: string}
+        revision: {type: integer}
+    TicketPage:
+      type: object
+      required: [items, nextBefore, waitingCount]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/Ticket'
+        nextBefore: {type: string, description: 下一页游标，最后一页为空字符串}
+        waitingCount: {type: integer, description: 当前角色待回复的工单总数，不受列表筛选影响}
+    TicketDetail:
+      type: object
+      required: [ticket, messages]
+      properties:
+        ticket:
+          $ref: '#/components/schemas/Ticket'
+        messages:
+          type: array
+          items:
+            $ref: '#/components/schemas/TicketMessage'
+    TicketInput:
+      type: object
+      additionalProperties: false
+      required: [subject, body, resourceType, resourceId, requestId]
+      properties:
+        subject: {type: string, minLength: 2, maxLength: 80}
+        body: {type: string, minLength: 2, maxLength: 2000}
+        resourceType: {type: string, description: none、order 或 subscription}
+        resourceId: {type: string, x-go-type: '*string', description: 不关联业务时传空字符串}
+        requestId: {type: string, minLength: 8, maxLength: 128}
+    TicketReply:
+      type: object
+      additionalProperties: false
+      required: [body, requestId, revision, close]
+      properties:
+        body: {type: string, minLength: 2, maxLength: 2000}
+        requestId: {type: string, minLength: 8, maxLength: 128}
+        revision: {type: integer, minimum: 1}
+        close: {type: boolean, x-go-type: '*bool', description: 为真时发送正文并关闭工单}
     Order:
       type: object
       required: [id, kind, status, planName, amountMinor, currency, createdAt, payBefore, subscriptionId, lines]

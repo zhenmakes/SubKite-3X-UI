@@ -569,6 +569,73 @@ type Subscription struct {
 	Version int `json:"version"`
 }
 
+// Ticket defines model for Ticket.
+type Ticket struct {
+	CreatedAt  string `json:"createdAt"`
+	ID         string `json:"id"`
+	ResourceID string `json:"resourceId"`
+
+	// ResourceType none、order 或 subscription
+	ResourceType string `json:"resourceType"`
+	Revision     int    `json:"revision"`
+
+	// Status waiting_staff、waiting_user 或 closed
+	Status    string `json:"status"`
+	Subject   string `json:"subject"`
+	UpdatedAt string `json:"updatedAt"`
+}
+
+// TicketDetail defines model for TicketDetail.
+type TicketDetail struct {
+	Messages []TicketMessage `json:"messages"`
+	Ticket   Ticket          `json:"ticket"`
+}
+
+// TicketInput defines model for TicketInput.
+type TicketInput struct {
+	Body      string `json:"body"`
+	RequestID string `json:"requestId"`
+
+	// ResourceID 不关联业务时传空字符串
+	ResourceID *string `json:"resourceId"`
+
+	// ResourceType none、order 或 subscription
+	ResourceType string `json:"resourceType"`
+	Subject      string `json:"subject"`
+}
+
+// TicketMessage defines model for TicketMessage.
+type TicketMessage struct {
+	Body      string `json:"body"`
+	CreatedAt string `json:"createdAt"`
+
+	// Kind created、replied 或 closed
+	Kind     string `json:"kind"`
+	Revision int    `json:"revision"`
+	Staff    bool   `json:"staff"`
+}
+
+// TicketPage defines model for TicketPage.
+type TicketPage struct {
+	Items []Ticket `json:"items"`
+
+	// NextBefore 下一页游标，最后一页为空字符串
+	NextBefore string `json:"nextBefore"`
+
+	// WaitingCount 当前角色待回复的工单总数，不受列表筛选影响
+	WaitingCount int `json:"waitingCount"`
+}
+
+// TicketReply defines model for TicketReply.
+type TicketReply struct {
+	Body string `json:"body"`
+
+	// Close 为真时发送正文并关闭工单
+	Close     *bool  `json:"close"`
+	RequestID string `json:"requestId"`
+	Revision  int    `json:"revision"`
+}
+
 // UnreadCount defines model for UnreadCount.
 type UnreadCount struct {
 	UnreadCount int `json:"unreadCount"`
@@ -625,11 +692,23 @@ type SettingsResponse = AdminSettings
 // StatusChanged defines model for StatusChanged.
 type StatusChanged = Message
 
+// TicketSaved defines model for TicketSaved.
+type TicketSaved = TicketDetail
+
 // LineWrite defines model for LineWrite.
 type LineWrite = LineInput
 
 // PanelWrite defines model for PanelWrite.
 type PanelWrite = PanelInput
+
+// AdminListTicketsParams defines parameters for AdminListTickets.
+type AdminListTicketsParams struct {
+	// Before 上页返回的非空游标
+	Before *string `form:"before,omitempty" json:"before,omitempty"`
+
+	// Status waiting_staff、waiting_user 或 closed，省略时返回全部状态
+	Status *string `form:"status,omitempty" json:"status,omitempty"`
+}
 
 // ListNotificationsParams defines parameters for ListNotifications.
 type ListNotificationsParams struct {
@@ -638,6 +717,15 @@ type ListNotificationsParams struct {
 
 	// Unread 只查询未读消息，默认包含已读
 	Unread *bool `form:"unread,omitempty" json:"unread,omitempty"`
+}
+
+// ListTicketsParams defines parameters for ListTickets.
+type ListTicketsParams struct {
+	// Before 上页返回的非空游标
+	Before *string `form:"before,omitempty" json:"before,omitempty"`
+
+	// Status waiting_staff、waiting_user 或 closed，省略时返回全部状态
+	Status *string `form:"status,omitempty" json:"status,omitempty"`
 }
 
 // CreateLineJSONRequestBody defines body for CreateLine for application/json ContentType.
@@ -679,6 +767,9 @@ type PauseSubscriptionJSONRequestBody = Reason
 // ResumeSubscriptionJSONRequestBody defines body for ResumeSubscription for application/json ContentType.
 type ResumeSubscriptionJSONRequestBody = Reason
 
+// AdminReplyTicketJSONRequestBody defines body for AdminReplyTicket for application/json ContentType.
+type AdminReplyTicketJSONRequestBody = TicketReply
+
 // DisableUserJSONRequestBody defines body for DisableUser for application/json ContentType.
 type DisableUserJSONRequestBody = Reason
 
@@ -705,6 +796,12 @@ type CompleteSetupJSONRequestBody = SetupRequest
 
 // IssueLinkJSONRequestBody defines body for IssueLink for application/json ContentType.
 type IssueLinkJSONRequestBody = LinkRequest
+
+// CreateTicketJSONRequestBody defines body for CreateTicket for application/json ContentType.
+type CreateTicketJSONRequestBody = TicketInput
+
+// ReplyTicketJSONRequestBody defines body for ReplyTicket for application/json ContentType.
+type ReplyTicketJSONRequestBody = TicketReply
 
 // ServerInterface represents all server handlers.
 type ServerInterface interface {
@@ -771,6 +868,15 @@ type ServerInterface interface {
 	// ResumeSubscription 管理员解除订阅的管理暂停
 	// (POST /api/admin/subscriptions/{id}/resume)
 	ResumeSubscription(w http.ResponseWriter, r *http.Request, id string)
+	// AdminListTickets 按更新时间查询管理范围内的工单，每页最多 20 条
+	// (GET /api/admin/tickets)
+	AdminListTickets(w http.ResponseWriter, r *http.Request, params AdminListTicketsParams)
+	// AdminGetTicket 查看管理范围内的工单及消息
+	// (GET /api/admin/tickets/{id})
+	AdminGetTicket(w http.ResponseWriter, r *http.Request, id ResourceID)
+	// AdminReplyTicket 回复或关闭管理范围内的工单
+	// (POST /api/admin/tickets/{id}/reply)
+	AdminReplyTicket(w http.ResponseWriter, r *http.Request, id ResourceID)
 	// AdminUsers 查询用户及其订单与订阅数量
 	// (GET /api/admin/users)
 	AdminUsers(w http.ResponseWriter, r *http.Request)
@@ -849,6 +955,18 @@ type ServerInterface interface {
 	// IssueLink 核验密码后签发下载地址，同时撤销旧地址
 	// (POST /api/subscriptions/{id}/link)
 	IssueLink(w http.ResponseWriter, r *http.Request, id string)
+	// ListTickets 按更新时间查询本人的工单，每页最多 20 条
+	// (GET /api/tickets)
+	ListTickets(w http.ResponseWriter, r *http.Request, params ListTicketsParams)
+	// CreateTicket 提交问题，可选关联本人的订单或订阅
+	// (POST /api/tickets)
+	CreateTicket(w http.ResponseWriter, r *http.Request)
+	// GetTicket 查看本人的工单及消息
+	// (GET /api/tickets/{id})
+	GetTicket(w http.ResponseWriter, r *http.Request, id ResourceID)
+	// ReplyTicket 回复或关闭本人的工单
+	// (POST /api/tickets/{id}/reply)
+	ReplyTicket(w http.ResponseWriter, r *http.Request, id ResourceID)
 }
 
 // Unimplemented server implementation that returns http.StatusNotImplemented for each endpoint.
@@ -977,6 +1095,24 @@ func (_ Unimplemented) PauseSubscription(w http.ResponseWriter, r *http.Request,
 // ResumeSubscription 管理员解除订阅的管理暂停
 // (POST /api/admin/subscriptions/{id}/resume)
 func (_ Unimplemented) ResumeSubscription(w http.ResponseWriter, r *http.Request, id string) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// AdminListTickets 按更新时间查询管理范围内的工单，每页最多 20 条
+// (GET /api/admin/tickets)
+func (_ Unimplemented) AdminListTickets(w http.ResponseWriter, r *http.Request, params AdminListTicketsParams) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// AdminGetTicket 查看管理范围内的工单及消息
+// (GET /api/admin/tickets/{id})
+func (_ Unimplemented) AdminGetTicket(w http.ResponseWriter, r *http.Request, id ResourceID) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// AdminReplyTicket 回复或关闭管理范围内的工单
+// (POST /api/admin/tickets/{id}/reply)
+func (_ Unimplemented) AdminReplyTicket(w http.ResponseWriter, r *http.Request, id ResourceID) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -1133,6 +1269,30 @@ func (_ Unimplemented) ListSubscriptions(w http.ResponseWriter, r *http.Request)
 // IssueLink 核验密码后签发下载地址，同时撤销旧地址
 // (POST /api/subscriptions/{id}/link)
 func (_ Unimplemented) IssueLink(w http.ResponseWriter, r *http.Request, id string) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// ListTickets 按更新时间查询本人的工单，每页最多 20 条
+// (GET /api/tickets)
+func (_ Unimplemented) ListTickets(w http.ResponseWriter, r *http.Request, params ListTicketsParams) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// CreateTicket 提交问题，可选关联本人的订单或订阅
+// (POST /api/tickets)
+func (_ Unimplemented) CreateTicket(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// GetTicket 查看本人的工单及消息
+// (GET /api/tickets/{id})
+func (_ Unimplemented) GetTicket(w http.ResponseWriter, r *http.Request, id ResourceID) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// ReplyTicket 回复或关闭本人的工单
+// (POST /api/tickets/{id}/reply)
+func (_ Unimplemented) ReplyTicket(w http.ResponseWriter, r *http.Request, id ResourceID) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -1538,6 +1698,104 @@ func (siw *ServerInterfaceWrapper) ResumeSubscription(w http.ResponseWriter, r *
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.ResumeSubscription(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// AdminListTickets operation middleware
+func (siw *ServerInterfaceWrapper) AdminListTickets(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params AdminListTicketsParams
+
+	// ------------- Optional query parameter "before" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "before", r.URL.Query(), &params.Before, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "before"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "before", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "status" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "status", r.URL.Query(), &params.Status, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "status"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "status", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.AdminListTickets(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// AdminGetTicket operation middleware
+func (siw *ServerInterfaceWrapper) AdminGetTicket(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id ResourceID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", chi.URLParam(r, "id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.AdminGetTicket(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// AdminReplyTicket operation middleware
+func (siw *ServerInterfaceWrapper) AdminReplyTicket(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id ResourceID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", chi.URLParam(r, "id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.AdminReplyTicket(w, r, id)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -2039,6 +2297,118 @@ func (siw *ServerInterfaceWrapper) IssueLink(w http.ResponseWriter, r *http.Requ
 	handler.ServeHTTP(w, r)
 }
 
+// ListTickets operation middleware
+func (siw *ServerInterfaceWrapper) ListTickets(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ListTicketsParams
+
+	// ------------- Optional query parameter "before" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "before", r.URL.Query(), &params.Before, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "before"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "before", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "status" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "status", r.URL.Query(), &params.Status, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "status"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "status", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListTickets(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// CreateTicket operation middleware
+func (siw *ServerInterfaceWrapper) CreateTicket(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.CreateTicket(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetTicket operation middleware
+func (siw *ServerInterfaceWrapper) GetTicket(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id ResourceID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", chi.URLParam(r, "id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetTicket(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ReplyTicket operation middleware
+func (siw *ServerInterfaceWrapper) ReplyTicket(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id ResourceID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", chi.URLParam(r, "id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ReplyTicket(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 type UnescapedCookieParamError struct {
 	ParamName string
 	Err       error
@@ -2182,6 +2552,27 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 	})
 	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/api/me", wrapper.CurrentUser)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/api/tickets", wrapper.ListTickets)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/api/tickets", wrapper.CreateTicket)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/api/tickets/{id}", wrapper.GetTicket)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/api/tickets/{id}/reply", wrapper.ReplyTicket)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/api/admin/tickets", wrapper.AdminListTickets)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/api/admin/tickets/{id}", wrapper.AdminGetTicket)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/api/admin/tickets/{id}/reply", wrapper.AdminReplyTicket)
 	})
 	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/api/me/sessions", wrapper.ListSessions)

@@ -14,6 +14,7 @@ import type { ColumnDef } from '@tanstack/react-table'
 import { Admin } from './admin'
 import { Notifications } from './notifications'
 import { Security } from './security'
+import { Tickets } from './tickets'
 import { Records, RecordItem } from './records'
 import { refresh, useOrders, usePlans, useSession, useSite, useSubscriptions, type User, type Order, type Subscription, type Plan } from './api/client'
 import { accessAllowed, canExtend, dateTime, formatGB, isRetryable, kindText, money, usage } from './domain'
@@ -21,7 +22,7 @@ import { show } from './overlay'
 import { Button, Failure, LineStatus, Loader, Notice, Status, ViewAction } from './ui'
 import './account.css'
 
-type AccountPage = 'orders' | 'subscriptions' | 'admin' | 'notifications' | 'security'
+type AccountPage = 'orders' | 'subscriptions' | 'admin' | 'notifications' | 'security' | 'tickets'
 
 function Empty({ icon: Icon, title, description, children }: {
   icon: LucideIcon; title: string; description: string; children?: ReactNode
@@ -88,7 +89,10 @@ function UsageCard({sub, plan, unavailable}: {sub: Subscription; plan?: Plan; un
     {unavailable && canExtend(sub.status) && <Notice>该套餐已下架，暂时无法续费或加购流量。</Notice>}
     {sub.status === 'exhausted' && plan && <Notice warn>流量已用尽。有效期内可加购流量或续费。</Notice>}
     <footer>
-      <small className="subtext">更新于 {dateTime(sub.updatedAt)}</small>
+      <div className="actions">
+        <small className="subtext">更新于 {dateTime(sub.updatedAt)}</small>
+        <Link to="/tickets" hash={'subscription-' + sub.id} className="text-link">新建工单</Link>
+      </div>
       <div className="actions">
         {sub.status === 'expired' && <Button asChild><Link to="/">重新选购</Link></Button>}
         {canExtend(sub.status) && plan && <>
@@ -169,7 +173,7 @@ export function Account({page}: {page: AccountPage}) {
   if (isPending) return <Loader/>
   if (error) return <Failure error={error} retry={refetch}/>
   const title = {
-    subscriptions: '我的订阅', orders: '订单记录', admin: '运营管理', notifications: '站内通知', security: '账户安全',
+    subscriptions: '我的订阅', orders: '订单记录', admin: '运营管理', notifications: '站内通知', security: '账户安全', tickets: '我的工单',
   }[page]
   return <div className="account-view">
     <header className="section-head">
@@ -182,6 +186,7 @@ export function Account({page}: {page: AccountPage}) {
       {page === 'subscriptions' && <Subscriptions user={user}/>}
       {page === 'notifications' && <Notifications user={user} key={user.id}/>}
       {page === 'security' && <Security user={user} key={user.id}/>}
+      {page === 'tickets' && <Tickets user={user} key={user.id}/>}
     </>}
   </div>
 }

@@ -138,6 +138,9 @@ function Checkout({user, id}: {user: User; id: string}) {
       ]}/>
       {order.lines?.length > 0 && <LineStatus lines={order.lines}/>}
       <Notice warn={['review', 'failed'].includes(order.status)}>{paymentHelp[order.status] || '请稍后刷新订单。'}</Notice>
+      {!action.isPending && <Link to="/tickets" hash={'order-' + order.id} className="text-link mt-3" onClick={hide}>
+        就此订单新建工单 <ArrowRight size={14}/>
+      </Link>}
       {action.error && <Failure error={action.error}/>}
       <div className="actions mt-5">
         {order.status === 'pending' ? <>

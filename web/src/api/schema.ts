@@ -142,6 +142,109 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/tickets": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 按更新时间查询本人的工单，每页最多 20 条 */
+        get: operations["ListTickets"];
+        put?: never;
+        /** 提交问题，可选关联本人的订单或订阅 */
+        post: operations["CreateTicket"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/tickets/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 查看本人的工单及消息 */
+        get: operations["GetTicket"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/tickets/{id}/reply": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 回复或关闭本人的工单 */
+        post: operations["ReplyTicket"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/tickets": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 按更新时间查询管理范围内的工单，每页最多 20 条 */
+        get: operations["AdminListTickets"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/tickets/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 查看管理范围内的工单及消息 */
+        get: operations["AdminGetTicket"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/tickets/{id}/reply": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 回复或关闭管理范围内的工单 */
+        post: operations["AdminReplyTicket"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/me/sessions": {
         parameters: {
             query?: never;
@@ -976,6 +1079,53 @@ export interface components {
         SessionsRevoked: {
             revoked: number;
         };
+        Ticket: {
+            id: string;
+            subject: string;
+            /** @description none、order 或 subscription */
+            resourceType: string;
+            resourceId: string;
+            /** @description waiting_staff、waiting_user 或 closed */
+            status: string;
+            createdAt: string;
+            updatedAt: string;
+            revision: number;
+        };
+        TicketMessage: {
+            /** @description created、replied 或 closed */
+            kind: string;
+            staff: boolean;
+            body: string;
+            createdAt: string;
+            revision: number;
+        };
+        TicketPage: {
+            items: components["schemas"]["Ticket"][];
+            /** @description 下一页游标，最后一页为空字符串 */
+            nextBefore: string;
+            /** @description 当前角色待回复的工单总数，不受列表筛选影响 */
+            waitingCount: number;
+        };
+        TicketDetail: {
+            ticket: components["schemas"]["Ticket"];
+            messages: components["schemas"]["TicketMessage"][];
+        };
+        TicketInput: {
+            subject: string;
+            body: string;
+            /** @description none、order 或 subscription */
+            resourceType: string;
+            /** @description 不关联业务时传空字符串 */
+            resourceId: string;
+            requestId: string;
+        };
+        TicketReply: {
+            body: string;
+            requestId: string;
+            revision: number;
+            /** @description 为真时发送正文并关闭工单 */
+            close: boolean;
+        };
         Order: {
             id: string;
             /** @description 新购 purchase、续费 renew 或加量 topup */
@@ -1053,6 +1203,15 @@ export interface components {
             };
             content: {
                 "application/json": components["schemas"]["SessionsRevoked"];
+            };
+        };
+        /** @description 最新工单状态及按修订号排列的全部消息 */
+        TicketSaved: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": components["schemas"]["TicketDetail"];
             };
         };
         /** @description 账号状态已更新 */
@@ -1356,6 +1515,143 @@ export interface operations {
                 };
             };
             401: components["responses"]["ApiError"];
+            default: components["responses"]["ApiError"];
+        };
+    };
+    ListTickets: {
+        parameters: {
+            query?: {
+                /** @description 上页返回的非空游标 */
+                before?: string;
+                /** @description waiting_staff、waiting_user 或 closed，省略时返回全部状态 */
+                status?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 工单列表及待回复计数 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TicketPage"];
+                };
+            };
+            default: components["responses"]["ApiError"];
+        };
+    };
+    CreateTicket: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TicketInput"];
+            };
+        };
+        responses: {
+            200: components["responses"]["TicketSaved"];
+            default: components["responses"]["ApiError"];
+        };
+    };
+    GetTicket: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ResourceID"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: components["responses"]["TicketSaved"];
+            default: components["responses"]["ApiError"];
+        };
+    };
+    ReplyTicket: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ResourceID"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TicketReply"];
+            };
+        };
+        responses: {
+            200: components["responses"]["TicketSaved"];
+            default: components["responses"]["ApiError"];
+        };
+    };
+    AdminListTickets: {
+        parameters: {
+            query?: {
+                /** @description 上页返回的非空游标 */
+                before?: string;
+                /** @description waiting_staff、waiting_user 或 closed，省略时返回全部状态 */
+                status?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 工单列表及待回复计数 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TicketPage"];
+                };
+            };
+            default: components["responses"]["ApiError"];
+        };
+    };
+    AdminGetTicket: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ResourceID"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: components["responses"]["TicketSaved"];
+            default: components["responses"]["ApiError"];
+        };
+    };
+    AdminReplyTicket: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ResourceID"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TicketReply"];
+            };
+        };
+        responses: {
+            200: components["responses"]["TicketSaved"];
             default: components["responses"]["ApiError"];
         };
     };

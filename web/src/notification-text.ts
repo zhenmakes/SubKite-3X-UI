@@ -9,11 +9,17 @@ import { statusText } from './domain'
 type NoticeText = {
   title: string
   detail: string
-  resource: 'order' | 'subscription' | 'security' | null
+  resource: 'order' | 'subscription' | 'security' | 'ticket' | null
   tone: 'normal' | 'attention' | 'success'
 }
 
 const messages: Record<string, NoticeText> = {
+  'ticket.replied': {
+    title: '客服已回复工单', detail: '请查看回复，并按需补充信息。', resource: 'ticket', tone: 'normal',
+  },
+  'ticket.closed': {
+    title: '工单已关闭', detail: '可在工单中查看完整沟通记录和处理结果。', resource: 'ticket', tone: 'normal',
+  },
   'account.password': {
     title: '登录密码已修改', detail: '其他会话已退出。如有疑问，请检查登录设备并联系管理员。', resource: 'security', tone: 'normal',
   },

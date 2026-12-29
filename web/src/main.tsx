@@ -8,7 +8,7 @@ import { lazy, StrictMode, Suspense, useEffect } from 'react'
 import { createRoot } from 'react-dom/client'
 import { QueryClientProvider, useMutation } from '@tanstack/react-query'
 import { createRootRoute, createRoute, createRouter, lazyRouteComponent, Link, Outlet, RouterProvider, useRouterState } from '@tanstack/react-router'
-import { Bell, BookOpen, FlaskConical, Layers3, LayoutGrid, LogOut, ReceiptText, ShieldCheck } from 'lucide-react'
+import { Bell, BookOpen, FlaskConical, Layers3, LayoutGrid, LogOut, MessagesSquare, ReceiptText, ShieldCheck } from 'lucide-react'
 import '@fontsource-variable/inter'
 import './style.css'
 import { operations, query, setSession, useSession, useSetup, useSite, useUnreadCount, type User } from './api/client'
@@ -67,6 +67,9 @@ function Header({workspace}: {workspace: boolean}) {
         {user?.role === 'admin' && <Link to="/admin"><ShieldCheck/>运营管理</Link>}
       </nav>
       <div className="session">
+        {user && <Link to="/tickets" className="notification-link ticket-link" title="我的工单" aria-label="我的工单">
+          <MessagesSquare size={18} aria-hidden/><span>我的工单</span>
+        </Link>}
         {user && <NotificationLink user={user}/>}
         <div className="session-controls">
           <ThemePicker placement={workspace ? 'sidebar' : 'header'}/>
@@ -94,7 +97,7 @@ function Header({workspace}: {workspace: boolean}) {
 function Layout() {
   const {data: user} = useSession()
   const path = useRouterState({select: state => state.location.pathname})
-  const workspace = !!user && ['/subscriptions', '/orders', '/admin', '/notifications', '/security'].includes(path.replace(/\/$/, ''))
+  const workspace = !!user && ['/subscriptions', '/orders', '/admin', '/notifications', '/security', '/tickets'].includes(path.replace(/\/$/, ''))
   const hasOverlay = useOverlay(s => s.overlay !== null)
   return <div className={workspace ? 'shell workspace' : 'shell'}>
     <Header workspace={workspace}/>
@@ -122,6 +125,7 @@ const router = createRouter({
     createRoute({getParentRoute: () => rootRoute, path: '/', component: PlansPage}),
     createRoute({getParentRoute: () => rootRoute, path: '/subscriptions', component: () => <Account page="subscriptions"/>}),
     createRoute({getParentRoute: () => rootRoute, path: '/orders', component: () => <Account page="orders"/>}),
+    createRoute({getParentRoute: () => rootRoute, path: '/tickets', component: () => <Account page="tickets"/>}),
     createRoute({getParentRoute: () => rootRoute, path: '/notifications', component: () => <Account page="notifications"/>}),
     createRoute({getParentRoute: () => rootRoute, path: '/security', component: () => <Account page="security"/>}),
     createRoute({getParentRoute: () => rootRoute, path: '/admin', component: () => <Account page="admin"/>}),

@@ -141,6 +141,15 @@ func (d *DB) ForUpdate(query string) string {
 	}
 	return query + " FOR UPDATE"
 }
+
+// ForNoKeyUpdate serializes changes to a row without blocking concurrent
+// foreign-key checks that reference the same key.
+func (d *DB) ForNoKeyUpdate(query string) string {
+	if d.SQLite() {
+		return query
+	}
+	return query + " FOR NO KEY UPDATE"
+}
 func (d *DB) InTx(ctx context.Context, fn func(*sql.Tx) error) error {
 	tx, err := d.BeginTx(ctx, nil)
 	if err != nil {

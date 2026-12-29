@@ -7,7 +7,7 @@
 import { useState, type ReactNode } from 'react'
 import type { ColumnDef } from '@tanstack/react-table'
 import {
-  Activity, ArrowUpRight, Boxes, ChartPie, Database, Layers3, ListChecks, ReceiptText, Route, Server, Settings2, Users, Wallet,
+  Activity, ArrowUpRight, Boxes, ChartPie, Database, Layers3, ListChecks, MessagesSquare, ReceiptText, Route, Server, Settings2, Users, Wallet,
 } from 'lucide-react'
 import {
   useAudit, useOrders, useOverview, type AuditEntry, type Order, type User,
@@ -19,6 +19,7 @@ import { ManagePlans, ManageUsers } from './management'
 import { ManageLines } from './lines'
 import { ManagePanels } from './panels'
 import { Settings } from './settings'
+import { Tickets } from './tickets'
 import './admin.css'
 
 const tabs = [
@@ -27,6 +28,7 @@ const tabs = [
   ['plans', '套餐管理', Boxes],
   ['orders', '全部订单', ReceiptText],
   ['subscriptions', '订阅管理', Layers3],
+  ['tickets', '工单管理', MessagesSquare],
   ['lines', '线路管理', Route],
   ['panels', '面板管理', Server],
   ['audit', '审计日志', Activity],
@@ -48,6 +50,7 @@ export function Admin({user, orders, subscriptions}: {user: User; orders: ReactN
     {tab === 'plans' && <ManagePlans user={user}/>}
     {tab === 'orders' && orders}
     {tab === 'subscriptions' && subscriptions}
+    {tab === 'tickets' && <Tickets user={user} staff/>}
     {tab === 'lines' && <ManageLines user={user}/>}
     {tab === 'panels' && <ManagePanels key={user.id} user={user}/>}
     {tab === 'audit' && <AuditLog user={user}/>}
@@ -132,6 +135,7 @@ function OrderBreakdown({user}: {user: User}) {
 }
 
 const actionNames: Record<string, string> = {
+  'ticket.created': '新建工单', 'ticket.replied': '回复工单', 'ticket.closed': '关闭工单',
   'account.password': '修改登录密码', 'session.revoke': '退出指定会话', 'session.revoke_others': '退出其他会话',
   'line.created': '新建线路', 'line.updated': '修改线路', 'line.removed': '移除线路',
   'panel.created': '添加面板', 'panel.updated': '修改面板', 'panel.removed': '移除面板', 'panel.checked': '测试面板连接',
@@ -169,6 +173,7 @@ function AuditLog({user}: {user: User}) {
     {header: '操作原因或详情', accessorFn: e => {
       if (e.action === 'admin.created' && e.detail === 'web') return '网页安装向导'
       if (e.action === 'admin.created' && e.detail === 'cli') return '命令行'
+      if (e.action.startsWith('ticket.')) return e.detail === 'staff' ? '客服操作' : '用户操作'
       return e.detail || '—'
     }},
   ]

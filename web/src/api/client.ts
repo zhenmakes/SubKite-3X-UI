@@ -17,6 +17,10 @@ export type UpdateSettingsRequest = Model['UpdateSettingsRequest']
 export type User = Model['User']
 export type BrowserSession = Model['BrowserSession']
 export type Notification = Model['Notification']
+export type Ticket = Model['Ticket']
+export type TicketDetail = Model['TicketDetail']
+export type TicketInput = Model['TicketInput']
+export type TicketReply = Model['TicketReply']
 export type Order = Model['Order']
 export type Subscription = Model['Subscription']
 export type Plan = Model['Plan']
@@ -42,7 +46,7 @@ export const query = new QueryClient({
 type Result<T> = { data?: T; error?: unknown; response: Response }
 
 async function unwrap<T>(call: Promise<Result<T>>): Promise<NonNullable<T>> {
-  const result = await call.catch(() => { throw new Error('未收到服务器响应，请检查网络后刷新。') })
+  const result = await call.catch(() => { throw new NoResponse('未收到服务器响应，请检查网络后刷新。') })
   if (result.response.status === 401 && !result.response.url.includes('/api/auth/') && !result.response.url.endsWith('/api/setup')) {
     // Link rotation also returns 401 for a mistyped confirmation password.
     if (result.response.url.endsWith('/link')) void query.invalidateQueries({queryKey: ['me']})
@@ -57,6 +61,10 @@ async function unwrap<T>(call: Promise<Result<T>>): Promise<NonNullable<T>> {
     if (problem?.code === 'settings_conflict') throw new SettingsConflict(problem.message)
     if (problem?.code === 'panel_conflict') throw new PanelConflict(problem.message)
     if (problem?.code === 'line_conflict') throw new LineConflict(problem.message)
+    if (problem?.code === 'ticket_conflict') throw new TicketConflict(problem.message)
+    if ([403, 404].includes(result.response.status) && result.response.url.includes('/tickets/')) {
+      throw new TicketUnavailable('工单不存在或当前账户无权访问。')
+    }
     if (problem?.code === 'registration_closed') void query.invalidateQueries({queryKey: ['site']})
     throw new Error(problem?.message || '操作未完成，请稍后重试。')
   }
@@ -147,6 +155,45 @@ export function useNotifications(user: User, unread: boolean) {
   })
 }
 
+export function useTickets(user: User, staff: boolean, status: string) {
+  return useInfiniteQuery({
+    queryKey: ['tickets', user.id, staff, status],
+    initialPageParam: '',
+    queryFn: ({pageParam, signal}) => {
+      const params = {query: {before: pageParam || undefined, status: status || undefined}}
+      return staff ? unwrap(api.GET('/api/admin/tickets', {params, signal}))
+        : unwrap(api.GET('/api/tickets', {params, signal}))
+    },
+    getNextPageParam: page => page.nextBefore || undefined,
+    staleTime: 0,
+    gcTime: 0,
+  })
+}
+
+export function useTicket(user: User, staff: boolean, id: string) {
+  return useQuery({
+    queryKey: ['ticket', user.id, staff, id],
+    queryFn: ({signal}) => {
+      const params = {path: {id}}
+      return staff ? unwrap(api.GET('/api/admin/tickets/{id}', {params, signal}))
+        : unwrap(api.GET('/api/tickets/{id}', {params, signal}))
+    },
+    // A reconnect must not silently change the revision of a pending retry.
+    refetchOnReconnect: false,
+    refetchOnWindowFocus: false,
+    staleTime: 0,
+    gcTime: 0,
+  })
+}
+
+export function refreshTickets(user: User) {
+  return Promise.all([
+    query.invalidateQueries({queryKey: ['tickets', user.id]}),
+    query.invalidateQueries({queryKey: ['notifications', user.id]}),
+    query.invalidateQueries({queryKey: ['admin', user.id, 'audit']}),
+  ])
+}
+
 export function useOrders(user: User, admin = false) {
   return useQuery({
     queryKey: ['orders', user.id, admin],
@@ -180,7 +227,7 @@ export function useSubscriptions(user: User, admin = false) {
 
 export function refresh() {
   return query.invalidateQueries({predicate: q =>
-    ['orders', 'subscriptions', 'order', 'admin', 'plans', 'notifications', 'sessions'].includes(String(q.queryKey[0]))})
+    ['orders', 'subscriptions', 'order', 'admin', 'plans', 'notifications', 'sessions', 'tickets', 'ticket'].includes(String(q.queryKey[0]))})
 }
 
 export function useOverview(user: User) {
@@ -249,8 +296,15 @@ export class SettingsConflict extends Error {}
 export class PanelConflict extends Error {}
 export class LineConflict extends Error {}
 export class WrongPassword extends Error {}
+export class TicketConflict extends Error {}
+export class TicketUnavailable extends Error {}
+export class NoResponse extends Error {}
 
 export const operations = {
+  createTicket: (body: TicketInput) => unwrap(api.POST('/api/tickets', {body})),
+  replyTicket: (id: string, body: TicketReply, staff: boolean) => staff
+    ? unwrap(api.POST('/api/admin/tickets/{id}/reply', {params: {path: {id}}, body}))
+    : unwrap(api.POST('/api/tickets/{id}/reply', {params: {path: {id}}, body})),
   changePassword: (body: Model['ChangePasswordInput']) => unwrap(api.POST('/api/me/password', {body})),
   revokeSession: (id: string) => unwrap(api.POST('/api/me/sessions/{id}/revoke', {params: {path: {id}}})),
   revokeOtherSessions: () => unwrap(api.POST('/api/me/sessions/revoke-others')),
