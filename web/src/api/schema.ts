@@ -569,6 +569,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/subscriptions/{id}/link/revoke": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 本人提供密码与链接版本，撤销已签发的订阅下载地址 */
+        post: operations["RevokeLink"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/subscriptions/{id}/link": {
         parameters: {
             query?: never;
@@ -1356,6 +1373,8 @@ export interface components {
             updatedAt: string;
             /** @description 当前权益目标版本 */
             version: number;
+            /** @description 下载链接版本，签发时递增，撤销后保留，与权益版本无关 */
+            linkRevision: string;
             /** @description 表示是否已签发下载地址，列表不返回实际地址 */
             hasLink: boolean;
             lines: components["schemas"]["Line"][];
@@ -1373,6 +1392,14 @@ export interface components {
         LinkRequest: {
             /** Format: password */
             password: string;
+            /** @description 当前下载链接版本，首次签发为 0，省略时兼容旧客户端 */
+            linkRevision?: string;
+        };
+        RevokeLinkRequest: {
+            /** Format: password */
+            password: string;
+            /** @description 当前已签发链接的正整数版本，按十进制字符串原样提交 */
+            linkRevision: string;
         };
         DownloadLink: {
             /** @description 仅本次显示的完整下载地址，请勿写入日志或缓存 */
@@ -2295,6 +2322,33 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Subscription"][];
+                };
+            };
+            default: components["responses"]["ApiError"];
+        };
+    };
+    RevokeLink: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ResourceID"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RevokeLinkRequest"];
+            };
+        };
+        responses: {
+            /** @description 已撤销或此版本此前已撤销 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Message"];
                 };
             };
             default: components["responses"]["ApiError"];

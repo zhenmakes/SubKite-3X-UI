@@ -105,7 +105,7 @@ test('模拟计量精确回填，按原参数重试，冲突后核对，未交�
   const usageAt = '2026-11-01T12:05:15Z'
   const amount = '9007199254740993'
   const sub: Subscription = {
-    id: 'target', planName: '模拟额度', planId: 'test', status: 'active', version: 3, hasLink: false,
+    id: 'target', planName: '模拟额度', planId: 'test', status: 'active', version: 3, hasLink: false, linkRevision: '0',
     expiresAt: '2035-12-01T10:00:00Z', updatedAt: usageAt, totalBytes: '9907199254740993', usedBytes: amount,
     usageAt, usageCheckedAt: '2026-11-02T12:05:15Z', usageReview: true, usageStale: true,
     usageCounters: [{code: 'A', bytes: amount}, {code: 'B', bytes: '0'}],

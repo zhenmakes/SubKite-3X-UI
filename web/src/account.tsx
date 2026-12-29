@@ -7,7 +7,7 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import { Link, useRouterState } from '@tanstack/react-router'
 import {
-  ArrowRight, CalendarDays, KeyRound, Layers3, LockKeyhole,
+  ArrowRight, CalendarDays, Layers3, LockKeyhole,
   Plus, ReceiptText, RefreshCw, type LucideIcon,
 } from 'lucide-react'
 import type { ColumnDef } from '@tanstack/react-table'
@@ -18,10 +18,11 @@ import { Tickets } from './tickets'
 import { AdminProgress } from './order-timeline'
 import { canReportUsage } from './usage-input'
 import { UsageReport } from './usage-report'
+import { SubscriptionLinks } from './subscription-links'
 import { reviewSummary } from './review-text'
 import { Records, RecordItem } from './records'
 import { refresh, useOrders, usePlans, useSession, useSite, useSubscriptions, type User, type Order, type Subscription, type Plan } from './api/client'
-import { accessAllowed, canExtend, dateTime, formatGB, isRetryable, kindText, money, usage } from './domain'
+import { canExtend, dateTime, formatGB, isRetryable, kindText, money, usage } from './domain'
 import { show } from './overlay'
 import { Button, Failure, LineStatus, Loader, Notice, Status, ViewAction } from './ui'
 import './account.css'
@@ -108,9 +109,7 @@ function UsageCard({sub, plan, unavailable, paused}: {sub: Subscription; paused:
           <Button variant="outline" onClick={() => show({view: 'confirm', intent: {kind: 'topup', subscription: sub, plan}})}><Plus size={15}/>加购流量</Button>
           <Button variant="outline" onClick={() => show({view: 'confirm', intent: {kind: 'renew', subscription: sub, plan}})}>续费</Button>
         </>}
-        {accessAllowed(sub.status) && <Button onClick={() => show({view: 'download', subscription: sub})}>
-          <KeyRound size={15}/>{sub.hasLink ? '重置订阅链接' : '获取订阅链接'}
-        </Button>}
+        <SubscriptionLinks sub={sub}/>
       </div>
     </footer>
   </article>
@@ -134,7 +133,8 @@ function Subscriptions({user}: {user: User}) {
     {plans.error && <Failure error={plans.error} retry={plans.refetch}/>}
     {subs.data.map(sub => {
       const plan = plans.data?.find(p => p.id === sub.planId)
-      return <UsageCard sub={sub} plan={plan} paused={!!site?.orderingPaused} unavailable={plans.isSuccess && !plan} key={sub.id}/>
+      return <UsageCard sub={sub} plan={plan} paused={!!site?.orderingPaused}
+        unavailable={plans.isSuccess && !plan} key={user.id + '-' + sub.id}/>
     })}
   </div>
 }

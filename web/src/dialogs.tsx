@@ -8,11 +8,11 @@ import { useState } from 'react'
 import { zodResolver } from '@hookform/resolvers/zod'
 import { useMutation } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
-import { ArrowRight, Check, CircleCheck, Clipboard, Eye, EyeOff, LockKeyhole } from 'lucide-react'
+import { ArrowRight, CircleCheck, Eye, EyeOff } from 'lucide-react'
 import { useForm } from 'react-hook-form'
 import type { z } from 'zod'
 import { operations, query, refresh, setSession, useOrder, useSite, type Order, type Plan, type Subscription, type User } from './api/client'
-import { dateTime, formatGB, fullLink, kindText, money } from './domain'
+import { dateTime, formatGB, kindText, money } from './domain'
 import { credentials } from './credentials'
 import { reviewSummary } from './review-text'
 import { OrderTimeline } from './order-timeline'
@@ -27,7 +27,6 @@ export function Dialogs({user}: {user?: User | null}) {
   switch (current.view) {
     case 'confirm': return <Confirm {...current.intent}/>
     case 'order': return <Checkout user={user} id={current.id}/>
-    case 'download': return <Download sub={current.subscription}/>
     case 'review': return user.role === 'admin' ? <Review {...current}/> : null
   }
 }
@@ -165,45 +164,6 @@ function Checkout({user, id}: {user: User; id: string}) {
       </div>
       <OrderTimeline user={user} order={order}/>
     </>}
-  </Modal>
-}
-
-function Download({sub}: {sub: Subscription}) {
-  const [copied, setCopied] = useState(false)
-  const [copyFailed, setCopyFailed] = useState(false)
-  const [password, setPassword] = useState('')
-  const action = useMutation({
-    mutationFn: async () => fullLink((await operations.link(sub.id, password)).url, window.location.origin),
-    onSuccess() {
-      setPassword('')
-      void refresh()
-    },
-  })
-  const text = sub.hasLink ? '重置订阅链接' : '获取订阅链接'
-  async function copy(url: string) {
-    try {
-      await navigator.clipboard.writeText(url)
-      setCopied(true)
-      setCopyFailed(false)
-    } catch { setCopyFailed(true) }
-  }
-  return <Modal title={action.data ? '订阅链接已生成' : text} close={hide} busy={action.isPending}
-    description={`${sub.planName} · ${sub.id}`}>
-    {action.data ? <>
-      <Notice>链接只在本次显示，请立即复制并妥善保管。所有线路均为模拟选项，实际流量直连，不提供真实代理。</Notice>
-      <input className="mono mt-4" readOnly aria-label="订阅链接" value={action.data} onFocus={e => e.currentTarget.select()}/>
-      {copyFailed && <Notice warn>无法访问剪贴板，请选中链接后手动复制。</Notice>}
-      <Button className="w-full mt-4" size="lg" onClick={() => copy(action.data)}>
-        {copied ? <><Check size={17}/> 已复制</> : <><Clipboard size={17}/> 复制链接</>}
-      </Button>
-    </> : <form className="form-grid" onSubmit={e => { e.preventDefault(); action.mutate() }}>
-      <Notice warn={sub.hasLink}>{sub.hasLink ? '旧地址将立即失效，所有设备都需更新订阅链接。重置不会撤销已经下载的连接配置。' : '链接只在生成后显示一次，请妥善保管。'}</Notice>
-      <label className="field">验证登录密码
-        <input type="password" autoComplete="current-password" value={password} onChange={e => setPassword(e.target.value)} required placeholder="请输入账号密码"/>
-      </label>
-      {action.error && <Failure error={action.error}/>}
-      <Button type="submit" size="lg" loading={action.isPending}><LockKeyhole size={16}/>{text}</Button>
-    </form>}
   </Modal>
 }
 

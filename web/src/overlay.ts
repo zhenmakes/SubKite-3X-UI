@@ -17,7 +17,6 @@ type Overlay =
   | { view: 'auth'; mode: 'login' | 'register'; plan?: Plan }
   | { view: 'confirm'; intent: PurchaseIntent }
   | { view: 'order'; id: string }
-  | { view: 'download'; subscription: Subscription }
   | { view: 'review'; action: 'pause' | 'resume' | 'retry'; record: Order | Subscription }
 
 export const useOverlay = create<{ overlay: Overlay | null }>(() => ({ overlay: null }))

@@ -11,7 +11,7 @@ import (
 )
 
 const activateSubscription = `-- name: ActivateSubscription :one
-UPDATE subscriptions SET paused=$2, updated_at=CURRENT_TIMESTAMP WHERE id=$1 RETURNING id, owner_id, plan_id, plan_name, quota_bytes, used_bytes, expires_at, version, delivered_version, paused, link_hash, jp, us, updated_at, line_snapshot, usage_snapshot, usage_at, usage_checked_at, usage_review
+UPDATE subscriptions SET paused=$2, updated_at=CURRENT_TIMESTAMP WHERE id=$1 RETURNING id, owner_id, plan_id, plan_name, quota_bytes, used_bytes, expires_at, version, delivered_version, paused, link_hash, jp, us, updated_at, line_snapshot, usage_snapshot, usage_at, usage_checked_at, usage_review, link_revision
 `
 
 type ActivateSubscriptionParams struct {
@@ -42,6 +42,7 @@ func (q *Queries) ActivateSubscription(ctx context.Context, arg ActivateSubscrip
 		&i.UsageAt,
 		&i.UsageCheckedAt,
 		&i.UsageReview,
+		&i.LinkRevision,
 	)
 	return i, err
 }
@@ -50,7 +51,7 @@ const applyIncrease = `-- name: ApplyIncrease :one
 UPDATE subscriptions SET quota_bytes=quota_bytes + CAST($1 AS bigint),
     expires_at=$2, line_snapshot=$3,
     version=version+1,updated_at=CURRENT_TIMESTAMP WHERE id=$4
-RETURNING id, owner_id, plan_id, plan_name, quota_bytes, used_bytes, expires_at, version, delivered_version, paused, link_hash, jp, us, updated_at, line_snapshot, usage_snapshot, usage_at, usage_checked_at, usage_review
+RETURNING id, owner_id, plan_id, plan_name, quota_bytes, used_bytes, expires_at, version, delivered_version, paused, link_hash, jp, us, updated_at, line_snapshot, usage_snapshot, usage_at, usage_checked_at, usage_review, link_revision
 `
 
 type ApplyIncreaseParams struct {
@@ -88,6 +89,7 @@ func (q *Queries) ApplyIncrease(ctx context.Context, arg ApplyIncreaseParams) (S
 		&i.UsageAt,
 		&i.UsageCheckedAt,
 		&i.UsageReview,
+		&i.LinkRevision,
 	)
 	return i, err
 }
@@ -178,7 +180,7 @@ func (q *Queries) CreateOrder(ctx context.Context, arg CreateOrderParams) (Order
 }
 
 const createSubscription = `-- name: CreateSubscription :one
-INSERT INTO subscriptions(id,owner_id,plan_id,plan_name,quota_bytes,line_snapshot) VALUES ($1,$2,$3,$4,$5,$6) RETURNING id, owner_id, plan_id, plan_name, quota_bytes, used_bytes, expires_at, version, delivered_version, paused, link_hash, jp, us, updated_at, line_snapshot, usage_snapshot, usage_at, usage_checked_at, usage_review
+INSERT INTO subscriptions(id,owner_id,plan_id,plan_name,quota_bytes,line_snapshot) VALUES ($1,$2,$3,$4,$5,$6) RETURNING id, owner_id, plan_id, plan_name, quota_bytes, used_bytes, expires_at, version, delivered_version, paused, link_hash, jp, us, updated_at, line_snapshot, usage_snapshot, usage_at, usage_checked_at, usage_review, link_revision
 `
 
 type CreateSubscriptionParams struct {
@@ -220,6 +222,7 @@ func (q *Queries) CreateSubscription(ctx context.Context, arg CreateSubscription
 		&i.UsageAt,
 		&i.UsageCheckedAt,
 		&i.UsageReview,
+		&i.LinkRevision,
 	)
 	return i, err
 }
@@ -258,7 +261,7 @@ func (q *Queries) FindOrder(ctx context.Context, id string) (Order, error) {
 }
 
 const findSubscription = `-- name: FindSubscription :one
-SELECT id, owner_id, plan_id, plan_name, quota_bytes, used_bytes, expires_at, version, delivered_version, paused, link_hash, jp, us, updated_at, line_snapshot, usage_snapshot, usage_at, usage_checked_at, usage_review FROM subscriptions WHERE id=$1
+SELECT id, owner_id, plan_id, plan_name, quota_bytes, used_bytes, expires_at, version, delivered_version, paused, link_hash, jp, us, updated_at, line_snapshot, usage_snapshot, usage_at, usage_checked_at, usage_review, link_revision FROM subscriptions WHERE id=$1
 `
 
 func (q *Queries) FindSubscription(ctx context.Context, id string) (Subscription, error) {
@@ -284,6 +287,7 @@ func (q *Queries) FindSubscription(ctx context.Context, id string) (Subscription
 		&i.UsageAt,
 		&i.UsageCheckedAt,
 		&i.UsageReview,
+		&i.LinkRevision,
 	)
 	return i, err
 }
@@ -344,7 +348,7 @@ func (q *Queries) ListOrders(ctx context.Context, arg ListOrdersParams) ([]Order
 }
 
 const listSubscriptions = `-- name: ListSubscriptions :many
-SELECT id, owner_id, plan_id, plan_name, quota_bytes, used_bytes, expires_at, version, delivered_version, paused, link_hash, jp, us, updated_at, line_snapshot, usage_snapshot, usage_at, usage_checked_at, usage_review FROM subscriptions WHERE CAST($1 AS boolean) OR owner_id=$2
+SELECT id, owner_id, plan_id, plan_name, quota_bytes, used_bytes, expires_at, version, delivered_version, paused, link_hash, jp, us, updated_at, line_snapshot, usage_snapshot, usage_at, usage_checked_at, usage_review, link_revision FROM subscriptions WHERE CAST($1 AS boolean) OR owner_id=$2
 ORDER BY updated_at DESC
 `
 
@@ -382,6 +386,7 @@ func (q *Queries) ListSubscriptions(ctx context.Context, arg ListSubscriptionsPa
 			&i.UsageAt,
 			&i.UsageCheckedAt,
 			&i.UsageReview,
+			&i.LinkRevision,
 		); err != nil {
 			return nil, err
 		}
@@ -430,7 +435,7 @@ func (q *Queries) LockOrder(ctx context.Context, id string) (Order, error) {
 }
 
 const lockSubscription = `-- name: LockSubscription :one
-SELECT id, owner_id, plan_id, plan_name, quota_bytes, used_bytes, expires_at, version, delivered_version, paused, link_hash, jp, us, updated_at, line_snapshot, usage_snapshot, usage_at, usage_checked_at, usage_review FROM subscriptions WHERE id=$1 FOR UPDATE
+SELECT id, owner_id, plan_id, plan_name, quota_bytes, used_bytes, expires_at, version, delivered_version, paused, link_hash, jp, us, updated_at, line_snapshot, usage_snapshot, usage_at, usage_checked_at, usage_review, link_revision FROM subscriptions WHERE id=$1 FOR UPDATE
 `
 
 func (q *Queries) LockSubscription(ctx context.Context, id string) (Subscription, error) {
@@ -456,6 +461,7 @@ func (q *Queries) LockSubscription(ctx context.Context, id string) (Subscription
 		&i.UsageAt,
 		&i.UsageCheckedAt,
 		&i.UsageReview,
+		&i.LinkRevision,
 	)
 	return i, err
 }
@@ -559,7 +565,7 @@ func (q *Queries) PreviousRequest(ctx context.Context, arg PreviousRequestParams
 }
 
 const subscriptionByLink = `-- name: SubscriptionByLink :one
-SELECT s.id, s.owner_id, s.plan_id, s.plan_name, s.quota_bytes, s.used_bytes, s.expires_at, s.version, s.delivered_version, s.paused, s.link_hash, s.jp, s.us, s.updated_at, s.line_snapshot, s.usage_snapshot, s.usage_at, s.usage_checked_at, s.usage_review FROM subscriptions s JOIN users u ON u.id=s.owner_id
+SELECT s.id, s.owner_id, s.plan_id, s.plan_name, s.quota_bytes, s.used_bytes, s.expires_at, s.version, s.delivered_version, s.paused, s.link_hash, s.jp, s.us, s.updated_at, s.line_snapshot, s.usage_snapshot, s.usage_at, s.usage_checked_at, s.usage_review, s.link_revision FROM subscriptions s JOIN users u ON u.id=s.owner_id
 WHERE s.link_hash=$1 AND u.disabled_at IS NULL
 `
 
@@ -586,6 +592,7 @@ func (q *Queries) SubscriptionByLink(ctx context.Context, linkHash []byte) (Subs
 		&i.UsageAt,
 		&i.UsageCheckedAt,
 		&i.UsageReview,
+		&i.LinkRevision,
 	)
 	return i, err
 }

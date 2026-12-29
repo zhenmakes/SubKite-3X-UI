@@ -19,7 +19,7 @@ describe('站内通知', () => {
     expect(isRetryable('partial')).toBe(true)
   })
   it('订阅通知指向订阅，未知事件不渲染原始数据或跳转', () => {
-    for (const kind of ['subscription.pause', 'subscription.resume', 'subscription.link', 'subscription.exhausted']) {
+    for (const kind of ['subscription.pause', 'subscription.resume', 'subscription.link', 'subscription.link_revoked', 'subscription.exhausted']) {
       expect(notificationText(kind).resource).toBe('subscription')
     }
     for (const kind of ['unexpected', 'subscription.unknown', '__proto__', 'constructor']) {

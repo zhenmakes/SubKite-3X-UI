@@ -134,6 +134,8 @@ func fail(w http.ResponseWriter, err error) {
 		problem(w, 401, "invalid_signature", "签名验证失败")
 	case errors.Is(err, commerce.ErrInvalid):
 		problem(w, 400, "invalid", "请检查提交内容")
+	case errors.Is(err, commerce.ErrLinkConflict):
+		problem(w, 409, "link_conflict", "链接已变更，请刷新订阅后重新确认")
 	case errors.Is(err, commerce.ErrOrderingPaused):
 		problem(w, 409, "ordering_paused", "本站已暂停新购、续费和加购，已有订单仍可处理")
 	case errors.Is(err, commerce.ErrPlanChanged):

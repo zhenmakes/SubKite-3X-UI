@@ -204,7 +204,7 @@ test('购买展示当前套餐线路，续费和加购展示原订阅线路，�
   await mockSite(page, 'user')
   const original = 'W'.repeat(48)
   const sub: Subscription = {
-    id: 'sub-1', planId: plan.id, planName: plan.name, version: 2, hasLink: false,
+    id: 'sub-1', planId: plan.id, planName: plan.name, version: 2, hasLink: false, linkRevision: '0',
     status: 'active', totalBytes: plan.quotaBytes, usedBytes: '0', updatedAt: '2026-11-18T00:00:00Z',
     usageAt: '', usageCheckedAt: '', usageReview: false, usageStale: false, usageCounters: [],
     expiresAt: '2035-10-18T00:00:00Z', lines: [{code: 'OLD', name: original, status: 'ready'}],

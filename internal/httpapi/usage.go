@@ -25,7 +25,7 @@ func subDTO(s store.Subscription) contract.Subscription {
 	out := contract.Subscription{
 		ID: s.ID, PlanID: s.PlanID, PlanName: s.PlanName, Status: commerce.SubscriptionStatus(s, now),
 		TotalBytes: decimal(s.QuotaBytes), UsedBytes: decimal(s.UsedBytes), ExpiresAt: date(s.ExpiresAt.Time),
-		UpdatedAt: date(s.UpdatedAt.Time), Version: int(s.Version), HasLink: len(s.LinkHash) > 0, Lines: publicLines(s.LineSnapshot),
+		UpdatedAt: date(s.UpdatedAt.Time), Version: int(s.Version), HasLink: len(s.LinkHash) > 0, LinkRevision: decimal(s.LinkRevision), Lines: publicLines(s.LineSnapshot),
 		UsageAt: date(s.UsageAt.Time), UsageCheckedAt: date(s.UsageCheckedAt.Time), UsageReview: s.UsageReview,
 		UsageStale:    s.UsageAt.Valid && now.Sub(s.UsageAt.Time) > 24*time.Hour,
 		UsageCounters: []contract.UsageCounter{},

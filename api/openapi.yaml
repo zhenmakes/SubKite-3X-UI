@@ -638,6 +638,27 @@ paths:
                   $ref: '#/components/schemas/Subscription'
         default:
           $ref: '#/components/responses/ApiError'
+  /api/subscriptions/{id}/link/revoke:
+    post:
+      operationId: RevokeLink
+      summary: 本人提供密码与链接版本，撤销已签发的订阅下载地址
+      parameters:
+        - $ref: '#/components/parameters/ResourceID'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RevokeLinkRequest'
+      responses:
+        '200':
+          description: 已撤销或此版本此前已撤销
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Message'
+        default:
+          $ref: '#/components/responses/ApiError'
   /api/subscriptions/{id}/link:
     post:
       operationId: IssueLink
@@ -1743,7 +1764,7 @@ components:
             $ref: '#/components/schemas/Line'
     Subscription:
       type: object
-      required: [id, planId, planName, status, totalBytes, usedBytes, expiresAt, updatedAt, version, hasLink, lines, usageAt, usageCheckedAt, usageReview, usageStale, usageCounters]
+      required: [id, planId, planName, status, totalBytes, usedBytes, expiresAt, updatedAt, version, hasLink, linkRevision, lines, usageAt, usageCheckedAt, usageReview, usageStale, usageCounters]
       properties:
         id:
           type: string
@@ -1774,6 +1795,9 @@ components:
         version:
           type: integer
           description: 当前权益目标版本
+        linkRevision:
+          type: string
+          description: 下载链接版本，签发时递增，撤销后保留，与权益版本无关
         hasLink:
           type: boolean
           description: 表示是否已签发下载地址，列表不返回实际地址
@@ -1808,6 +1832,20 @@ components:
         password:
           type: string
           format: password
+        linkRevision:
+          type: string
+          description: 当前下载链接版本，首次签发为 0，省略时兼容旧客户端
+    RevokeLinkRequest:
+      type: object
+      additionalProperties: false
+      required: [password, linkRevision]
+      properties:
+        password:
+          type: string
+          format: password
+        linkRevision:
+          type: string
+          description: 当前已签发链接的正整数版本，按十进制字符串原样提交
     DownloadLink:
       type: object
       required: [url]

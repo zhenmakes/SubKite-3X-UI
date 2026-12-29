@@ -95,4 +95,5 @@ type Subscription struct {
 	UsageAt          sql.NullTime
 	UsageCheckedAt   sql.NullTime
 	UsageReview      bool
+	LinkRevision     int64
 }

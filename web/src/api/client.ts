@@ -50,15 +50,15 @@ type Result<T> = { data?: T; error?: unknown; response: Response }
 
 async function unwrap<T>(call: Promise<Result<T>>): Promise<NonNullable<T>> {
   const result = await call.catch(() => { throw new NoResponse('未收到服务器响应，请检查网络后刷新。') })
+  const problem = result.error as Model['Error'] | undefined
+  // Link confirmation can reject the password while the session remains valid.
+  if (problem?.code === 'wrong_password') throw new WrongPassword(problem.message)
   if (result.response.status === 401 && !result.response.url.includes('/api/auth/') && !result.response.url.endsWith('/api/setup')) {
-    // Link rotation also returns 401 for a mistyped confirmation password.
-    if (result.response.url.endsWith('/link')) void query.invalidateQueries({queryKey: ['me']})
-    else void setSession(null)
+    void setSession(null)
   }
   if (result.data == null) {
-    const problem = result.error as Model['Error'] | undefined
-    if (problem?.code === 'wrong_password') throw new WrongPassword(problem.message)
-    if (result.response.status === 404 && result.response.url.endsWith('/revoke')) {
+    if (problem?.code === 'link_conflict') throw new LinkConflict(problem.message)
+    if (result.response.status === 404 && result.response.url.includes('/api/me/sessions/') && result.response.url.endsWith('/revoke')) {
       throw new Error('此会话已过期或已退出，请查看最新的登录列表。')
     }
     if (problem?.code === 'settings_conflict') throw new SettingsConflict(problem.message)
@@ -345,6 +345,7 @@ export class SettingsConflict extends Error {}
 export class PanelConflict extends Error {}
 export class LineConflict extends Error {}
 export class WrongPassword extends Error {}
+export class LinkConflict extends Error {}
 export class TicketConflict extends Error {}
 export class TicketUnavailable extends Error {}
 export class SupportConflict extends Error {}
@@ -394,8 +395,10 @@ export const operations = {
   buy: (body: Model['Purchase']) => unwrap(api.POST('/api/orders', {body})),
   pay: (id: string) => unwrap(api.POST('/api/orders/{id}/pay', { params: {path: {id}} })),
   cancel: (id: string) => unwrap(api.POST('/api/orders/{id}/cancel', { params: {path: {id}} })),
-  link: (id: string, password: string) =>
-    unwrap(api.POST('/api/subscriptions/{id}/link', {params: {path: {id}}, body: {password}})),
+  link: (id: string, password: string, linkRevision: string) =>
+    unwrap(api.POST('/api/subscriptions/{id}/link', {params: {path: {id}}, body: {password, linkRevision}})),
+  revokeLink: (id: string, password: string, linkRevision: string) =>
+    unwrap(api.POST('/api/subscriptions/{id}/link/revoke', {params: {path: {id}}, body: {password, linkRevision}})),
   retry: (id: string, reason: string) =>
     unwrap(api.POST('/api/admin/orders/{id}/retry', {params: {path: {id}}, body: {reason}})),
   pause: (id: string, reason: string) =>

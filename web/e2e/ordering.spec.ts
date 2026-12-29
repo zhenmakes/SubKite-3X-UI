@@ -29,7 +29,7 @@ test('下单时遇到暂停后同步入口，保留已有订阅的下载，恢�
       return json({code: 'ordering_paused', message: '已暂停下单'}, 409)
     }
     if (pathname === '/api/subscriptions') return json([{
-      id: 'target', planId: plan.id, planName: plan.name, status: 'active', version: 1, hasLink: false,
+      id: 'target', planId: plan.id, planName: plan.name, status: 'active', version: 1, hasLink: false, linkRevision: '0',
       expiresAt: '2035-12-01T10:00:00Z', updatedAt: '2026-10-01T12:00:00Z', totalBytes: plan.quotaBytes, usedBytes: '0',
       usageReview: false, usageStale: false, usageCounters: [], lines: [{code: 'demo', name: '演示线路', status: 'ready'}],
     }])

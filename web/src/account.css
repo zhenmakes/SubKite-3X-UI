@@ -47,6 +47,7 @@ Anthropic, PBC or any other Excluded Party.  There is NO WARRANTY.
   .subscription > .notice { margin: 0 var(--inset) var(--inset) }
   .subscription > footer { padding: 14px var(--inset); border-top: 1px solid var(--border) }
   .subscription .actions:empty { display: none }
+  .subscription .revoke-link:enabled:hover { color: var(--error) }
 
   .records {
     --inset: clamp(12px, 2.2cqi, 20px);
@@ -136,6 +137,8 @@ Anthropic, PBC or any other Excluded Party.  There is NO WARRANTY.
     .subscription > footer { gap: 12px }
     .subscription footer .actions { width: 100%; gap: 8px }
     .subscription footer .btn { flex: 1 0 auto; padding-inline: 10px; min-height: 38px; font-size: 13px }
+    .subscription footer .actions:has(.revoke-link) { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)) }
+    .subscription footer .actions:has(.revoke-link) .btn:last-child:nth-child(odd) { grid-column: span 2 }
   }
   @container account (max-width: 360px) {
     .subscription footer .btn-primary { flex-basis: 100% }

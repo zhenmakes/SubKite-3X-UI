@@ -272,7 +272,9 @@ type LineRemoval struct {
 
 // LinkRequest defines model for LinkRequest.
 type LinkRequest struct {
-	Password string `json:"password"`
+	// LinkRevision 当前下载链接版本，首次签发为 0，省略时兼容旧客户端
+	LinkRevision *string `json:"linkRevision,omitempty"`
+	Password     string  `json:"password"`
 }
 
 // Message defines model for Message.
@@ -543,6 +545,13 @@ type Reason struct {
 	Reason string `json:"reason"`
 }
 
+// RevokeLinkRequest defines model for RevokeLinkRequest.
+type RevokeLinkRequest struct {
+	// LinkRevision 当前已签发链接的正整数版本，按十进制字符串原样提交
+	LinkRevision string `json:"linkRevision"`
+	Password     string `json:"password"`
+}
+
 // SMTPMode defines model for SMTPMode.
 type SMTPMode string
 
@@ -620,14 +629,17 @@ type Subscription struct {
 	ExpiresAt string `json:"expiresAt"`
 
 	// HasLink 表示是否已签发下载地址，列表不返回实际地址
-	HasLink    bool   `json:"hasLink"`
-	ID         string `json:"id"`
-	Lines      []Line `json:"lines"`
-	PlanID     string `json:"planId"`
-	PlanName   string `json:"planName"`
-	Status     string `json:"status"`
-	TotalBytes string `json:"totalBytes"`
-	UpdatedAt  string `json:"updatedAt"`
+	HasLink bool   `json:"hasLink"`
+	ID      string `json:"id"`
+	Lines   []Line `json:"lines"`
+
+	// LinkRevision 下载链接版本，签发时递增，撤销后保留，与权益版本无关
+	LinkRevision string `json:"linkRevision"`
+	PlanID       string `json:"planId"`
+	PlanName     string `json:"planName"`
+	Status       string `json:"status"`
+	TotalBytes   string `json:"totalBytes"`
+	UpdatedAt    string `json:"updatedAt"`
 
 	// UsageAt 最近一次可信用量的采集时间，未采集时为空
 	UsageAt string `json:"usageAt"`
@@ -943,6 +955,9 @@ type CompleteSetupJSONRequestBody = SetupRequest
 // IssueLinkJSONRequestBody defines body for IssueLink for application/json ContentType.
 type IssueLinkJSONRequestBody = LinkRequest
 
+// RevokeLinkJSONRequestBody defines body for RevokeLink for application/json ContentType.
+type RevokeLinkJSONRequestBody = RevokeLinkRequest
+
 // CreateTicketJSONRequestBody defines body for CreateTicket for application/json ContentType.
 type CreateTicketJSONRequestBody = TicketInput
 
@@ -1122,6 +1137,9 @@ type ServerInterface interface {
 	// IssueLink 核验密码后签发下载地址，同时撤销旧地址
 	// (POST /api/subscriptions/{id}/link)
 	IssueLink(w http.ResponseWriter, r *http.Request, id string)
+	// RevokeLink 本人提供密码与链接版本，撤销已签发的订阅下载地址
+	// (POST /api/subscriptions/{id}/link/revoke)
+	RevokeLink(w http.ResponseWriter, r *http.Request, id ResourceID)
 	// ListTickets 按更新时间查询本人的工单，每页最多 20 条
 	// (GET /api/tickets)
 	ListTickets(w http.ResponseWriter, r *http.Request, params ListTicketsParams)
@@ -1478,6 +1496,12 @@ func (_ Unimplemented) ListSubscriptions(w http.ResponseWriter, r *http.Request)
 // IssueLink 核验密码后签发下载地址，同时撤销旧地址
 // (POST /api/subscriptions/{id}/link)
 func (_ Unimplemented) IssueLink(w http.ResponseWriter, r *http.Request, id string) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// RevokeLink 本人提供密码与链接版本，撤销已签发的订阅下载地址
+// (POST /api/subscriptions/{id}/link/revoke)
+func (_ Unimplemented) RevokeLink(w http.ResponseWriter, r *http.Request, id ResourceID) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -2753,6 +2777,32 @@ func (siw *ServerInterfaceWrapper) IssueLink(w http.ResponseWriter, r *http.Requ
 	handler.ServeHTTP(w, r)
 }
 
+// RevokeLink operation middleware
+func (siw *ServerInterfaceWrapper) RevokeLink(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id ResourceID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", chi.URLParam(r, "id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.RevokeLink(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // ListTickets operation middleware
 func (siw *ServerInterfaceWrapper) ListTickets(w http.ResponseWriter, r *http.Request) {
 
@@ -3089,6 +3139,9 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 	})
 	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/api/subscriptions", wrapper.ListSubscriptions)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/api/subscriptions/{id}/link/revoke", wrapper.RevokeLink)
 	})
 	r.Group(func(r chi.Router) {
 		r.Post(options.BaseURL+"/api/subscriptions/{id}/link", wrapper.IssueLink)

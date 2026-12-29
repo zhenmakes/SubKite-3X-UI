@@ -52,7 +52,10 @@ const messages: Record<string, NoticeText> = {
     title: '订阅已恢复', detail: '可前往订阅页面查看剩余流量和有效期。', resource: 'subscription', tone: 'success',
   },
   'subscription.link': {
-    title: '订阅链接已签发', detail: '如果不是你本人操作，请立即重置订阅链接。', resource: 'subscription', tone: 'normal',
+    title: '订阅链接已签发', detail: '如果不是你本人操作，请立即撤销订阅链接并检查账户安全。', resource: 'subscription', tone: 'normal',
+  },
+  'subscription.link_revoked': {
+    title: '订阅链接已撤销', detail: '原链接已失效，订阅权益保留，未生成新链接。', resource: 'subscription', tone: 'normal',
   },
 }
 

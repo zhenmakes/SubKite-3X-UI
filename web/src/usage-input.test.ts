@@ -10,7 +10,7 @@ import { canReportUsage, previewUsage, readingBytes, readingText, trustedReading
 
 const usageAt = '2026-12-01T10:00:00.010Z'
 const subscription: Subscription = {
-  id: 'subscription', planId: 'test', planName: '测试', status: 'active', version: 1, hasLink: false,
+  id: 'subscription', planId: 'test', planName: '测试', status: 'active', version: 1, hasLink: false, linkRevision: '0',
   lines: ['A', 'B'].map(code => ({name: code, code, status: 'ready'})),
   expiresAt: '2027-01-01T10:00:00Z', updatedAt: usageAt, usedBytes: '200', totalBytes: '500',
   usageAt, usageCheckedAt: usageAt, usageReview: false, usageStale: false,

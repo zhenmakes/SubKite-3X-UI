@@ -10,7 +10,7 @@ SubKite 是一套自托管的订阅管理系统。用户可以选购套餐、查
 
 | 模块 | 功能 |
 | --- | --- |
-| 用户中心 | 邮箱注册与登录、订单查询、订阅额度与有效期、下载链接签发与重置 |
+| 用户中心 | 邮箱注册与登录、订单查询、订阅额度与有效期、下载链接签发、重置与撤销 |
 | 账号安全 | 修改密码、查看有效登录会话、退出单台设备或其他所有设备 |
 | 站内通知 | 查看付款、交付、订阅状态和下载链接变更，筛选未读，单条或批量标记已读 |
 | 套餐与订单 | 多套餐选购、续费、流量加购、取消待付款订单、模拟支付、订单进度时间线 |
@@ -84,7 +84,7 @@ SubKite is a self-hosted subscription management system. Customers can choose pl
 
 | Area | Capabilities |
 | --- | --- |
-| Customer portal | Email registration and sign-in, order history, subscription allowances and expiration dates, download link issuance and rotation |
+| Customer portal | Email registration and sign-in, order history, subscription allowances and expiration dates, download link issuance, rotation and revocation |
 | Account security | Change the password, review active sessions, and sign out another session or all other sessions |
 | Inbox | Follow payment, fulfillment, subscription and download link updates, filter unread messages, and mark one or all as read |
 | Plans and orders | Plan selection, renewals, data top-ups, cancellation of unpaid orders, simulated checkout |

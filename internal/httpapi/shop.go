@@ -148,20 +148,6 @@ func (a *API) ResumeSubscription(w http.ResponseWriter, r *http.Request, id stri
 	a.setPause(w, r, id, false)
 }
 
-func (a *API) IssueLink(w http.ResponseWriter, r *http.Request, id string) {
-	var body contract.LinkRequest
-	if !readJSON(w, r, &body) {
-		return
-	}
-	uid := viewer(r).ID
-	if e := a.auth.CheckPassword(r.Context(), uid, body.Password); e != nil {
-		fail(w, e)
-		return
-	}
-	path, e := a.orders.Issue(r.Context(), uid, id)
-	respond(w, contract.DownloadLink{URL: path}, e)
-}
-
 // The offline sample cannot forward traffic. The labels only exercise the
 // selector and downloading workflow. It contains no upstream or customer data.
 func demoProfile(items []lines.Item) string {
