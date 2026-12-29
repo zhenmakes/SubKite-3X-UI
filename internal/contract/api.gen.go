@@ -158,7 +158,10 @@ type AdminPlan struct {
 // AdminSettings defines model for AdminSettings.
 type AdminSettings struct {
 	// LogoURL HTTPS 地址或以 / 开头的站内路径，留空使用默认图标
-	LogoURL             string       `json:"logoUrl"`
+	LogoURL string `json:"logoUrl"`
+
+	// OrderingPaused 暂停新购、续费和加购，不影响已有订单
+	OrderingPaused      bool         `json:"orderingPaused"`
 	RegistrationEnabled bool         `json:"registrationEnabled"`
 	Revision            int          `json:"revision"`
 	SiteName            string       `json:"siteName"`
@@ -604,7 +607,10 @@ type SetupStatus struct {
 // SiteSettings defines model for SiteSettings.
 type SiteSettings struct {
 	// LogoURL HTTPS 地址或以 / 开头的站内路径，留空使用默认图标
-	LogoURL             string `json:"logoUrl"`
+	LogoURL string `json:"logoUrl"`
+
+	// OrderingPaused 暂停新购、续费和加购，不影响已有订单
+	OrderingPaused      bool   `json:"orderingPaused"`
 	RegistrationEnabled bool   `json:"registrationEnabled"`
 	SiteName            string `json:"siteName"`
 }
@@ -736,11 +742,14 @@ type UnreadCount struct {
 
 // UpdateSettingsRequest defines model for UpdateSettingsRequest.
 type UpdateSettingsRequest struct {
-	LogoURL             *string `json:"logoUrl"`
-	Reason              string  `json:"reason"`
-	RegistrationEnabled *bool   `json:"registrationEnabled"`
-	Revision            int     `json:"revision"`
-	SiteName            string  `json:"siteName"`
+	LogoURL *string `json:"logoUrl"`
+
+	// OrderingPaused 缺省保持原值，显式提交 false 恢复下单
+	OrderingPaused      *bool  `json:"orderingPaused,omitempty"`
+	Reason              string `json:"reason"`
+	RegistrationEnabled *bool  `json:"registrationEnabled"`
+	Revision            int    `json:"revision"`
+	SiteName            string `json:"siteName"`
 
 	// SMTP 更换 SMTP 主机、端口、加密方式或用户名时，须同时替换或清除已保存的密码。
 	SMTP SMTPUpdate `json:"smtp"`
@@ -1104,7 +1113,7 @@ type ServerInterface interface {
 	// CompleteSetup 首次安装时创建管理员并建立会话
 	// (POST /api/setup)
 	CompleteSetup(w http.ResponseWriter, r *http.Request)
-	// GetSite 获取公开站点外观和注册状态
+	// GetSite 获取公开站点外观、注册与下单状态
 	// (GET /api/site)
 	GetSite(w http.ResponseWriter, r *http.Request)
 	// ListSubscriptions 读取本人的订阅及用量
@@ -1454,7 +1463,7 @@ func (_ Unimplemented) CompleteSetup(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
-// GetSite 获取公开站点外观和注册状态
+// GetSite 获取公开站点外观、注册与下单状态
 // (GET /api/site)
 func (_ Unimplemented) GetSite(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNotImplemented)

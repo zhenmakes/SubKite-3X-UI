@@ -25,12 +25,13 @@ import (
 )
 
 var (
-	ErrPlanChanged = errors.New("plan has changed")
-	ErrInvalid     = errors.New("invalid purchase")
-	ErrConflict    = errors.New("state conflict")
-	ErrDisabled    = errors.New("subscription restricted")
-	ErrSignature   = errors.New("invalid payment signature")
-	ErrUnavailable = lines.ErrUnavailable
+	ErrOrderingPaused = errors.New("new orders paused")
+	ErrPlanChanged    = errors.New("plan has changed")
+	ErrInvalid        = errors.New("invalid purchase")
+	ErrConflict       = errors.New("state conflict")
+	ErrDisabled       = errors.New("subscription restricted")
+	ErrSignature      = errors.New("invalid payment signature")
+	ErrUnavailable    = lines.ErrUnavailable
 )
 
 type Service struct {
@@ -112,6 +113,14 @@ func (s *Service) Create(ctx context.Context, p Purchase) (order store.Order, er
 	}
 	err = s.pool.InTx(ctx, func(tx *sql.Tx) error {
 		q := s.locked(tx)
+		// Lock the site policy before the plan, as catalog edits do. Reading
+		// the request key after any wait also sees an order committed just
+		// before a pause. A missing settings row keeps the default open.
+		var paused bool
+		query := s.pool.ForShare("SELECT ordering_paused FROM site_settings WHERE id=1")
+		if e := tx.QueryRowContext(ctx, query).Scan(&paused); e != nil && !errors.Is(e, sql.ErrNoRows) {
+			return e
+		}
 		prevKey := store.PreviousRequestParams{OwnerID: p.Owner, RequestID: p.Request}
 		prev, e := q.PreviousRequest(ctx, prevKey)
 		if e == nil {
@@ -123,6 +132,9 @@ func (s *Service) Create(ctx context.Context, p Purchase) (order store.Order, er
 		}
 		if !errors.Is(e, sql.ErrNoRows) {
 			return e
+		}
+		if paused {
+			return ErrOrderingPaused
 		}
 		plan, e := q.PlanForPurchase(ctx, p.Plan)
 		if p.Revision != "" && errors.Is(e, sql.ErrNoRows) {

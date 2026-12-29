@@ -122,8 +122,13 @@ func Prepare(body contract.UpdateSettingsRequest, old store.SiteSetting, key []b
 	}
 	out = store.SaveSettingsParams{
 		SiteName: name, LogoUrl: logo, RegistrationEnabled: *body.RegistrationEnabled, Revision: old.Revision,
-		SmtpEnabled: *m.Enabled, SmtpHost: host, SmtpPort: int32(m.Port), SmtpTlsMode: string(m.TLSMode),
+		OrderingPaused: old.OrderingPaused,
+		SmtpEnabled:    *m.Enabled, SmtpHost: host, SmtpPort: int32(m.Port), SmtpTlsMode: string(m.TLSMode),
 		SmtpUsername: user, SmtpFromAddress: sender,
+	}
+	// Older clients omit this field. Only an explicit false may reopen sales.
+	if body.OrderingPaused != nil {
+		out.OrderingPaused = *body.OrderingPaused
 	}
 	var password string
 	if m.Password != nil {

@@ -8,15 +8,29 @@ import { describe, expect, it } from 'vitest'
 import type { AdminSettings } from './api/client'
 import { settingsDefaults, settingsInput } from './settings-input'
 
-const saved: AdminSettings = {
+const legacy = {
   siteName: 'SubKite', logoUrl: '', registrationEnabled: true, revision: 3,
   smtp: {enabled: true, host: 'smtp.example.org', port: 587, tlsMode: 'starttls',
     fromAddress: 'mail@example.org', username: 'sender', hasPassword: true},
-}
+} satisfies Omit<AdminSettings, 'orderingPaused'>
+const saved: AdminSettings = {...legacy, orderingPaused: false}
 const form = {...settingsDefaults(saved), reason: ' 修改站点 '}
 const schema = settingsInput(saved)
 
 describe('系统设置', () => {
+  it('旧设置默认允许下单，暂停和恢复都明确提交开关值', () => {
+    expect(settingsDefaults(legacy).orderingPaused).toBe(false)
+    expect(schema.parse(form).orderingPaused).toBe(false)
+    expect(schema.parse({...form, orderingPaused: true})).toMatchObject({
+      orderingPaused: true, registrationEnabled: true, revision: saved.revision,
+    })
+    const paused = {...saved, orderingPaused: true}
+    const current = {...settingsDefaults(paused), reason: '恢复下单'}
+    expect(current.orderingPaused).toBe(true)
+    expect(settingsInput(paused).parse({...current, orderingPaused: false}).orderingPaused).toBe(false)
+    expect(schema.safeParse({...form, orderingPaused: 'false'}).success).toBe(false)
+  })
+
   it('保留、替换、清除密码三种请求互斥，不提交只读标记', () => {
     const result = schema.parse(form)
     expect(result.reason).toBe('修改站点')

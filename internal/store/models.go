@@ -72,6 +72,7 @@ type SiteSetting struct {
 	SmtpUsername        string
 	SmtpFromAddress     string
 	SmtpPassword        []byte
+	OrderingPaused      bool
 }
 
 type Subscription struct {

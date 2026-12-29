@@ -9,9 +9,9 @@ import { randomUUID } from 'node:crypto'
 import type { AdminSettings, SiteSettings, UpdateSettingsRequest } from '../src/api/client'
 
 const setup = {initialized: true, database: 'sqlite', tokenRequired: false, webSetupAllowed: false}
-const initial: SiteSettings = {siteName: 'SubKite', logoUrl: '', registrationEnabled: true}
+const initial: SiteSettings = {siteName: 'SubKite', logoUrl: '', registrationEnabled: true, orderingPaused: false}
 
-test('保存站点、SMTP 和注册设置，处理版本冲突并拒绝复用其他服务器的密码', async ({page}) => {
+test('保存站点、下单、SMTP 和注册设置，处理版本冲突并拒绝复用其他服务器的密码', async ({page}) => {
   let site = initial
   let settings: AdminSettings = {...site, revision: 1, smtp: {
     enabled: false, username: '', hasPassword: false, host: '', port: 587, fromAddress: '', tlsMode: 'starttls',
@@ -36,17 +36,18 @@ test('保存站点、SMTP 和注册设置，处理版本冲突并拒绝复用其
     if (path !== '/api/admin/settings') return route.fulfill({json: []})
     if (request.method() === 'POST') {
       posts++
-      const {siteName, logoUrl, registrationEnabled, revision, smtp} = request.postDataJSON() as UpdateSettingsRequest
+      const {siteName, logoUrl, registrationEnabled, orderingPaused, revision, smtp} = request.postDataJSON() as UpdateSettingsRequest
       expect(revision).toBe(settings.revision)
+      expect(typeof orderingPaused).toBe('boolean')
       expect(smtp).not.toHaveProperty('hasPassword')
       if (posts === 1) expect(smtp.password === password).toBe(true)
       else expect(smtp).not.toHaveProperty('password')
       if (conflict) {
-        site = {...site, siteName: '另一个管理员的设置'}
+        site = {...site, siteName: '另一个管理员的设置', orderingPaused: true}
         settings = {...settings, ...site, revision: revision + 1}
         return route.fulfill({status: 409, json: {code: 'settings_conflict', message: '已更新'}})
       }
-      site = {siteName, logoUrl, registrationEnabled}
+      site = {siteName, logoUrl, registrationEnabled, orderingPaused: orderingPaused ?? site.orderingPaused}
       const {enabled, host, port, tlsMode, username, fromAddress} = smtp
       settings = {...site, revision: revision + 1, smtp: {enabled, host, port, tlsMode, username, fromAddress,
         hasPassword: !smtp.clearPassword && (!!smtp.password || settings.smtp.hasPassword)}}
@@ -58,6 +59,10 @@ test('保存站点、SMTP 和注册设置，处理版本冲突并拒绝复用其
   const save = page.getByRole('button', {name: '保存设置'})
   const input = (name: string) => page.getByLabel(name, {exact: true})
   await expect(input('站点名称')).toHaveValue('SubKite')
+  const pause = page.getByRole('switch', {name: '暂停下单'})
+  await expect(pause).not.toBeChecked()
+  await pause.check()
+  await expect(pause).toHaveAccessibleDescription(/保存后，用户无法新购、续费或加购流量。待付款订单仍可付款或取消，已付款订单继续交付。/)
   for (const width of [320, 390, 740, 881, 1010, 1440]) {
     await page.setViewportSize({width, height: 930})
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
@@ -76,6 +81,8 @@ test('保存站点、SMTP 和注册设置，处理版本冲突并拒绝复用其
   await input('SMTP 密码').fill(password)
   await save.click()
   await expect(page.getByText('设置已保存')).toBeVisible()
+  expect(settings.orderingPaused).toBe(true)
+  await expect(pause).toBeChecked()
   await expect(page).toHaveTitle('云端订阅 订阅中心')
   await expect(page.locator('.topbar .logo img')).toHaveAttribute('src', '/mark.svg?custom')
   await expect(input('SMTP 密码')).toHaveValue('')
@@ -89,6 +96,14 @@ test('保存站点、SMTP 和注册设置，处理版本冲突并拒绝复用其
   await save.click()
   await expect(input('清除已存密码')).toHaveCount(0)
   expect(settings.smtp.hasPassword).toBe(false)
+  expect(settings.orderingPaused).toBe(true)
+  await pause.uncheck()
+  await expect(pause).toHaveAccessibleDescription(/保存后，用户可以新购、续费和加购流量。/)
+  await input('操作原因').fill('恢复下单')
+  await save.click()
+  await expect(page.getByText('设置已保存')).toBeVisible()
+  expect(settings.orderingPaused).toBe(false)
+  await expect(pause).not.toBeChecked()
   conflict = true
   await input('站点名称').fill('我的草稿')
   await input('操作原因').fill('测试冲突')
@@ -96,6 +111,7 @@ test('保存站点、SMTP 和注册设置，处理版本冲突并拒绝复用其
   await expect(input('站点名称')).toHaveValue('我的草稿')
   await page.getByRole('button', {name: '重新载入'}).click()
   await expect(input('站点名称')).toHaveValue('另一个管理员的设置')
+  await expect(pause).toBeChecked()
   await expect(page).toHaveTitle('另一个管理员的设置 订阅中心')
   await page.getByRole('button', {name: '退出登录'}).click()
   await expect(page.getByRole('heading', {name: '登录后查看账户信息'})).toBeVisible()

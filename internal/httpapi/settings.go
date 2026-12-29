@@ -19,14 +19,14 @@ import (
 func (a *API) GetSite(w http.ResponseWriter, r *http.Request) {
 	site, err := a.q.PublicSite(r.Context())
 	respond(w, contract.SiteSettings{
-		SiteName: site.SiteName, LogoURL: site.LogoUrl, RegistrationEnabled: site.RegistrationEnabled,
+		SiteName: site.SiteName, LogoURL: site.LogoUrl, RegistrationEnabled: site.RegistrationEnabled, OrderingPaused: site.OrderingPaused,
 	}, err)
 }
 
 // Explicitly select response fields. A credential never goes back to a browser.
 func settingsView(s store.SiteSetting) contract.AdminSettings {
 	return contract.AdminSettings{
-		Revision: int(s.Revision), SiteName: s.SiteName, LogoURL: s.LogoUrl, RegistrationEnabled: s.RegistrationEnabled,
+		Revision: int(s.Revision), SiteName: s.SiteName, LogoURL: s.LogoUrl, RegistrationEnabled: s.RegistrationEnabled, OrderingPaused: s.OrderingPaused,
 		SMTP: contract.SMTPSettings{
 			Enabled: s.SmtpEnabled, Host: s.SmtpHost, Port: int(s.SmtpPort), TLSMode: contract.SMTPMode(s.SmtpTlsMode),
 			Username: s.SmtpUsername, FromAddress: s.SmtpFromAddress, HasPassword: len(s.SmtpPassword) > 0,

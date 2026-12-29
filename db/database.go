@@ -142,6 +142,16 @@ func (d *DB) ForUpdate(query string) string {
 	return query + " FOR UPDATE"
 }
 
+// ForShare lets buyers read the same site policy concurrently while a
+// settings change must wait for in-flight orders. SQLite writes use an
+// immediate transaction and need no additional row lock.
+func (d *DB) ForShare(query string) string {
+	if d.SQLite() {
+		return query
+	}
+	return query + " FOR SHARE"
+}
+
 // ForNoKeyUpdate serializes changes to a row without blocking concurrent
 // foreign-key checks that reference the same key.
 func (d *DB) ForNoKeyUpdate(query string) string {

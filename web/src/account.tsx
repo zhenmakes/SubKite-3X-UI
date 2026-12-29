@@ -60,7 +60,7 @@ function NoRecord({name, admin = false}: {name: '订阅' | '订单'; admin?: boo
   </Empty>
 }
 
-function UsageCard({sub, plan, unavailable}: {sub: Subscription; plan?: Plan; unavailable: boolean}) {
+function UsageCard({sub, plan, unavailable, paused}: {sub: Subscription; paused: boolean; plan?: Plan; unavailable: boolean}) {
   const {remaining, percent} = usage(sub.usedBytes, sub.totalBytes)
   return <article className="surface subscription" id={'subscription-' + sub.id} tabIndex={-1}>
     <header>
@@ -96,15 +96,15 @@ function UsageCard({sub, plan, unavailable}: {sub: Subscription; plan?: Plan; un
     {sub.usageStale && <Notice warn>可信用量已超过 24 小时未更新，请留意后续采集结果。</Notice>}
     {sub.status === 'paused' && <Notice warn>订阅已暂停，暂停期间有效期继续计算。请联系管理员确认状态。</Notice>}
     {unavailable && canExtend(sub.status) && <Notice>该套餐已下架，暂时无法续费或加购流量。</Notice>}
-    {sub.status === 'exhausted' && plan && <Notice warn>流量已用尽。有效期内可加购流量或续费。</Notice>}
+    {sub.status === 'exhausted' && !paused && plan && <Notice warn>流量已用尽。有效期内可加购流量或续费。</Notice>}
     <footer>
       <div className="actions">
         <small className="subtext">更新于 {dateTime(sub.updatedAt)}</small>
         <Link to="/tickets" hash={'subscription-' + sub.id} className="text-link">新建工单</Link>
       </div>
       <div className="actions">
-        {sub.status === 'expired' && <Button asChild><Link to="/">重新选购</Link></Button>}
-        {canExtend(sub.status) && plan && <>
+        {!paused && sub.status === 'expired' && <Button asChild><Link to="/">重新选购</Link></Button>}
+        {!paused && canExtend(sub.status) && plan && <>
           <Button variant="outline" onClick={() => show({view: 'confirm', intent: {kind: 'topup', subscription: sub, plan}})}><Plus size={15}/>加购流量</Button>
           <Button variant="outline" onClick={() => show({view: 'confirm', intent: {kind: 'renew', subscription: sub, plan}})}>续费</Button>
         </>}
@@ -118,6 +118,7 @@ function UsageCard({sub, plan, unavailable}: {sub: Subscription; plan?: Plan; un
 
 function Subscriptions({user}: {user: User}) {
   const subs = useSubscriptions(user)
+  const {data: site} = useSite()
   const plans = usePlans()
   const hash = useRouterState({select: state => state.location.hash})
   const target = subs.data?.some(sub => 'subscription-' + sub.id === hash) ? hash : undefined
@@ -129,10 +130,11 @@ function Subscriptions({user}: {user: User}) {
   if (!subs.data.length) return <NoRecord name="订阅"/>
   return <div className="subscription-list">
     <Notice>所有线路仅作演示，流量直连，不提供真实代理。订阅链接仅在生成时显示一次。</Notice>
+    {site?.orderingPaused && <Notice warn>本站已暂停新购、续费和加购。已有订阅仍按原约定生效。</Notice>}
     {plans.error && <Failure error={plans.error} retry={plans.refetch}/>}
     {subs.data.map(sub => {
       const plan = plans.data?.find(p => p.id === sub.planId)
-      return <UsageCard sub={sub} plan={plan} unavailable={plans.isSuccess && !plan} key={sub.id}/>
+      return <UsageCard sub={sub} plan={plan} paused={!!site?.orderingPaused} unavailable={plans.isSuccess && !plan} key={sub.id}/>
     })}
   </div>
 }

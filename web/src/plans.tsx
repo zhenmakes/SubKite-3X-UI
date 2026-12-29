@@ -17,7 +17,7 @@ import { show } from './overlay'
 import { Button, Failure, Loader, Notice } from './ui'
 import { Kite } from './kite'
 
-function Package({plan}: {plan: Plan}) {
+function Package({plan, paused}: {plan: Plan; paused: boolean}) {
   const session = useSession()
   const buy = () => {
     if (!session.data) show({view: 'auth', mode: 'login', plan})
@@ -51,8 +51,8 @@ function Package({plan}: {plan: Plan}) {
           <div><ArrowLeftRight/>选线方式 <strong>手动切换</strong></div>
           <div><MonitorSmartphone/>适用客户端 <strong>Clash Verge</strong></div>
         </div>
-        <Button size="lg" className="buy" onClick={buy} disabled={session.isPending || session.isError}>
-          立即订阅 <ArrowRight size={19}/>
+        <Button size="lg" className="buy" onClick={buy} disabled={paused || session.isPending || session.isError}>
+          {paused ? '暂停下单' : <>立即订阅 <ArrowRight size={19}/></>}
         </Button>
         <p className="price-caption">演示套餐 · 模拟支付，不会实际扣款</p>
       </section>
@@ -99,6 +99,7 @@ function FAQ({all = false}: { all?: boolean }) {
 
 export function PlansPage() {
   const plans = usePlans()
+  const {data: site} = useSite()
   const [choice, setChoice] = useState('')
   const selected = plans.data?.find(plan => plan.id === choice) ?? plans.data?.[0]
   return <>
@@ -112,7 +113,8 @@ export function PlansPage() {
             <span>{money(plan.priceMinor, plan.currency)} · {plan.days} 天 · {formatGB(plan.quotaBytes)}</span>
           </button>)}
         </div>}
-        <Package plan={selected}/>
+        {site?.orderingPaused && <Notice warn>本站已暂停下单。待付款订单仍可在「订单记录」中支付或取消。</Notice>}
+        <Package plan={selected} paused={!!site?.orderingPaused}/>
       </>}
     <FAQ/>
   </>

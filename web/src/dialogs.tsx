@@ -83,6 +83,7 @@ function Auth({mode, plan}: {mode: 'login' | 'register'; plan?: Plan}) {
 
 function Confirm({kind, subscription, plan}: PurchaseIntent) {
   const [requestId] = useState(() => crypto.randomUUID())
+  const {data: site} = useSite()
   const topup = kind === 'topup'
   const buy = useMutation({
     mutationFn: () => operations.buy({kind, requestId, planId: plan.id, planRevision: plan.revision, subscriptionId: subscription?.id}),
@@ -92,6 +93,10 @@ function Confirm({kind, subscription, plan}: PurchaseIntent) {
       show({view: 'order', id: order.id})
     },
   })
+  if (site?.orderingPaused && !buy.isPending) return <Modal title="暂停下单" close={hide}
+    description="本站已暂停新购、续费和加购。已有订单仍可在订单记录中处理。">
+    <Button className="w-full" onClick={hide}>知道了</Button>
+  </Modal>
   return <Modal title="确认订单" description="请核对套餐和费用，提交订单后可模拟付款。" busy={buy.isPending} close={hide}>
     <Details rows={[
       ['购买项目', `${plan.name} · ${kindText[kind]}`],

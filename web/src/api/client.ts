@@ -72,7 +72,7 @@ async function unwrap<T>(call: Promise<Result<T>>): Promise<NonNullable<T>> {
       if (result.response.url.endsWith('/context')) throw new Error('关联记录不存在或当前账户无权查看进度。')
       throw new TicketUnavailable('工单不存在或当前账户无权访问。')
     }
-    if (problem?.code === 'registration_closed') void query.invalidateQueries({queryKey: ['site']})
+    if (problem?.code === 'registration_closed' || problem?.code === 'ordering_paused') void query.invalidateQueries({queryKey: ['site']})
     throw new Error(problem?.message || '操作未完成，请稍后重试。')
   }
   return result.data
@@ -107,6 +107,7 @@ export function useSite() {
   return useQuery({
     queryKey: ['site'],
     queryFn: ({signal}) => unwrap(api.GET('/api/site', {signal})),
+    refetchInterval: 60_000,
   })
 }
 

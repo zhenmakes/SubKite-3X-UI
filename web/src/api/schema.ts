@@ -29,7 +29,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** 获取公开站点外观和注册状态 */
+        /** 获取公开站点外观、注册与下单状态 */
         get: operations["GetSite"];
         put?: never;
         post?: never;
@@ -1013,6 +1013,8 @@ export interface components {
             /** @description HTTPS 地址或以 / 开头的站内路径，留空使用默认图标 */
             logoUrl: string;
             registrationEnabled: boolean;
+            /** @description 暂停新购、续费和加购，不影响已有订单 */
+            orderingPaused: boolean;
         };
         AdminSettings: components["schemas"]["SiteSettings"] & {
             revision: number;
@@ -1033,6 +1035,8 @@ export interface components {
             siteName: string;
             logoUrl: string;
             registrationEnabled: boolean;
+            /** @description 缺省保持原值，显式提交 false 恢复下单 */
+            orderingPaused?: boolean;
             revision: number;
             reason: string;
             smtp: components["schemas"]["SMTPUpdate"];
@@ -1553,7 +1557,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description 仅返回站点名称、Logo 地址和注册开关 */
+            /** @description 仅返回站点名称、Logo 地址、注册与暂停下单开关 */
             200: {
                 headers: {
                     [name: string]: unknown;

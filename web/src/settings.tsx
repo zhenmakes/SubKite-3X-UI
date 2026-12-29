@@ -41,6 +41,7 @@ function SettingsEditor({user, current, loading, reload}: {
   const stale = conflict || saved.revision !== current.revision
   const clear = useWatch({control, name: 'smtp.clearPassword'})
   const registration = useWatch({control, name: 'registrationEnabled'})
+  const paused = useWatch({control, name: 'orderingPaused'})
   const smtpErrors = errors.smtp
   const restore = (next: AdminSettings) => {
     setSaved(next)
@@ -50,8 +51,8 @@ function SettingsEditor({user, current, loading, reload}: {
   }
   const applySettings = async (next: AdminSettings) => {
     await query.cancelQueries({queryKey: ['site']})
-    const {siteName, logoUrl, registrationEnabled} = next
-    query.setQueryData<SiteSettings>(['site'], {siteName, logoUrl, registrationEnabled})
+    const {siteName, logoUrl, registrationEnabled, orderingPaused = false} = next
+    query.setQueryData<SiteSettings>(['site'], {siteName, logoUrl, registrationEnabled, orderingPaused})
     restore(next)
   }
   const submit = handleSubmit(async body => {
@@ -97,6 +98,17 @@ function SettingsEditor({user, current, loading, reload}: {
               <input type="checkbox" role="switch" {...register('registrationEnabled')}/>
             </label>
             <p>{registration ? '访客可以使用邮箱创建账号。' : '仅限已有账号登录。'}</p>
+          </div>
+          <div className="registration-option">
+            <label className="settings-switch">暂停下单
+              <input type="checkbox" role="switch" aria-describedby="ordering-help" {...register('orderingPaused')}/>
+            </label>
+            <p id="ordering-help" aria-live="polite">
+              {dirtyFields.orderingPaused && '保存后，'}
+              {paused
+                ? '用户无法新购、续费或加购流量。待付款订单仍可付款或取消，已付款订单继续交付。'
+                : '用户可以新购、续费和加购流量。'}
+            </p>
           </div>
         </div>
       </section>

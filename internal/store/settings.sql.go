@@ -11,13 +11,14 @@ import (
 
 const publicSite = `-- name: PublicSite :one
 
-SELECT site_name, logo_url, registration_enabled FROM site_settings WHERE id = 1
+SELECT site_name, logo_url, registration_enabled, ordering_paused FROM site_settings WHERE id = 1
 `
 
 type PublicSiteRow struct {
 	SiteName            string
 	LogoUrl             string
 	RegistrationEnabled bool
+	OrderingPaused      bool
 }
 
 // SubKite  Copyright (C) 2026  zhenmakes
@@ -28,7 +29,12 @@ type PublicSiteRow struct {
 func (q *Queries) PublicSite(ctx context.Context) (PublicSiteRow, error) {
 	row := q.db.QueryRowContext(ctx, publicSite)
 	var i PublicSiteRow
-	err := row.Scan(&i.SiteName, &i.LogoUrl, &i.RegistrationEnabled)
+	err := row.Scan(
+		&i.SiteName,
+		&i.LogoUrl,
+		&i.RegistrationEnabled,
+		&i.OrderingPaused,
+	)
 	return i, err
 }
 
@@ -37,9 +43,9 @@ UPDATE site_settings SET
     site_name = $1, logo_url = $2, registration_enabled = $3,
     smtp_enabled = $4, smtp_host = $5, smtp_port = $6, smtp_tls_mode = $7,
     smtp_username = $8, smtp_from_address = $9, smtp_password = $10,
-    revision = revision + 1
-WHERE id = 1 AND revision = $11
-RETURNING id, revision, site_name, logo_url, registration_enabled, smtp_enabled, smtp_host, smtp_port, smtp_tls_mode, smtp_username, smtp_from_address, smtp_password
+    ordering_paused = $11, revision = revision + 1
+WHERE id = 1 AND revision = $12
+RETURNING id, revision, site_name, logo_url, registration_enabled, smtp_enabled, smtp_host, smtp_port, smtp_tls_mode, smtp_username, smtp_from_address, smtp_password, ordering_paused
 `
 
 type SaveSettingsParams struct {
@@ -53,6 +59,7 @@ type SaveSettingsParams struct {
 	SmtpUsername        string
 	SmtpFromAddress     string
 	SmtpPassword        []byte
+	OrderingPaused      bool
 	Revision            int32
 }
 
@@ -68,6 +75,7 @@ func (q *Queries) SaveSettings(ctx context.Context, arg SaveSettingsParams) (Sit
 		arg.SmtpUsername,
 		arg.SmtpFromAddress,
 		arg.SmtpPassword,
+		arg.OrderingPaused,
 		arg.Revision,
 	)
 	var i SiteSetting
@@ -84,12 +92,13 @@ func (q *Queries) SaveSettings(ctx context.Context, arg SaveSettingsParams) (Sit
 		&i.SmtpUsername,
 		&i.SmtpFromAddress,
 		&i.SmtpPassword,
+		&i.OrderingPaused,
 	)
 	return i, err
 }
 
 const systemSettings = `-- name: SystemSettings :one
-SELECT id, revision, site_name, logo_url, registration_enabled, smtp_enabled, smtp_host, smtp_port, smtp_tls_mode, smtp_username, smtp_from_address, smtp_password FROM site_settings WHERE id = 1
+SELECT id, revision, site_name, logo_url, registration_enabled, smtp_enabled, smtp_host, smtp_port, smtp_tls_mode, smtp_username, smtp_from_address, smtp_password, ordering_paused FROM site_settings WHERE id = 1
 `
 
 func (q *Queries) SystemSettings(ctx context.Context) (SiteSetting, error) {
@@ -108,6 +117,7 @@ func (q *Queries) SystemSettings(ctx context.Context) (SiteSetting, error) {
 		&i.SmtpUsername,
 		&i.SmtpFromAddress,
 		&i.SmtpPassword,
+		&i.OrderingPaused,
 	)
 	return i, err
 }

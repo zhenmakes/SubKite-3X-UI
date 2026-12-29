@@ -64,11 +64,11 @@ paths:
   /api/site:
     get:
       operationId: GetSite
-      summary: 获取公开站点外观和注册状态
+      summary: 获取公开站点外观、注册与下单状态
       security: []
       responses:
         '200':
-          description: 仅返回站点名称、Logo 地址和注册开关
+          description: 仅返回站点名称、Logo 地址、注册与暂停下单开关
           content:
             application/json:
               schema:
@@ -1233,11 +1233,12 @@ components:
         reason: {type: string, minLength: 2, maxLength: 300}
     SiteSettings:
       type: object
-      required: [siteName, logoUrl, registrationEnabled]
+      required: [siteName, logoUrl, registrationEnabled, orderingPaused]
       properties:
         siteName: {type: string, minLength: 1, maxLength: 48}
         logoUrl: {type: string, maxLength: 1024, description: 'HTTPS 地址或以 / 开头的站内路径，留空使用默认图标'}
         registrationEnabled: {type: boolean}
+        orderingPaused: {type: boolean, description: 暂停新购、续费和加购，不影响已有订单}
     AdminSettings:
       allOf:
         - $ref: '#/components/schemas/SiteSettings'
@@ -1270,6 +1271,7 @@ components:
         siteName: {type: string, minLength: 1, maxLength: 48}
         logoUrl: {type: string, maxLength: 1024, x-go-type: '*string'}
         registrationEnabled: {type: boolean, x-go-type: '*bool'}
+        orderingPaused: {type: boolean, description: 缺省保持原值，显式提交 false 恢复下单}
         revision: {type: integer, minimum: 1}
         reason: {type: string, minLength: 2, maxLength: 300}
         smtp:

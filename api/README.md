@@ -32,7 +32,7 @@ go test -mod=readonly ./internal/contract
 
 | 接口 | 可见范围与行为 |
 | --- | --- |
-| `GET /api/site` | 无需登录，仅返回 `siteName`、`logoUrl` 和 `registrationEnabled`。关闭注册时，`POST /api/auth/register` 返回 `403 registration_closed`，已有账号仍可登录 |
+| `GET /api/site` | 无需登录，仅返回 `siteName`、`logoUrl`、`registrationEnabled` 和 `orderingPaused`。关闭注册时，`POST /api/auth/register` 返回 `403 registration_closed`，已有账号仍可登录 |
 | `GET /api/admin/settings` | 管理员读取当前设置及 `revision`。邮件密码仅通过 `smtp.hasPassword` 标识是否已设置 |
 | `POST /api/admin/settings` | 管理员提交完整设置、当前 `revision` 和 2 至 300 字的操作原因 `reason`。成功后返回更新后的设置并记录审计日志。收到 `409 settings_conflict` 时应重新读取配置并核对差异，避免直接重试覆盖他人变更 |
 
@@ -141,3 +141,9 @@ SMTP 模式支持 `starttls` 和 `tls`。保存只校验配置，不执行连接
 `GET /api/orders/{id}/events` 仅限本人。访问他人的订单和不存在的订单均返回 HTTP 404。管理员可通过 `GET /api/admin/orders/{id}/events` 查询指定订单。客服授权不包含这个接口。
 
 两个接口均按事件写入顺序倒序返回，每页最多 30 条。将非空的 `nextBefore` 原样传给 `before` 获取更早的记录。每条记录只含 `kind` 和 `createdAt`，覆盖下单、取消、入账、付款核对和交付进度。没有历史记录时返回空数组，不用订单现状推断过去事件。订单是否已经超时以订单接口返回的状态为准。
+
+## 暂停下单
+
+管理员保存系统设置时可以传入 `orderingPaused`。省略该字段时保留原值，提交 `false` 恢复下单。此开关和注册开关互相独立，共用设置版本与审计记录。
+
+暂停期间，`POST /api/orders` 创建新购、续费和加购订单均返回 HTTP 409 和 `ordering_paused`。客户端应刷新 `GET /api/site` 并提示用户。已成功创建的订单用同一请求号和原参数重放时仍返回原订单，不增加新订单。更改同一请求号的购买内容仍返回冲突。
