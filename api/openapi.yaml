@@ -7,7 +7,7 @@
 openapi: 3.0.3
 info:
   title: SubKite 订阅管理 API
-  version: 0.3.0
+  version: 0.4.0
   license:
     name: AGPLNC-1.0 (PerryLink, 2026-12-21)
     url: https://github.com/PerryLink/agplnc/blob/main/LICENSE
@@ -236,6 +236,123 @@ paths:
                 $ref: '#/components/schemas/DownloadLink'
         default:
           $ref: '#/components/responses/ApiError'
+  /api/admin/overview:
+    get:
+      operationId: AdminOverview
+      summary: 查询运营总览及当前数据库类型
+      responses:
+        '200':
+          description: 模拟业务的累计数据和当前状态
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdminOverview'
+        default:
+          $ref: '#/components/responses/ApiError'
+  /api/admin/users:
+    get:
+      operationId: AdminUsers
+      summary: 查询用户及其订单与订阅数量
+      responses:
+        '200':
+          description: 用户列表
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/AdminUser'
+        default:
+          $ref: '#/components/responses/ApiError'
+  /api/admin/users/{id}/disable:
+    post:
+      operationId: DisableUser
+      summary: 禁用普通用户并撤销会话
+      parameters:
+        - $ref: '#/components/parameters/ResourceID'
+      requestBody:
+        $ref: '#/components/requestBodies/Reason'
+      responses:
+        '200':
+          $ref: '#/components/responses/StatusChanged'
+        default:
+          $ref: '#/components/responses/ApiError'
+  /api/admin/users/{id}/enable:
+    post:
+      operationId: EnableUser
+      summary: 恢复普通用户，原有会话仍然失效
+      parameters:
+        - $ref: '#/components/parameters/ResourceID'
+      requestBody:
+        $ref: '#/components/requestBodies/Reason'
+      responses:
+        '200':
+          $ref: '#/components/responses/StatusChanged'
+        default:
+          $ref: '#/components/responses/ApiError'
+  /api/admin/plans:
+    get:
+      operationId: AdminPlans
+      summary: 查询全部套餐，含已下架套餐
+      responses:
+        '200':
+          description: 套餐列表及当前版本
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/AdminPlan'
+        default:
+          $ref: '#/components/responses/ApiError'
+    post:
+      operationId: CreatePlan
+      summary: 新建人民币计价的双线套餐
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PlanInput'
+      responses:
+        '200':
+          $ref: '#/components/responses/PlanSaved'
+        default:
+          $ref: '#/components/responses/ApiError'
+  /api/admin/plans/{id}:
+    post:
+      operationId: UpdatePlan
+      summary: 编辑套餐及上架状态，保留既有订单的成交条件
+      parameters:
+        - $ref: '#/components/parameters/ResourceID'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PlanUpdate'
+      responses:
+        '200':
+          $ref: '#/components/responses/PlanSaved'
+        '409':
+          $ref: '#/components/responses/ApiError'
+        default:
+          $ref: '#/components/responses/ApiError'
+  /api/admin/audit:
+    get:
+      operationId: AdminAudit
+      summary: 查看最近 100 条审计记录
+      responses:
+        '200':
+          description: 最新操作在前
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/AuditEntry'
+        default:
+          $ref: '#/components/responses/ApiError'
   /api/admin/orders:
     get:
       operationId: AdminOrders
@@ -342,12 +459,38 @@ paths:
         default:
           $ref: '#/components/responses/ApiError'
 components:
+  parameters:
+    ResourceID:
+      name: id
+      in: path
+      required: true
+      schema:
+        type: string
+  requestBodies:
+    Reason:
+      required: true
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Reason'
   securitySchemes:
     session:
       type: apiKey
       in: cookie
       name: subkite_session
   responses:
+    StatusChanged:
+      description: 账号状态已更新
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Message'
+    PlanSaved:
+      description: 套餐已保存
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/AdminPlan'
     ApiError:
       description: 请求失败，按错误码显示提示
       content:
@@ -355,6 +498,118 @@ components:
           schema:
             $ref: '#/components/schemas/Error'
   schemas:
+    AdminOverview:
+      type: object
+      required: [database, users, disabledUsers, orders, paidOrders, revenueMinor, activeSubscriptions, attentionOrders, activePlans]
+      properties:
+        database:
+          type: string
+          description: sqlite 或 postgres
+        users:
+          type: integer
+          description: 所有普通用户，包括已禁用的账号
+        disabledUsers:
+          type: integer
+        orders:
+          type: integer
+        paidOrders:
+          type: integer
+          description: 已成功入账的订单数，不含待核对的付款
+        revenueMinor:
+          type: string
+          pattern: '^[0-9]+$'
+          description: 模拟入账总额，单位为人民币分
+        activeSubscriptions:
+          type: integer
+          description: 已交付、未过期且仍可使用的订阅数
+        attentionOrders:
+          type: integer
+          description: 部分交付、交付失败或收款待核对的订单数
+        activePlans:
+          type: integer
+    AdminUser:
+      allOf:
+        - $ref: '#/components/schemas/User'
+        - type: object
+          required: [createdAt, disabledAt, orders, subscriptions]
+          properties:
+            createdAt:
+              type: string
+            disabledAt:
+              type: string
+              description: 空字符串表示账号已启用
+            orders:
+              type: integer
+            subscriptions:
+              type: integer
+    AdminPlan:
+      allOf:
+        - $ref: '#/components/schemas/Plan'
+        - type: object
+          required: [active]
+          properties:
+            active:
+              type: boolean
+    PlanInput:
+      type: object
+      required: [name, days, priceMinor, quotaBytes, topupMinor, topupBytes, active, reason]
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 48
+        days:
+          type: integer
+          minimum: 1
+          maximum: 3660
+        priceMinor:
+          $ref: '#/components/schemas/PriceMinor'
+        quotaBytes:
+          $ref: '#/components/schemas/QuotaBytes'
+        topupMinor:
+          $ref: '#/components/schemas/PriceMinor'
+        topupBytes:
+          $ref: '#/components/schemas/QuotaBytes'
+        active:
+          type: boolean
+          x-go-type: '*bool'
+        reason:
+          type: string
+          minLength: 2
+          maxLength: 300
+    PlanUpdate:
+      allOf:
+        - $ref: '#/components/schemas/PlanInput'
+        - type: object
+          required: [revision]
+          properties:
+            revision:
+              type: string
+    PriceMinor:
+      type: string
+      pattern: '^[1-9][0-9]{0,7}$'
+      description: 正整数，单位为人民币分
+    QuotaBytes:
+      type: string
+      pattern: '^[1-9][0-9]{0,15}$'
+      description: 1 至 1048576 GiB，按整 GiB 对应的字节数传输
+    AuditEntry:
+      type: object
+      required: [id, actor, subject, action, detail, createdAt]
+      properties:
+        id:
+          type: string
+        actor:
+          type: string
+          description: 操作人邮箱，系统任务为空字符串
+        subject:
+          type: string
+        action:
+          type: string
+        detail:
+          type: string
+        createdAt:
+          type: string
     User:
       type: object
       required: [id, email, role]
@@ -383,10 +638,13 @@ components:
           description: 至少 8 个字符，最多 72 个 UTF-8 字节
     Plan:
       type: object
-      required: [id, name, priceMinor, currency, days, quotaBytes, topupBytes, topupMinor, lines]
+      required: [id, name, priceMinor, currency, days, quotaBytes, topupBytes, topupMinor, lines, revision]
       properties:
         id:
           type: string
+        revision:
+          type: string
+          description: 再次编辑或下单时原样提交，防止价格变更后仍按旧信息操作
         name:
           type: string
         priceMinor:
@@ -453,9 +711,11 @@ components:
             $ref: '#/components/schemas/Line'
     Subscription:
       type: object
-      required: [id, planName, status, totalBytes, usedBytes, expiresAt, updatedAt, version, hasLink, lines]
+      required: [id, planId, planName, status, totalBytes, usedBytes, expiresAt, updatedAt, version, hasLink, lines]
       properties:
         id:
+          type: string
+        planId:
           type: string
         planName:
           type: string
@@ -488,6 +748,9 @@ components:
       properties:
         planId:
           type: string
+        planRevision:
+          type: string
+          description: 提交用户确认时的套餐版本，旧版客户端可省略
         kind:
           type: string
           pattern: '^(purchase|renew|topup)$'

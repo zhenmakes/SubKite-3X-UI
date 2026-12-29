@@ -11,7 +11,6 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
-	"github.com/jackc/pgx/v5/pgxpool"
 	"log/slog"
 	"net"
 	"net/http"
@@ -31,7 +30,7 @@ import (
 func main() {
 	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer cancel()
-	if err := run(ctx); err != nil {
+	if err := run(ctx, os.Args[1:]); err != nil {
 		slog.Error("subkite", "error", err)
 		os.Exit(1)
 	}
@@ -43,11 +42,11 @@ func env(key, fallback string) string {
 	return fallback
 }
 
-func run(ctx context.Context) error {
-	if len(os.Args) != 2 {
+func run(ctx context.Context, args []string) error {
+	if len(args) != 1 {
 		return errors.New("usage: subkite migrate|admin|all|api|worker|healthcheck")
 	}
-	cmd := os.Args[1]
+	cmd := args[0]
 	if cmd == "healthcheck" {
 		c := &http.Client{Timeout: 3 * time.Second}
 		r, e := c.Get("http://127.0.0.1:18090/healthz")
@@ -63,27 +62,11 @@ func run(ctx context.Context) error {
 	if os.Getenv("SUBKITE_MODE") != "demo" {
 		return errors.New("only local demo mode is implemented, set SUBKITE_MODE=demo")
 	}
-	dsn := os.Getenv("SUBKITE_DATABASE_URL")
-	if dsn == "" {
-		return errors.New("SUBKITE_DATABASE_URL is required")
-	}
-	cfg, err := pgxpool.ParseConfig(dsn)
+	pool, err := db.Open(ctx, os.Getenv("SUBKITE_DB_DRIVER"), os.Getenv("SUBKITE_DATABASE_URL"))
 	if err != nil {
-		return errors.New("invalid SUBKITE_DATABASE_URL")
-	}
-	if cfg.ConnConfig.Database != "subkite_dev" && cfg.ConnConfig.Database != "subkite_test" {
-		return errors.New("use a dedicated subkite_dev or subkite_test database")
-	}
-	cfg.MaxConns = 16
-	cfg.ConnConfig.ConnectTimeout = 5 * time.Second
-	pool, err := pgxpool.NewWithConfig(ctx, cfg)
-	if err != nil {
-		return errors.New("cannot create connection pool")
+		return err
 	}
 	defer pool.Close()
-	if pool.Ping(ctx) != nil {
-		return errors.New("cannot reach demo database")
-	}
 	addr := env("SUBKITE_ADDR", "127.0.0.1:18090")
 	public, err := url.Parse(env("SUBKITE_PUBLIC_URL", "http://127.0.0.1:18090"))
 	if err != nil || (public.Hostname() != "127.0.0.1" && public.Hostname() != "localhost") || (public.Scheme != "http" && public.Scheme != "https") {
@@ -103,6 +86,11 @@ func run(ctx context.Context) error {
 	if err != nil || len(key) != 32 {
 		return errors.New("SUBKITE_PAYMENT_KEY must be 32 random bytes in hex")
 	}
+	// A failed migration must prevent both job consumption and HTTP readiness.
+	if err := db.Migrate(ctx, pool); err != nil {
+		return fmt.Errorf("startup migration failed: %w", err)
+	}
+	slog.Info("database ready", "database", pool.DriverName(), "command", cmd)
 	panel := demopanel.Panel{Pool: pool, Offline: os.Getenv("SUBKITE_DEMO_OFFLINE")}
 	orders, err := commerce.New(pool, panel, key, cmd != "api")
 	if err != nil {
@@ -129,7 +117,7 @@ func run(ctx context.Context) error {
 		return err
 	}
 	server := &http.Server{Handler: httpapi.New(pool, accounts, orders), ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 12 * time.Second, WriteTimeout: 25 * time.Second, IdleTimeout: time.Minute}
-	slog.Info("local demo listening", "addr", addr, "command", cmd)
+	slog.Info("local demo listening", "addr", addr, "command", cmd, "database", pool.DriverName())
 	done := make(chan error, 1)
 	go func() { done <- server.Serve(listener) }()
 	select {

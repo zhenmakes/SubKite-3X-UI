@@ -10,15 +10,15 @@ package demopanel
 
 import (
 	"context"
+	"database/sql"
 	"time"
 
-	"github.com/jackc/pgx/v5/pgtype"
-	"github.com/jackc/pgx/v5/pgxpool"
+	"subkite.local/subscriptions/db"
 	"subkite.local/subscriptions/internal/commerce"
 )
 
 type Panel struct {
-	Pool    *pgxpool.Pool
+	Pool    *db.DB
 	Offline string
 }
 
@@ -26,8 +26,8 @@ func (p Panel) Ensure(ctx context.Context, t commerce.Target) error {
 	if t.Line == p.Offline || p.Offline == "ALL" {
 		return commerce.ErrUnavailable
 	}
-	exp := pgtype.Timestamptz{Time: t.Expires, Valid: !t.Expires.IsZero()}
-	_, err := p.Pool.Exec(ctx, `INSERT INTO demo_bindings AS b(subscriber,line,version,quota_bytes,expires_at)
+	exp := sql.NullTime{Time: t.Expires, Valid: !t.Expires.IsZero()}
+	_, err := p.Pool.ExecContext(ctx, `INSERT INTO demo_bindings AS b(subscriber,line,version,quota_bytes,expires_at)
  VALUES($1,$2,$3,$4,$5)
  ON CONFLICT(subscriber,line) DO UPDATE SET version=excluded.version,quota_bytes=excluded.quota_bytes,expires_at=excluded.expires_at
  WHERE b.version<excluded.version OR
@@ -37,8 +37,8 @@ func (p Panel) Ensure(ctx context.Context, t commerce.Target) error {
 	}
 	var version int32
 	var quota int64
-	var expiry pgtype.Timestamptz
-	err = p.Pool.QueryRow(ctx, "SELECT version,quota_bytes,expires_at FROM demo_bindings WHERE subscriber=$1 AND line=$2", t.Subscriber, t.Line).Scan(&version, &quota, &expiry)
+	var expiry sql.NullTime
+	err = p.Pool.QueryRowContext(ctx, "SELECT version,quota_bytes,expires_at FROM demo_bindings WHERE subscriber=$1 AND line=$2", t.Subscriber, t.Line).Scan(&version, &quota, &expiry)
 	if err != nil {
 		return err
 	}

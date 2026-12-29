@@ -7,10 +7,11 @@ package store
 
 import (
 	"context"
+	"database/sql"
 )
 
 const activateSubscription = `-- name: ActivateSubscription :one
-UPDATE subscriptions SET paused=$2, updated_at=now() WHERE id=$1 RETURNING id, owner_id, plan_id, plan_name, quota_bytes, used_bytes, expires_at, version, delivered_version, paused, link_hash, jp, us, updated_at
+UPDATE subscriptions SET paused=$2, updated_at=CURRENT_TIMESTAMP WHERE id=$1 RETURNING id, owner_id, plan_id, plan_name, quota_bytes, used_bytes, expires_at, version, delivered_version, paused, link_hash, jp, us, updated_at
 `
 
 type ActivateSubscriptionParams struct {
@@ -19,7 +20,7 @@ type ActivateSubscriptionParams struct {
 }
 
 func (q *Queries) ActivateSubscription(ctx context.Context, arg ActivateSubscriptionParams) (Subscription, error) {
-	row := q.db.QueryRow(ctx, activateSubscription, arg.ID, arg.Paused)
+	row := q.db.QueryRowContext(ctx, activateSubscription, arg.ID, arg.Paused)
 	var i Subscription
 	err := row.Scan(
 		&i.ID,
@@ -41,20 +42,20 @@ func (q *Queries) ActivateSubscription(ctx context.Context, arg ActivateSubscrip
 }
 
 const applyIncrease = `-- name: ApplyIncrease :one
-UPDATE subscriptions SET quota_bytes=quota_bytes + $1::bigint,
-    expires_at=expires_at + ($2::integer * interval '24 hours'),
-    version=version+1,updated_at=now() WHERE id=$3
+UPDATE subscriptions SET quota_bytes=quota_bytes + CAST($1 AS bigint),
+    expires_at=$2,
+    version=version+1,updated_at=CURRENT_TIMESTAMP WHERE id=$3
 RETURNING id, owner_id, plan_id, plan_name, quota_bytes, used_bytes, expires_at, version, delivered_version, paused, link_hash, jp, us, updated_at
 `
 
 type ApplyIncreaseParams struct {
 	IncrementBytes int64
-	Days           int32
+	NewExpiry      sql.NullTime
 	ID             string
 }
 
 func (q *Queries) ApplyIncrease(ctx context.Context, arg ApplyIncreaseParams) (Subscription, error) {
-	row := q.db.QueryRow(ctx, applyIncrease, arg.IncrementBytes, arg.Days, arg.ID)
+	row := q.db.QueryRowContext(ctx, applyIncrease, arg.IncrementBytes, arg.NewExpiry, arg.ID)
 	var i Subscription
 	err := row.Scan(
 		&i.ID,
@@ -71,6 +72,28 @@ func (q *Queries) ApplyIncrease(ctx context.Context, arg ApplyIncreaseParams) (S
 		&i.Jp,
 		&i.Us,
 		&i.UpdatedAt,
+	)
+	return i, err
+}
+
+const availablePlan = `-- name: AvailablePlan :one
+SELECT id, name, price_minor, currency, days, quota_bytes, topup_minor, topup_bytes, active, revision FROM plans WHERE id=$1 AND active
+`
+
+func (q *Queries) AvailablePlan(ctx context.Context, id string) (Plan, error) {
+	row := q.db.QueryRowContext(ctx, availablePlan, id)
+	var i Plan
+	err := row.Scan(
+		&i.ID,
+		&i.Name,
+		&i.PriceMinor,
+		&i.Currency,
+		&i.Days,
+		&i.QuotaBytes,
+		&i.TopupMinor,
+		&i.TopupBytes,
+		&i.Active,
+		&i.Revision,
 	)
 	return i, err
 }
@@ -96,7 +119,7 @@ type CreateOrderParams struct {
 }
 
 func (q *Queries) CreateOrder(ctx context.Context, arg CreateOrderParams) (Order, error) {
-	row := q.db.QueryRow(ctx, createOrder,
+	row := q.db.QueryRowContext(ctx, createOrder,
 		arg.ID,
 		arg.OwnerID,
 		arg.RequestID,
@@ -146,7 +169,7 @@ type CreateSubscriptionParams struct {
 }
 
 func (q *Queries) CreateSubscription(ctx context.Context, arg CreateSubscriptionParams) (Subscription, error) {
-	row := q.db.QueryRow(ctx, createSubscription,
+	row := q.db.QueryRowContext(ctx, createSubscription,
 		arg.ID,
 		arg.OwnerID,
 		arg.PlanID,
@@ -173,8 +196,64 @@ func (q *Queries) CreateSubscription(ctx context.Context, arg CreateSubscription
 	return i, err
 }
 
+const findOrder = `-- name: FindOrder :one
+SELECT id, owner_id, request_id, kind, plan_id, plan_name, amount_minor, currency, days, quota_bytes, target_id, subscription_id, status, jp, us, created_at, pay_before, paid_at FROM orders WHERE id=$1
+`
+
+func (q *Queries) FindOrder(ctx context.Context, id string) (Order, error) {
+	row := q.db.QueryRowContext(ctx, findOrder, id)
+	var i Order
+	err := row.Scan(
+		&i.ID,
+		&i.OwnerID,
+		&i.RequestID,
+		&i.Kind,
+		&i.PlanID,
+		&i.PlanName,
+		&i.AmountMinor,
+		&i.Currency,
+		&i.Days,
+		&i.QuotaBytes,
+		&i.TargetID,
+		&i.SubscriptionID,
+		&i.Status,
+		&i.Jp,
+		&i.Us,
+		&i.CreatedAt,
+		&i.PayBefore,
+		&i.PaidAt,
+	)
+	return i, err
+}
+
+const findSubscription = `-- name: FindSubscription :one
+SELECT id, owner_id, plan_id, plan_name, quota_bytes, used_bytes, expires_at, version, delivered_version, paused, link_hash, jp, us, updated_at FROM subscriptions WHERE id=$1
+`
+
+func (q *Queries) FindSubscription(ctx context.Context, id string) (Subscription, error) {
+	row := q.db.QueryRowContext(ctx, findSubscription, id)
+	var i Subscription
+	err := row.Scan(
+		&i.ID,
+		&i.OwnerID,
+		&i.PlanID,
+		&i.PlanName,
+		&i.QuotaBytes,
+		&i.UsedBytes,
+		&i.ExpiresAt,
+		&i.Version,
+		&i.DeliveredVersion,
+		&i.Paused,
+		&i.LinkHash,
+		&i.Jp,
+		&i.Us,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
 const listOrders = `-- name: ListOrders :many
-SELECT id, owner_id, request_id, kind, plan_id, plan_name, amount_minor, currency, days, quota_bytes, target_id, subscription_id, status, jp, us, created_at, pay_before, paid_at FROM orders WHERE $1::boolean OR owner_id=$2
+SELECT id, owner_id, request_id, kind, plan_id, plan_name, amount_minor, currency, days, quota_bytes, target_id, subscription_id, status, jp, us, created_at, pay_before, paid_at FROM orders WHERE CAST($1 AS boolean) OR owner_id=$2
 ORDER BY created_at DESC
 `
 
@@ -184,7 +263,7 @@ type ListOrdersParams struct {
 }
 
 func (q *Queries) ListOrders(ctx context.Context, arg ListOrdersParams) ([]Order, error) {
-	rows, err := q.db.Query(ctx, listOrders, arg.IsAdmin, arg.OwnerID)
+	rows, err := q.db.QueryContext(ctx, listOrders, arg.IsAdmin, arg.OwnerID)
 	if err != nil {
 		return nil, err
 	}
@@ -216,6 +295,9 @@ func (q *Queries) ListOrders(ctx context.Context, arg ListOrdersParams) ([]Order
 		}
 		items = append(items, i)
 	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
 	if err := rows.Err(); err != nil {
 		return nil, err
 	}
@@ -223,7 +305,7 @@ func (q *Queries) ListOrders(ctx context.Context, arg ListOrdersParams) ([]Order
 }
 
 const listSubscriptions = `-- name: ListSubscriptions :many
-SELECT id, owner_id, plan_id, plan_name, quota_bytes, used_bytes, expires_at, version, delivered_version, paused, link_hash, jp, us, updated_at FROM subscriptions WHERE $1::boolean OR owner_id=$2
+SELECT id, owner_id, plan_id, plan_name, quota_bytes, used_bytes, expires_at, version, delivered_version, paused, link_hash, jp, us, updated_at FROM subscriptions WHERE CAST($1 AS boolean) OR owner_id=$2
 ORDER BY updated_at DESC
 `
 
@@ -233,7 +315,7 @@ type ListSubscriptionsParams struct {
 }
 
 func (q *Queries) ListSubscriptions(ctx context.Context, arg ListSubscriptionsParams) ([]Subscription, error) {
-	rows, err := q.db.Query(ctx, listSubscriptions, arg.IsAdmin, arg.OwnerID)
+	rows, err := q.db.QueryContext(ctx, listSubscriptions, arg.IsAdmin, arg.OwnerID)
 	if err != nil {
 		return nil, err
 	}
@@ -261,6 +343,9 @@ func (q *Queries) ListSubscriptions(ctx context.Context, arg ListSubscriptionsPa
 		}
 		items = append(items, i)
 	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
 	if err := rows.Err(); err != nil {
 		return nil, err
 	}
@@ -272,7 +357,7 @@ SELECT id, owner_id, request_id, kind, plan_id, plan_name, amount_minor, currenc
 `
 
 func (q *Queries) LockOrder(ctx context.Context, id string) (Order, error) {
-	row := q.db.QueryRow(ctx, lockOrder, id)
+	row := q.db.QueryRowContext(ctx, lockOrder, id)
 	var i Order
 	err := row.Scan(
 		&i.ID,
@@ -302,7 +387,7 @@ SELECT id, owner_id, plan_id, plan_name, quota_bytes, used_bytes, expires_at, ve
 `
 
 func (q *Queries) LockSubscription(ctx context.Context, id string) (Subscription, error) {
-	row := q.db.QueryRow(ctx, lockSubscription, id)
+	row := q.db.QueryRowContext(ctx, lockSubscription, id)
 	var i Subscription
 	err := row.Scan(
 		&i.ID,
@@ -333,7 +418,7 @@ type OwnedOrderParams struct {
 }
 
 func (q *Queries) OwnedOrder(ctx context.Context, arg OwnedOrderParams) (Order, error) {
-	row := q.db.QueryRow(ctx, ownedOrder, arg.ID, arg.OwnerID)
+	row := q.db.QueryRowContext(ctx, ownedOrder, arg.ID, arg.OwnerID)
 	var i Order
 	err := row.Scan(
 		&i.ID,
@@ -359,11 +444,11 @@ func (q *Queries) OwnedOrder(ctx context.Context, arg OwnedOrderParams) (Order, 
 }
 
 const planForPurchase = `-- name: PlanForPurchase :one
-SELECT id, name, price_minor, currency, days, quota_bytes, topup_minor, topup_bytes, active FROM plans WHERE id=$1 AND active FOR SHARE
+SELECT id, name, price_minor, currency, days, quota_bytes, topup_minor, topup_bytes, active, revision FROM plans WHERE id=$1 AND active FOR SHARE
 `
 
 func (q *Queries) PlanForPurchase(ctx context.Context, id string) (Plan, error) {
-	row := q.db.QueryRow(ctx, planForPurchase, id)
+	row := q.db.QueryRowContext(ctx, planForPurchase, id)
 	var i Plan
 	err := row.Scan(
 		&i.ID,
@@ -375,16 +460,17 @@ func (q *Queries) PlanForPurchase(ctx context.Context, id string) (Plan, error) 
 		&i.TopupMinor,
 		&i.TopupBytes,
 		&i.Active,
+		&i.Revision,
 	)
 	return i, err
 }
 
 const plans = `-- name: Plans :many
-SELECT id, name, price_minor, currency, days, quota_bytes, topup_minor, topup_bytes, active FROM plans WHERE active ORDER BY price_minor,id
+SELECT id, name, price_minor, currency, days, quota_bytes, topup_minor, topup_bytes, active, revision FROM plans WHERE active ORDER BY price_minor,id
 `
 
 func (q *Queries) Plans(ctx context.Context) ([]Plan, error) {
-	rows, err := q.db.Query(ctx, plans)
+	rows, err := q.db.QueryContext(ctx, plans)
 	if err != nil {
 		return nil, err
 	}
@@ -402,10 +488,14 @@ func (q *Queries) Plans(ctx context.Context) ([]Plan, error) {
 			&i.TopupMinor,
 			&i.TopupBytes,
 			&i.Active,
+			&i.Revision,
 		); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err
@@ -423,7 +513,7 @@ type PreviousRequestParams struct {
 }
 
 func (q *Queries) PreviousRequest(ctx context.Context, arg PreviousRequestParams) (Order, error) {
-	row := q.db.QueryRow(ctx, previousRequest, arg.OwnerID, arg.RequestID)
+	row := q.db.QueryRowContext(ctx, previousRequest, arg.OwnerID, arg.RequestID)
 	var i Order
 	err := row.Scan(
 		&i.ID,
@@ -454,7 +544,7 @@ WHERE s.link_hash=$1 AND u.disabled_at IS NULL
 `
 
 func (q *Queries) SubscriptionByLink(ctx context.Context, linkHash []byte) (Subscription, error) {
-	row := q.db.QueryRow(ctx, subscriptionByLink, linkHash)
+	row := q.db.QueryRowContext(ctx, subscriptionByLink, linkHash)
 	var i Subscription
 	err := row.Scan(
 		&i.ID,

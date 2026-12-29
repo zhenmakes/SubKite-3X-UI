@@ -10,10 +10,11 @@ import (
 	"context"
 	"crypto/rand"
 	"crypto/sha256"
+	"database/sql"
 	"encoding/base64"
-	"github.com/jackc/pgx/v5"
-	"subkite.local/subscriptions/internal/store"
 	"time"
+
+	"subkite.local/subscriptions/internal/store"
 )
 
 // Issue always rotates the previous URL. Only the digest is persisted.
@@ -21,18 +22,18 @@ func (s *Service) Issue(ctx context.Context, owner, id string) (string, error) {
 	var secret [32]byte
 	rand.Read(secret[:])
 	hash := sha256.Sum256(secret[:])
-	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
-		sub, e := store.New(tx).LockSubscription(ctx, id)
+	err := s.pool.InTx(ctx, func(tx *sql.Tx) error {
+		sub, e := s.locked(tx).LockSubscription(ctx, id)
 		if e != nil {
 			return e
 		}
 		if sub.OwnerID != owner {
-			return pgx.ErrNoRows
+			return sql.ErrNoRows
 		}
 		if SubscriptionStatus(sub, time.Now()) != "active" {
 			return ErrDisabled
 		}
-		if _, e = tx.Exec(ctx, "UPDATE subscriptions SET link_hash=$2 WHERE id=$1", id, hash[:]); e != nil {
+		if _, e = tx.ExecContext(ctx, "UPDATE subscriptions SET link_hash=$2 WHERE id=$1", id, hash[:]); e != nil {
 			return e
 		}
 		return audit(ctx, tx, owner, id, "subscription.link_issued", "")
@@ -46,7 +47,7 @@ func (s *Service) Issue(ctx context.Context, owner, id string) (string, error) {
 func (s *Service) Download(ctx context.Context, token string) (store.Subscription, error) {
 	raw, err := base64.RawURLEncoding.Strict().DecodeString(token)
 	if err != nil || len(raw) != 32 {
-		return store.Subscription{}, pgx.ErrNoRows
+		return store.Subscription{}, sql.ErrNoRows
 	}
 	digest := sha256.Sum256(raw)
 	sub, err := store.New(s.pool).SubscriptionByLink(ctx, digest[:])
@@ -54,10 +55,10 @@ func (s *Service) Download(ctx context.Context, token string) (store.Subscriptio
 		return sub, err
 	}
 	if SubscriptionStatus(sub, time.Now()) != "active" {
-		return sub, pgx.ErrNoRows
+		return sub, sql.ErrNoRows
 	}
 	var count int
-	err = s.pool.QueryRow(ctx, `SELECT count(*) FROM demo_bindings WHERE subscriber=$1 AND version=$2
+	err = s.pool.QueryRowContext(ctx, `SELECT count(*) FROM demo_bindings WHERE subscriber=$1 AND version=$2
    AND quota_bytes=$3 AND expires_at=$4`, sub.ID, sub.Version, sub.QuotaBytes, sub.ExpiresAt).Scan(&count)
 	if err != nil {
 		return sub, err

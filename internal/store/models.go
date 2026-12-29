@@ -5,7 +5,7 @@
 package store
 
 import (
-	"github.com/jackc/pgx/v5/pgtype"
+	"database/sql"
 )
 
 type Order struct {
@@ -20,13 +20,13 @@ type Order struct {
 	Days           int32
 	QuotaBytes     int64
 	TargetID       string
-	SubscriptionID pgtype.Text
+	SubscriptionID sql.NullString
 	Status         string
 	Jp             string
 	Us             string
-	CreatedAt      pgtype.Timestamptz
-	PayBefore      pgtype.Timestamptz
-	PaidAt         pgtype.Timestamptz
+	CreatedAt      sql.NullTime
+	PayBefore      sql.NullTime
+	PaidAt         sql.NullTime
 }
 
 type Plan struct {
@@ -39,6 +39,7 @@ type Plan struct {
 	TopupMinor int64
 	TopupBytes int64
 	Active     bool
+	Revision   int32
 }
 
 type Subscription struct {
@@ -48,12 +49,12 @@ type Subscription struct {
 	PlanName         string
 	QuotaBytes       int64
 	UsedBytes        int64
-	ExpiresAt        pgtype.Timestamptz
+	ExpiresAt        sql.NullTime
 	Version          int32
 	DeliveredVersion int32
 	Paused           bool
 	LinkHash         []byte
 	Jp               string
 	Us               string
-	UpdatedAt        pgtype.Timestamptz
+	UpdatedAt        sql.NullTime
 }

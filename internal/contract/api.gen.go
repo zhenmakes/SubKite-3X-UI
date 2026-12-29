@@ -11,6 +11,79 @@ import (
 	"github.com/oapi-codegen/runtime"
 )
 
+// AdminOverview defines model for AdminOverview.
+type AdminOverview struct {
+	ActivePlans int `json:"activePlans"`
+
+	// ActiveSubscriptions 已交付、未过期且仍可使用的订阅数
+	ActiveSubscriptions int `json:"activeSubscriptions"`
+
+	// AttentionOrders 部分交付、交付失败或收款待核对的订单数
+	AttentionOrders int `json:"attentionOrders"`
+
+	// Database sqlite 或 postgres
+	Database      string `json:"database"`
+	DisabledUsers int    `json:"disabledUsers"`
+	Orders        int    `json:"orders"`
+
+	// PaidOrders 已成功入账的订单数，不含待核对的付款
+	PaidOrders int `json:"paidOrders"`
+
+	// RevenueMinor 模拟入账总额，单位为人民币分
+	RevenueMinor string `json:"revenueMinor"`
+
+	// Users 所有普通用户，包括已禁用的账号
+	Users int `json:"users"`
+}
+
+// AdminPlan defines model for AdminPlan.
+type AdminPlan struct {
+	Active     bool     `json:"active"`
+	Currency   string   `json:"currency"`
+	Days       int      `json:"days"`
+	ID         string   `json:"id"`
+	Lines      []string `json:"lines"`
+	Name       string   `json:"name"`
+	PriceMinor string   `json:"priceMinor"`
+	QuotaBytes string   `json:"quotaBytes"`
+
+	// Revision 再次编辑或下单时原样提交，防止价格变更后仍按旧信息操作
+	Revision string `json:"revision"`
+
+	// TopupBytes 一份流量包新增的字节数
+	TopupBytes string `json:"topupBytes"`
+
+	// TopupMinor 单份流量包售价，使用套餐币种
+	TopupMinor string `json:"topupMinor"`
+}
+
+// AdminUser defines model for AdminUser.
+type AdminUser struct {
+	CreatedAt string `json:"createdAt"`
+
+	// DisabledAt 空字符串表示账号已启用
+	DisabledAt string `json:"disabledAt"`
+	Email      string `json:"email"`
+	ID         string `json:"id"`
+	Orders     int    `json:"orders"`
+
+	// Role 普通用户 user 或管理员 admin
+	Role          string `json:"role"`
+	Subscriptions int    `json:"subscriptions"`
+}
+
+// AuditEntry defines model for AuditEntry.
+type AuditEntry struct {
+	Action string `json:"action"`
+
+	// Actor 操作人邮箱，系统任务为空字符串
+	Actor     string `json:"actor"`
+	CreatedAt string `json:"createdAt"`
+	Detail    string `json:"detail"`
+	ID        string `json:"id"`
+	Subject   string `json:"subject"`
+}
+
 // Credentials defines model for Credentials.
 type Credentials struct {
 	// Email 单一邮箱地址，最多 254 个 UTF-8 字节
@@ -79,6 +152,9 @@ type Plan struct {
 	PriceMinor string   `json:"priceMinor"`
 	QuotaBytes string   `json:"quotaBytes"`
 
+	// Revision 再次编辑或下单时原样提交，防止价格变更后仍按旧信息操作
+	Revision string `json:"revision"`
+
 	// TopupBytes 一份流量包新增的字节数
 	TopupBytes string `json:"topupBytes"`
 
@@ -86,10 +162,57 @@ type Plan struct {
 	TopupMinor string `json:"topupMinor"`
 }
 
+// PlanInput defines model for PlanInput.
+type PlanInput struct {
+	Active *bool  `json:"active"`
+	Days   int    `json:"days"`
+	Name   string `json:"name"`
+
+	// PriceMinor 正整数，单位为人民币分
+	PriceMinor PriceMinor `json:"priceMinor"`
+
+	// QuotaBytes 1 至 1048576 GiB，按整 GiB 对应的字节数传输
+	QuotaBytes QuotaBytes `json:"quotaBytes"`
+	Reason     string     `json:"reason"`
+
+	// TopupBytes 1 至 1048576 GiB，按整 GiB 对应的字节数传输
+	TopupBytes QuotaBytes `json:"topupBytes"`
+
+	// TopupMinor 正整数，单位为人民币分
+	TopupMinor PriceMinor `json:"topupMinor"`
+}
+
+// PlanUpdate defines model for PlanUpdate.
+type PlanUpdate struct {
+	Active *bool  `json:"active"`
+	Days   int    `json:"days"`
+	Name   string `json:"name"`
+
+	// PriceMinor 正整数，单位为人民币分
+	PriceMinor PriceMinor `json:"priceMinor"`
+
+	// QuotaBytes 1 至 1048576 GiB，按整 GiB 对应的字节数传输
+	QuotaBytes QuotaBytes `json:"quotaBytes"`
+	Reason     string     `json:"reason"`
+	Revision   string     `json:"revision"`
+
+	// TopupBytes 1 至 1048576 GiB，按整 GiB 对应的字节数传输
+	TopupBytes QuotaBytes `json:"topupBytes"`
+
+	// TopupMinor 正整数，单位为人民币分
+	TopupMinor PriceMinor `json:"topupMinor"`
+}
+
+// PriceMinor 正整数，单位为人民币分
+type PriceMinor = string
+
 // Purchase defines model for Purchase.
 type Purchase struct {
 	Kind   string `json:"kind"`
 	PlanID string `json:"planId"`
+
+	// PlanRevision 提交用户确认时的套餐版本，旧版客户端可省略
+	PlanRevision *string `json:"planRevision,omitempty"`
 
 	// RequestID 同一次购买重试时复用该标识
 	RequestID string `json:"requestId"`
@@ -97,6 +220,9 @@ type Purchase struct {
 	// SubscriptionID 续费和加量时指定本人的目标订阅
 	SubscriptionID *string `json:"subscriptionId,omitempty"`
 }
+
+// QuotaBytes 1 至 1048576 GiB，按整 GiB 对应的字节数传输
+type QuotaBytes = string
 
 // Reason defines model for Reason.
 type Reason struct {
@@ -112,6 +238,7 @@ type Subscription struct {
 	HasLink    bool   `json:"hasLink"`
 	ID         string `json:"id"`
 	Lines      []Line `json:"lines"`
+	PlanID     string `json:"planId"`
 	PlanName   string `json:"planName"`
 	Status     string `json:"status"`
 	TotalBytes string `json:"totalBytes"`
@@ -131,17 +258,38 @@ type User struct {
 	Role string `json:"role"`
 }
 
+// ResourceID defines model for ResourceID.
+type ResourceID = string
+
 // APIError defines model for ApiError.
 type APIError = Error
 
+// PlanSaved defines model for PlanSaved.
+type PlanSaved = AdminPlan
+
+// StatusChanged defines model for StatusChanged.
+type StatusChanged = Message
+
 // RetryOrderJSONRequestBody defines body for RetryOrder for application/json ContentType.
 type RetryOrderJSONRequestBody = Reason
+
+// CreatePlanJSONRequestBody defines body for CreatePlan for application/json ContentType.
+type CreatePlanJSONRequestBody = PlanInput
+
+// UpdatePlanJSONRequestBody defines body for UpdatePlan for application/json ContentType.
+type UpdatePlanJSONRequestBody = PlanUpdate
 
 // PauseSubscriptionJSONRequestBody defines body for PauseSubscription for application/json ContentType.
 type PauseSubscriptionJSONRequestBody = Reason
 
 // ResumeSubscriptionJSONRequestBody defines body for ResumeSubscription for application/json ContentType.
 type ResumeSubscriptionJSONRequestBody = Reason
+
+// DisableUserJSONRequestBody defines body for DisableUser for application/json ContentType.
+type DisableUserJSONRequestBody = Reason
+
+// EnableUserJSONRequestBody defines body for EnableUser for application/json ContentType.
+type EnableUserJSONRequestBody = Reason
 
 // LoginJSONRequestBody defines body for Login for application/json ContentType.
 type LoginJSONRequestBody = Credentials
@@ -157,12 +305,27 @@ type IssueLinkJSONRequestBody = LinkRequest
 
 // ServerInterface represents all server handlers.
 type ServerInterface interface {
+	// AdminAudit 查看最近 100 条审计记录
+	// (GET /api/admin/audit)
+	AdminAudit(w http.ResponseWriter, r *http.Request)
 	// AdminOrders 管理员查询订单
 	// (GET /api/admin/orders)
 	AdminOrders(w http.ResponseWriter, r *http.Request)
 	// RetryOrder 管理员按原订单重试交付
 	// (POST /api/admin/orders/{id}/retry)
 	RetryOrder(w http.ResponseWriter, r *http.Request, id string)
+	// AdminOverview 查询运营总览及当前数据库类型
+	// (GET /api/admin/overview)
+	AdminOverview(w http.ResponseWriter, r *http.Request)
+	// AdminPlans 查询全部套餐，含已下架套餐
+	// (GET /api/admin/plans)
+	AdminPlans(w http.ResponseWriter, r *http.Request)
+	// CreatePlan 新建人民币计价的双线套餐
+	// (POST /api/admin/plans)
+	CreatePlan(w http.ResponseWriter, r *http.Request)
+	// UpdatePlan 编辑套餐及上架状态，保留既有订单的成交条件
+	// (POST /api/admin/plans/{id})
+	UpdatePlan(w http.ResponseWriter, r *http.Request, id ResourceID)
 	// AdminSubscriptions 管理员查询订阅
 	// (GET /api/admin/subscriptions)
 	AdminSubscriptions(w http.ResponseWriter, r *http.Request)
@@ -172,6 +335,15 @@ type ServerInterface interface {
 	// ResumeSubscription 管理员解除订阅的管理暂停
 	// (POST /api/admin/subscriptions/{id}/resume)
 	ResumeSubscription(w http.ResponseWriter, r *http.Request, id string)
+	// AdminUsers 查询用户及其订单与订阅数量
+	// (GET /api/admin/users)
+	AdminUsers(w http.ResponseWriter, r *http.Request)
+	// DisableUser 禁用普通用户并撤销会话
+	// (POST /api/admin/users/{id}/disable)
+	DisableUser(w http.ResponseWriter, r *http.Request, id ResourceID)
+	// EnableUser 恢复普通用户，原有会话仍然失效
+	// (POST /api/admin/users/{id}/enable)
+	EnableUser(w http.ResponseWriter, r *http.Request, id ResourceID)
 	// Login 登录并建立会话
 	// (POST /api/auth/login)
 	Login(w http.ResponseWriter, r *http.Request)
@@ -213,6 +385,12 @@ type ServerInterface interface {
 // Unimplemented server implementation that returns http.StatusNotImplemented for each endpoint.
 type Unimplemented struct{}
 
+// AdminAudit 查看最近 100 条审计记录
+// (GET /api/admin/audit)
+func (_ Unimplemented) AdminAudit(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
 // AdminOrders 管理员查询订单
 // (GET /api/admin/orders)
 func (_ Unimplemented) AdminOrders(w http.ResponseWriter, r *http.Request) {
@@ -222,6 +400,30 @@ func (_ Unimplemented) AdminOrders(w http.ResponseWriter, r *http.Request) {
 // RetryOrder 管理员按原订单重试交付
 // (POST /api/admin/orders/{id}/retry)
 func (_ Unimplemented) RetryOrder(w http.ResponseWriter, r *http.Request, id string) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// AdminOverview 查询运营总览及当前数据库类型
+// (GET /api/admin/overview)
+func (_ Unimplemented) AdminOverview(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// AdminPlans 查询全部套餐，含已下架套餐
+// (GET /api/admin/plans)
+func (_ Unimplemented) AdminPlans(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// CreatePlan 新建人民币计价的双线套餐
+// (POST /api/admin/plans)
+func (_ Unimplemented) CreatePlan(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// UpdatePlan 编辑套餐及上架状态，保留既有订单的成交条件
+// (POST /api/admin/plans/{id})
+func (_ Unimplemented) UpdatePlan(w http.ResponseWriter, r *http.Request, id ResourceID) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -240,6 +442,24 @@ func (_ Unimplemented) PauseSubscription(w http.ResponseWriter, r *http.Request,
 // ResumeSubscription 管理员解除订阅的管理暂停
 // (POST /api/admin/subscriptions/{id}/resume)
 func (_ Unimplemented) ResumeSubscription(w http.ResponseWriter, r *http.Request, id string) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// AdminUsers 查询用户及其订单与订阅数量
+// (GET /api/admin/users)
+func (_ Unimplemented) AdminUsers(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// DisableUser 禁用普通用户并撤销会话
+// (POST /api/admin/users/{id}/disable)
+func (_ Unimplemented) DisableUser(w http.ResponseWriter, r *http.Request, id ResourceID) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// EnableUser 恢复普通用户，原有会话仍然失效
+// (POST /api/admin/users/{id}/enable)
+func (_ Unimplemented) EnableUser(w http.ResponseWriter, r *http.Request, id ResourceID) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -324,6 +544,20 @@ type ServerInterfaceWrapper struct {
 
 type MiddlewareFunc func(http.Handler) http.Handler
 
+// AdminAudit operation middleware
+func (siw *ServerInterfaceWrapper) AdminAudit(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.AdminAudit(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // AdminOrders operation middleware
 func (siw *ServerInterfaceWrapper) AdminOrders(w http.ResponseWriter, r *http.Request) {
 
@@ -355,6 +589,74 @@ func (siw *ServerInterfaceWrapper) RetryOrder(w http.ResponseWriter, r *http.Req
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.RetryOrder(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// AdminOverview operation middleware
+func (siw *ServerInterfaceWrapper) AdminOverview(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.AdminOverview(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// AdminPlans operation middleware
+func (siw *ServerInterfaceWrapper) AdminPlans(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.AdminPlans(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// CreatePlan operation middleware
+func (siw *ServerInterfaceWrapper) CreatePlan(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.CreatePlan(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// UpdatePlan operation middleware
+func (siw *ServerInterfaceWrapper) UpdatePlan(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id ResourceID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", chi.URLParam(r, "id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.UpdatePlan(w, r, id)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -421,6 +723,72 @@ func (siw *ServerInterfaceWrapper) ResumeSubscription(w http.ResponseWriter, r *
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.ResumeSubscription(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// AdminUsers operation middleware
+func (siw *ServerInterfaceWrapper) AdminUsers(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.AdminUsers(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// DisableUser operation middleware
+func (siw *ServerInterfaceWrapper) DisableUser(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id ResourceID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", chi.URLParam(r, "id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.DisableUser(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// EnableUser operation middleware
+func (siw *ServerInterfaceWrapper) EnableUser(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id ResourceID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", chi.URLParam(r, "id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.EnableUser(w, r, id)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -795,6 +1163,30 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 	})
 	r.Group(func(r chi.Router) {
 		r.Post(options.BaseURL+"/api/subscriptions/{id}/link", wrapper.IssueLink)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/api/admin/overview", wrapper.AdminOverview)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/api/admin/users", wrapper.AdminUsers)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/api/admin/users/{id}/disable", wrapper.DisableUser)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/api/admin/users/{id}/enable", wrapper.EnableUser)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/api/admin/plans", wrapper.AdminPlans)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/api/admin/plans", wrapper.CreatePlan)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/api/admin/plans/{id}", wrapper.UpdatePlan)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/api/admin/audit", wrapper.AdminAudit)
 	})
 	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/api/admin/orders", wrapper.AdminOrders)

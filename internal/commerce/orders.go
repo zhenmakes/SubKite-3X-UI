@@ -10,45 +10,50 @@ package commerce
 
 import (
 	"context"
+	"database/sql"
 	"errors"
+	"strconv"
 	"strings"
 	"time"
 
 	"github.com/google/uuid"
-	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/riverqueue/river"
-	"github.com/riverqueue/river/riverdriver/riverpgxv5"
 
+	"subkite.local/subscriptions/db"
 	"subkite.local/subscriptions/internal/store"
 )
 
 var (
-	ErrInvalid   = errors.New("invalid purchase")
-	ErrConflict  = errors.New("state conflict")
-	ErrDisabled  = errors.New("subscription restricted")
-	ErrSignature = errors.New("invalid payment signature")
+	ErrPlanChanged = errors.New("plan has changed")
+	ErrInvalid     = errors.New("invalid purchase")
+	ErrConflict    = errors.New("state conflict")
+	ErrDisabled    = errors.New("subscription restricted")
+	ErrSignature   = errors.New("invalid payment signature")
 )
 
 type Service struct {
-	pool  *pgxpool.Pool
-	jobs  *river.Client[pgx.Tx]
+	pool  *db.DB
+	jobs  *river.Client[*sql.Tx]
 	panel Panel
 	key   []byte
 }
 
 // New creates either a producer-only client or a producer plus workers.
 // No process can talk to a live payment channel or panel in demo mode.
-func New(pool *pgxpool.Pool, panel Panel, key []byte, consume bool) (*Service, error) {
+func New(pool *db.DB, panel Panel, key []byte, consume bool) (*Service, error) {
 	s := &Service{pool: pool, panel: panel, key: key}
 	config := &river.Config{}
 	if consume {
 		workers := river.NewWorkers()
 		river.AddWorker(workers, &deliveryWorker{s: s})
 		config.Workers = workers
-		config.Queues = map[string]river.QueueConfig{river.QueueDefault: {MaxWorkers: 4}}
+		maxWorkers := 4
+		if pool.SQLite() {
+			maxWorkers = 1
+		}
+		config.Queues = map[string]river.QueueConfig{river.QueueDefault: {MaxWorkers: maxWorkers}}
 	}
-	jobs, err := river.NewClient(riverpgxv5.New(pool), config)
+	jobs, err := river.NewClient(pool.RiverDriver(), config)
 	if err != nil {
 		return nil, err
 	}
@@ -58,12 +63,16 @@ func New(pool *pgxpool.Pool, panel Panel, key []byte, consume bool) (*Service, e
 func (s *Service) Start(ctx context.Context) error { return s.jobs.Start(ctx) }
 func (s *Service) Stop(ctx context.Context) error  { return s.jobs.Stop(ctx) }
 
-func audit(ctx context.Context, tx pgx.Tx, actor, subject, action, detail string) error {
-	_, err := tx.Exec(ctx, "INSERT INTO audit_log(actor_id,subject,action,detail) VALUES(NULLIF($1,'')::uuid,$2,$3,$4)", actor, subject, action, detail)
+func audit(ctx context.Context, tx *sql.Tx, actor, subject, action, detail string) error {
+	var actorID any
+	if actor != "" {
+		actorID = actor
+	}
+	_, err := tx.ExecContext(ctx, "INSERT INTO audit_log(actor_id,subject,action,detail) VALUES($1,$2,$3,$4)", actorID, subject, action, detail)
 	return err
 }
 
-type Purchase struct{ Owner, Plan, Request, Kind, Target string }
+type Purchase struct{ Owner, Plan, Request, Kind, Target, Revision string }
 
 func (p Purchase) matches(o store.Order) bool {
 	return p.Plan == o.PlanID && p.Target == o.TargetID && p.Kind == o.Kind
@@ -90,8 +99,8 @@ func (s *Service) Create(ctx context.Context, p Purchase) (order store.Order, er
 	if err = p.validate(); err != nil {
 		return
 	}
-	err = pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
-		q := store.New(tx)
+	err = s.pool.InTx(ctx, func(tx *sql.Tx) error {
+		q := s.locked(tx)
 		prevKey := store.PreviousRequestParams{OwnerID: p.Owner, RequestID: p.Request}
 		prev, e := q.PreviousRequest(ctx, prevKey)
 		if e == nil {
@@ -101,12 +110,18 @@ func (s *Service) Create(ctx context.Context, p Purchase) (order store.Order, er
 			order = prev
 			return nil
 		}
-		if !errors.Is(e, pgx.ErrNoRows) {
+		if !errors.Is(e, sql.ErrNoRows) {
 			return e
 		}
 		plan, e := q.PlanForPurchase(ctx, p.Plan)
+		if p.Revision != "" && errors.Is(e, sql.ErrNoRows) {
+			return ErrPlanChanged
+		}
 		if e != nil {
 			return e
+		}
+		if p.Revision != "" && p.Revision != strconv.Itoa(int(plan.Revision)) {
+			return ErrPlanChanged
 		}
 		if p.Kind != "purchase" {
 			sub, e := q.LockSubscription(ctx, p.Target)
@@ -114,7 +129,7 @@ func (s *Service) Create(ctx context.Context, p Purchase) (order store.Order, er
 				return e
 			}
 			if sub.OwnerID != p.Owner {
-				return pgx.ErrNoRows
+				return sql.ErrNoRows
 			}
 			if !canAdd(sub, p.Plan, time.Now()) {
 				return ErrDisabled
@@ -127,7 +142,7 @@ func (s *Service) Create(ctx context.Context, p Purchase) (order store.Order, er
 			in.Days = 0
 		}
 		order, e = q.CreateOrder(ctx, in)
-		if errors.Is(e, pgx.ErrNoRows) {
+		if errors.Is(e, sql.ErrNoRows) {
 			// A concurrent identical request won the unique key while we waited.
 			order, e = q.PreviousRequest(ctx, prevKey)
 			if e == nil && !p.matches(order) {
@@ -170,14 +185,14 @@ func canAdd(sub store.Subscription, plan string, now time.Time) bool {
 	return sub.PlanID == plan && (status == "active" || status == "exhausted") && sub.DeliveredVersion == sub.Version
 }
 func (s *Service) Cancel(ctx context.Context, id, owner string) (o store.Order, err error) {
-	err = pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+	err = s.pool.InTx(ctx, func(tx *sql.Tx) error {
 		var e error
-		o, e = store.New(tx).LockOrder(ctx, id)
+		o, e = s.locked(tx).LockOrder(ctx, id)
 		if e != nil {
 			return e
 		}
 		if o.OwnerID != owner {
-			return pgx.ErrNoRows
+			return sql.ErrNoRows
 		}
 		if o.Status == "cancelled" {
 			return nil
@@ -185,7 +200,7 @@ func (s *Service) Cancel(ctx context.Context, id, owner string) (o store.Order, 
 		if OrderStatus(o, time.Now()) != "pending" {
 			return ErrConflict
 		}
-		if _, e = tx.Exec(ctx, "UPDATE orders SET status='cancelled' WHERE id=$1", id); e != nil {
+		if _, e = tx.ExecContext(ctx, "UPDATE orders SET status='cancelled' WHERE id=$1", id); e != nil {
 			return e
 		}
 		o.Status = "cancelled"

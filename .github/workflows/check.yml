@@ -46,7 +46,7 @@ jobs:
           pnpm --dir web test
           pnpm --dir web build
           pnpm --dir web exec playwright install --with-deps chromium
-      - name: Test demo server and browser
+      - name: Test PostgreSQL and SQLite demo servers and browsers
         env:
           PGPORT: ${{ job.services.database.ports[5432] }}
           SUBKITE_MODE: demo
@@ -55,15 +55,26 @@ jobs:
         run: |
           set -euo pipefail
           export SUBKITE_PAYMENT_KEY="$(openssl rand -hex 32)"
-          export SUBKITE_DATABASE_URL="postgres://test:test@127.0.0.1:$PGPORT/subkite_test?sslmode=disable"
-          export SUBKITE_TEST_DATABASE_URL="$SUBKITE_DATABASE_URL"
+          export SUBKITE_TEST_DATABASE_URL="postgres://test:test@127.0.0.1:$PGPORT/subkite_test?sslmode=disable"
           export SUBKITE_ADMIN_EMAIL="qa@example.test" SUBKITE_ADMIN_PASSWORD="$(openssl rand -hex 20)"
           export SUBKITE_TEST_ADMIN_EMAIL="$SUBKITE_ADMIN_EMAIL" SUBKITE_TEST_ADMIN_PASSWORD="$SUBKITE_ADMIN_PASSWORD"
-          "$RUNNER_TEMP/subkite" migrate
-          "$RUNNER_TEMP/subkite" admin
-          "$RUNNER_TEMP/subkite" all &
-          server=$!
-          trap 'kill "$server" || true' EXIT
-          curl --retry-connrefused --retry 10 --retry-delay 1 -fsS "$SUBKITE_TEST_URL/healthz"
-          go test -count=1 ./...
-          pnpm --dir web e2e
+          for driver in postgres sqlite; do
+            echo "Testing $driver"
+            export SUBKITE_DB_DRIVER="$driver"
+            if [[ "$driver" == postgres ]]; then
+              export SUBKITE_DATABASE_URL="$SUBKITE_TEST_DATABASE_URL"
+            else
+              export SUBKITE_DATABASE_URL="$RUNNER_TEMP/subkite-test.db"
+              unset SUBKITE_TEST_DATABASE_URL
+            fi
+            "$RUNNER_TEMP/subkite" all &
+            server=$!
+            trap 'kill "$server" || true' EXIT
+            curl --retry-connrefused --retry 10 --retry-delay 1 -fsS "$SUBKITE_TEST_URL/healthz"
+            "$RUNNER_TEMP/subkite" admin
+            go test -count=1 ./...
+            pnpm --dir web e2e
+            kill "$server"
+            wait "$server"
+            trap - EXIT
+          done

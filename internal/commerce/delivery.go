@@ -8,13 +8,13 @@ package commerce
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"fmt"
 	"time"
 
-	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/riverqueue/river"
+
 	"subkite.local/subscriptions/internal/store"
 )
 
@@ -37,7 +37,7 @@ type Deliver struct {
 }
 
 func (Deliver) Kind() string { return "deliver_v1" }
-func (s *Service) enqueue(ctx context.Context, tx pgx.Tx, id string, version int32, attempt int, run time.Time) error {
+func (s *Service) enqueue(ctx context.Context, tx *sql.Tx, id string, version int32, attempt int, run time.Time) error {
 	_, err := s.jobs.InsertTx(ctx, tx, Deliver{id, version, attempt}, &river.InsertOpts{ScheduledAt: run})
 	return err
 }
@@ -57,8 +57,8 @@ type delivery struct {
 	attempt int
 }
 
-func lockDelivery(ctx context.Context, tx pgx.Tx, id string) (d delivery, err error) {
-	q := store.New(tx)
+func (s *Service) lockDelivery(ctx context.Context, tx *sql.Tx, id string) (d delivery, err error) {
+	q := s.locked(tx)
 	if d.order, err = q.LockOrder(ctx, id); err != nil {
 		return
 	}
@@ -68,7 +68,7 @@ func lockDelivery(ctx context.Context, tx pgx.Tx, id string) (d delivery, err er
 	if d.sub, err = q.LockSubscription(ctx, d.order.SubscriptionID.String); err != nil {
 		return
 	}
-	err = tx.QueryRow(ctx, "SELECT attempt FROM delivery_tasks WHERE order_id=$1 FOR UPDATE", id).Scan(&d.attempt)
+	err = tx.QueryRowContext(ctx, s.pool.ForUpdate("SELECT attempt FROM delivery_tasks WHERE order_id=$1"), id).Scan(&d.attempt)
 	return
 }
 func (d delivery) current(a Deliver) bool {
@@ -89,9 +89,9 @@ func (s *Service) ensureLines(ctx context.Context, sub store.Subscription) (stri
 func (s *Service) deliver(ctx context.Context, a Deliver) error {
 	// Read a bounded snapshot, then release all locks before network calls.
 	var d delivery
-	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+	err := s.pool.InTx(ctx, func(tx *sql.Tx) error {
 		var e error
-		d, e = lockDelivery(ctx, tx, a.Order)
+		d, e = s.lockDelivery(ctx, tx, a.Order)
 		return e
 	})
 	if err != nil || !d.current(a) {
@@ -104,18 +104,18 @@ func (s *Service) deliver(ctx context.Context, a Deliver) error {
 	// Start a new term once, after both disabled lines have been prepared.
 	if jp == "ready" && us == "ready" && !d.sub.ExpiresAt.Valid {
 		var activate bool
-		err = pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
-			next, e := lockDelivery(ctx, tx, a.Order)
+		err = s.pool.InTx(ctx, func(tx *sql.Tx) error {
+			next, e := s.lockDelivery(ctx, tx, a.Order)
 			if e != nil || !next.current(a) || next.sub.Paused {
 				return e
 			}
 			if !next.sub.ExpiresAt.Valid {
-				e = tx.QueryRow(ctx, `UPDATE subscriptions SET expires_at=now()+($1::integer * interval '24 hours')
-             WHERE id=$2 RETURNING expires_at`, next.order.Days, next.sub.ID).Scan(&next.sub.ExpiresAt)
+				e = tx.QueryRowContext(ctx, `UPDATE subscriptions SET expires_at=$1
+             WHERE id=$2 RETURNING expires_at`, time.Now().UTC().AddDate(0, 0, int(next.order.Days)).Truncate(time.Microsecond), next.sub.ID).Scan(&next.sub.ExpiresAt)
 				if e != nil {
 					return e
 				}
-				if _, e = tx.Exec(ctx, "UPDATE entitlements SET expires_at=$2 WHERE order_id=$1", a.Order, next.sub.ExpiresAt); e != nil {
+				if _, e = tx.ExecContext(ctx, "UPDATE entitlements SET expires_at=$2 WHERE order_id=$1", a.Order, next.sub.ExpiresAt); e != nil {
 					return e
 				}
 			}
@@ -131,8 +131,8 @@ func (s *Service) deliver(ctx context.Context, a Deliver) error {
 		}
 		jp, us = s.ensureLines(ctx, d.sub)
 	}
-	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
-		current, e := lockDelivery(ctx, tx, a.Order)
+	return s.pool.InTx(ctx, func(tx *sql.Tx) error {
+		current, e := s.lockDelivery(ctx, tx, a.Order)
 		if e != nil || !current.current(a) {
 			return e
 		}
@@ -140,26 +140,26 @@ func (s *Service) deliver(ctx context.Context, a Deliver) error {
 			return river.JobSnooze(time.Minute)
 		}
 		status := "delivered"
-		var next pgtype.Timestamptz
+		var next sql.NullTime
 		if jp != "ready" || us != "ready" {
 			status = "failed"
 			delays := []time.Duration{15 * time.Second, time.Minute, 3 * time.Minute, 8 * time.Minute}
 			if a.Attempt < len(delays) {
 				status = "partial"
-				next = pgtype.Timestamptz{Time: current.order.PaidAt.Time.Add(delays[a.Attempt]), Valid: true}
+				next = sql.NullTime{Time: current.order.PaidAt.Time.UTC().Add(delays[a.Attempt]), Valid: true}
 				if e = s.enqueue(ctx, tx, a.Order, a.Version, a.Attempt+1, next.Time); e != nil {
 					return e
 				}
 			}
 		}
-		if _, e = tx.Exec(ctx, `UPDATE delivery_tasks SET attempt=attempt+1,next_run=$2,
-    completed_at=CASE WHEN $3 THEN now() END WHERE order_id=$1`, a.Order, next, status == "delivered"); e != nil {
+		if _, e = tx.ExecContext(ctx, `UPDATE delivery_tasks SET attempt=attempt+1,next_run=$2,
+    completed_at=CASE WHEN $3 THEN CURRENT_TIMESTAMP END WHERE order_id=$1`, a.Order, next, status == "delivered"); e != nil {
 			return e
 		}
-		if _, e = tx.Exec(ctx, `UPDATE orders SET jp=$2,us=$3,status=$4 WHERE id=$1`, a.Order, jp, us, status); e != nil {
+		if _, e = tx.ExecContext(ctx, `UPDATE orders SET jp=$2,us=$3,status=$4 WHERE id=$1`, a.Order, jp, us, status); e != nil {
 			return e
 		}
-		if _, e = tx.Exec(ctx, `UPDATE subscriptions SET jp=$2,us=$3,updated_at=now(),
+		if _, e = tx.ExecContext(ctx, `UPDATE subscriptions SET jp=$2,us=$3,updated_at=CURRENT_TIMESTAMP,
       delivered_version=CASE WHEN $4 THEN version ELSE delivered_version END WHERE id=$1`, current.sub.ID, jp, us, status == "delivered"); e != nil {
 			return e
 		}
@@ -168,8 +168,8 @@ func (s *Service) deliver(ctx context.Context, a Deliver) error {
 }
 
 func (s *Service) Retry(ctx context.Context, actor, id, reason string) (order store.Order, err error) {
-	err = pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
-		d, e := lockDelivery(ctx, tx, id)
+	err = s.pool.InTx(ctx, func(tx *sql.Tx) error {
+		d, e := s.lockDelivery(ctx, tx, id)
 		if e != nil {
 			return e
 		}
@@ -177,10 +177,10 @@ func (s *Service) Retry(ctx context.Context, actor, id, reason string) (order st
 			return ErrConflict
 		}
 		// Invalidate any existing delayed message without losing its audit trail.
-		if _, e = tx.Exec(ctx, "UPDATE delivery_tasks SET attempt=attempt+1,next_run=now() WHERE order_id=$1", id); e != nil {
+		if _, e = tx.ExecContext(ctx, "UPDATE delivery_tasks SET attempt=attempt+1,next_run=CURRENT_TIMESTAMP WHERE order_id=$1", id); e != nil {
 			return e
 		}
-		if _, e = tx.Exec(ctx, "UPDATE orders SET status='processing' WHERE id=$1", id); e != nil {
+		if _, e = tx.ExecContext(ctx, "UPDATE orders SET status='processing' WHERE id=$1", id); e != nil {
 			return e
 		}
 		if e = s.enqueue(ctx, tx, id, d.sub.Version, d.attempt+1, time.Time{}); e != nil {
@@ -194,8 +194,8 @@ func (s *Service) Retry(ctx context.Context, actor, id, reason string) (order st
 }
 
 func (s *Service) Pause(ctx context.Context, actor, id, reason string, paused bool) (sub store.Subscription, err error) {
-	err = pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
-		q := store.New(tx)
+	err = s.pool.InTx(ctx, func(tx *sql.Tx) error {
+		q := s.locked(tx)
 		prev, e := q.LockSubscription(ctx, id)
 		if e != nil {
 			return e

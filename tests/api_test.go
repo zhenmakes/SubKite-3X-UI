@@ -229,6 +229,7 @@ func TestLocalDemoLifecycle(t *testing.T) {
 	delivered := payAndWait(t, owner, order)
 	original := onlySubscription(t, owner)
 	require.Equal(t, delivered.SubscriptionID, original.ID)
+	require.Equal(t, plan.ID, original.PlanID)
 	require.Equal(t, "active", original.Status)
 	require.False(t, original.HasLink)
 	require.Equal(t, plan.QuotaBytes, original.TotalBytes)
@@ -305,6 +306,12 @@ func TestLocalDemoLifecycle(t *testing.T) {
 		resumed := fetch[contract.Subscription](t, admin, "POST", route+"/resume", reason)
 		require.Equal(t, "active", resumed.Status)
 		downloader.request(t, "GET", current, nil, 200)
+		t.Run("manage-users", func(t *testing.T) {
+			checkAdminUsers(t, admin, adminUser, owner, account, current)
+		})
+		t.Run("manage-plans", func(t *testing.T) {
+			checkAdminPlans(t, admin, owner)
+		})
 		admin.request(t, "POST", "/api/auth/logout", nil, 200)
 	})
 	owner.request(t, "POST", "/api/auth/logout", nil, 200)

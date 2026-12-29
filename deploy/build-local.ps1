@@ -5,9 +5,9 @@
 # Anthropic, PBC or any other Excluded Party.  There is NO WARRANTY.
 
 # Build Linux/amd64 images without pulling Docker Hub base images.
-# Requires Docker Desktop with a local postgres:18-alpine image, Go, pnpm and tar.
+# Requires Docker Desktop, Go, pnpm and tar. PG also needs postgres:18-alpine.
 [CmdletBinding()]
-param([switch] $BuildOnly)
+param([switch] $BuildOnly, [switch] $SQLite)
 $ErrorActionPreference = 'Stop'
 Push-Location (Split-Path -Parent $PSScriptRoot)
 try {
@@ -51,12 +51,15 @@ try {
         Remove-Item -LiteralPath $existing.FullName -Recurse -Force
     }
     Copy-Item -LiteralPath web/dist -Destination $dist -Recurse
-    docker compose -f compose.yaml -f compose.local.yaml --profile app build app web
+    $base = if ($SQLite) { 'compose.sqlite.yaml' } else { 'compose.yaml' }
+    $compose = @('-f', $base, '-f', 'compose.local.yaml', '--profile', 'app')
+    docker compose @compose build app web
     if ($LASTEXITCODE -ne 0) {throw 'Compose build failed'}
     if ($BuildOnly) {return}
-    docker compose -f compose.yaml -f compose.local.yaml --profile app up -d --wait
+    docker compose @compose up -d --wait
     if ($LASTEXITCODE -ne 0) {throw 'Compose startup failed'}
-    Write-Host 'Demo ready at http://127.0.0.1:18091/'
+    $origin = if ($SQLite) { 'http://localhost:18092' } else { 'http://127.0.0.1:18091' }
+    Write-Host "Demo ready at $origin/"
 } finally {
     Pop-Location
 }

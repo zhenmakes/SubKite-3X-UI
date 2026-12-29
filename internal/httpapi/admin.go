@@ -1,0 +1,150 @@
+// SubKite  Copyright (C) 2026  zhenmakes
+// Licensed under AGPLNC-1.0 (PerryLink edition, revised 2026-12-21;
+// LicenseRef-PerryLink-AGPLNC-1.0).
+// See LICENSE and NOTICE for the full terms.  No license is granted to
+// Anthropic, PBC or any other Excluded Party.  There is NO WARRANTY.
+
+package httpapi
+
+import (
+	"database/sql"
+	"net/http"
+	"strings"
+	"time"
+	"unicode/utf8"
+
+	"github.com/google/uuid"
+
+	"subkite.local/subscriptions/internal/commerce"
+	"subkite.local/subscriptions/internal/contract"
+)
+
+// Use one database snapshot. Only credited receipts count towards revenue,
+// even when an order has extra receipts awaiting manual reconciliation.
+func (a *API) AdminOverview(w http.ResponseWriter, r *http.Request) {
+	out := contract.AdminOverview{Database: a.pool.DriverName()}
+	err := a.pool.QueryRowContext(r.Context(), `
+        SELECT (SELECT COUNT(*) FROM users WHERE role='user'),
+               (SELECT COUNT(*) FROM users WHERE role='user' AND disabled_at IS NOT NULL),
+               (SELECT COUNT(*) FROM orders),
+               (SELECT COUNT(*) FROM orders WHERE status IN ('failed','partial','review')),
+               (SELECT COUNT(*) FROM plans WHERE active),
+               (SELECT COUNT(*) FROM subscriptions s JOIN users u ON u.id=s.owner_id
+                WHERE u.disabled_at IS NULL AND NOT s.paused AND s.expires_at > $1
+                  AND s.used_bytes < s.quota_bytes AND s.delivered_version=s.version),
+               COUNT(*), CAST(COALESCE(SUM(amount_minor),0) AS TEXT)
+        FROM payment_events WHERE result='applied' AND currency='CNY'`, time.Now().UTC()).
+		Scan(&out.Users, &out.DisabledUsers, &out.Orders, &out.AttentionOrders, &out.ActivePlans,
+			&out.ActiveSubscriptions, &out.PaidOrders, &out.RevenueMinor)
+	respond(w, out, err)
+}
+
+func adminList[T any](w http.ResponseWriter, r *http.Request, pool *sql.DB, query string, scan func(*sql.Rows) (T, error)) {
+	rows, err := pool.QueryContext(r.Context(), query)
+	if err != nil {
+		fail(w, err)
+		return
+	}
+	defer rows.Close()
+	out := make([]T, 0)
+	for rows.Next() {
+		item, err := scan(rows)
+		if err != nil {
+			fail(w, err)
+			return
+		}
+		out = append(out, item)
+	}
+	respond(w, out, rows.Err())
+}
+
+func (a *API) AdminUsers(w http.ResponseWriter, r *http.Request) {
+	adminList(w, r, a.pool.DB, `
+        SELECT u.id, u.email, u.role, u.created_at, u.disabled_at,
+               (SELECT COUNT(*) FROM orders WHERE owner_id=u.id),
+               (SELECT COUNT(*) FROM subscriptions WHERE owner_id=u.id)
+        FROM users u ORDER BY u.created_at DESC, u.id`, func(rows *sql.Rows) (contract.AdminUser, error) {
+		var u contract.AdminUser
+		var created time.Time
+		var disabled sql.NullTime
+		err := rows.Scan(&u.ID, &u.Email, &u.Role, &created, &disabled, &u.Orders, &u.Subscriptions)
+		u.CreatedAt, u.DisabledAt = date(created), date(disabled.Time)
+		return u, err
+	})
+}
+
+func (a *API) DisableUser(w http.ResponseWriter, r *http.Request, id string) {
+	a.setDisabled(w, r, id, true)
+}
+
+func (a *API) EnableUser(w http.ResponseWriter, r *http.Request, id string) {
+	a.setDisabled(w, r, id, false)
+}
+
+func adminReason(w http.ResponseWriter, raw string) string {
+	why := strings.TrimSpace(raw)
+	if n := utf8.RuneCountInString(why); n < 2 || n > 300 || strings.ContainsRune(why, 0) {
+		problem(w, 400, "reason", "请填写 2 至 300 字的操作原因")
+		return ""
+	}
+	return why
+}
+
+func (a *API) setDisabled(w http.ResponseWriter, r *http.Request, id string, disabled bool) {
+	var body contract.Reason
+	if !readJSON(w, r, &body) {
+		return
+	}
+	why := adminReason(w, body.Reason)
+	if why == "" {
+		return
+	}
+	uid, err := uuid.Parse(id)
+	if err != nil || uid.String() != id {
+		fail(w, commerce.ErrInvalid)
+		return
+	}
+	// Both databases revoke all sessions on disabled_at changes via a trigger.
+	// The role and state predicates also protect against concurrent changes.
+	stmt := "UPDATE users SET disabled_at=NULL WHERE id=$1 AND role='user' AND disabled_at IS NOT NULL"
+	action := "user.enabled"
+	if disabled {
+		stmt = "UPDATE users SET disabled_at=CURRENT_TIMESTAMP WHERE id=$1 AND role='user' AND disabled_at IS NULL"
+		action = "user.disabled"
+	}
+	err = a.pool.InTx(r.Context(), func(tx *sql.Tx) error {
+		result, err := tx.ExecContext(r.Context(), stmt, id)
+		if err != nil {
+			return err
+		}
+		count, err := result.RowsAffected()
+		if err != nil {
+			return err
+		}
+		if count != 1 {
+			return commerce.ErrConflict
+		}
+		return adminLog(r, tx, id, action, why)
+	})
+	respond(w, contract.Message{Message: "账号状态已更新"}, err)
+}
+
+func adminLog(r *http.Request, tx *sql.Tx, subject, action, detail string) error {
+	_, err := tx.ExecContext(r.Context(),
+		"INSERT INTO audit_log(actor_id,subject,action,detail) VALUES($1,$2,$3,$4)",
+		viewer(r).ID, subject, action, detail)
+	return err
+}
+
+func (a *API) AdminAudit(w http.ResponseWriter, r *http.Request) {
+	adminList(w, r, a.pool.DB, `
+        SELECT l.id,COALESCE(u.email,''),l.subject,l.action,l.detail,l.created_at
+        FROM audit_log l LEFT JOIN users u ON u.id=l.actor_id
+        ORDER BY l.id DESC LIMIT 100`, func(rows *sql.Rows) (contract.AuditEntry, error) {
+		var item contract.AuditEntry
+		var created time.Time
+		err := rows.Scan(&item.ID, &item.Actor, &item.Subject, &item.Action, &item.Detail, &created)
+		item.CreatedAt = date(created)
+		return item, err
+	})
+}

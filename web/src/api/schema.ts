@@ -192,6 +192,126 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/admin/overview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 查询运营总览及当前数据库类型 */
+        get: operations["AdminOverview"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/users": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 查询用户及其订单与订阅数量 */
+        get: operations["AdminUsers"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/users/{id}/disable": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 禁用普通用户并撤销会话 */
+        post: operations["DisableUser"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/users/{id}/enable": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 恢复普通用户，原有会话仍然失效 */
+        post: operations["EnableUser"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/plans": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 查询全部套餐，含已下架套餐 */
+        get: operations["AdminPlans"];
+        put?: never;
+        /** 新建人民币计价的双线套餐 */
+        post: operations["CreatePlan"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/plans/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 编辑套餐及上架状态，保留既有订单的成交条件 */
+        post: operations["UpdatePlan"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/audit": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 查看最近 100 条审计记录 */
+        get: operations["AdminAudit"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/admin/orders": {
         parameters: {
             query?: never;
@@ -281,6 +401,59 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        AdminOverview: {
+            /** @description sqlite 或 postgres */
+            database: string;
+            /** @description 所有普通用户，包括已禁用的账号 */
+            users: number;
+            disabledUsers: number;
+            orders: number;
+            /** @description 已成功入账的订单数，不含待核对的付款 */
+            paidOrders: number;
+            /** @description 模拟入账总额，单位为人民币分 */
+            revenueMinor: string;
+            /** @description 已交付、未过期且仍可使用的订阅数 */
+            activeSubscriptions: number;
+            /** @description 部分交付、交付失败或收款待核对的订单数 */
+            attentionOrders: number;
+            activePlans: number;
+        };
+        AdminUser: components["schemas"]["User"] & {
+            createdAt: string;
+            /** @description 空字符串表示账号已启用 */
+            disabledAt: string;
+            orders: number;
+            subscriptions: number;
+        };
+        AdminPlan: components["schemas"]["Plan"] & {
+            active: boolean;
+        };
+        PlanInput: {
+            name: string;
+            days: number;
+            priceMinor: components["schemas"]["PriceMinor"];
+            quotaBytes: components["schemas"]["QuotaBytes"];
+            topupMinor: components["schemas"]["PriceMinor"];
+            topupBytes: components["schemas"]["QuotaBytes"];
+            active: boolean;
+            reason: string;
+        };
+        PlanUpdate: components["schemas"]["PlanInput"] & {
+            revision: string;
+        };
+        /** @description 正整数，单位为人民币分 */
+        PriceMinor: string;
+        /** @description 1 至 1048576 GiB，按整 GiB 对应的字节数传输 */
+        QuotaBytes: string;
+        AuditEntry: {
+            id: string;
+            /** @description 操作人邮箱，系统任务为空字符串 */
+            actor: string;
+            subject: string;
+            action: string;
+            detail: string;
+            createdAt: string;
+        };
         User: {
             id: string;
             email: string;
@@ -298,6 +471,8 @@ export interface components {
         };
         Plan: {
             id: string;
+            /** @description 再次编辑或下单时原样提交，防止价格变更后仍按旧信息操作 */
+            revision: string;
             name: string;
             priceMinor: string;
             currency: string;
@@ -331,6 +506,7 @@ export interface components {
         };
         Subscription: {
             id: string;
+            planId: string;
             planName: string;
             status: string;
             totalBytes: string;
@@ -345,6 +521,8 @@ export interface components {
         };
         Purchase: {
             planId: string;
+            /** @description 提交用户确认时的套餐版本，旧版客户端可省略 */
+            planRevision?: string;
             kind: string;
             /** @description 同一次购买重试时复用该标识 */
             requestId: string;
@@ -372,6 +550,24 @@ export interface components {
         };
     };
     responses: {
+        /** @description 账号状态已更新 */
+        StatusChanged: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": components["schemas"]["Message"];
+            };
+        };
+        /** @description 套餐已保存 */
+        PlanSaved: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": components["schemas"]["AdminPlan"];
+            };
+        };
         /** @description 请求失败，按错误码显示提示 */
         ApiError: {
             headers: {
@@ -382,8 +578,16 @@ export interface components {
             };
         };
     };
-    parameters: never;
-    requestBodies: never;
+    parameters: {
+        ResourceID: string;
+    };
+    requestBodies: {
+        Reason: {
+            content: {
+                "application/json": components["schemas"]["Reason"];
+            };
+        };
+    };
     headers: never;
     pathItems: never;
 }
@@ -661,6 +865,157 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["DownloadLink"];
+                };
+            };
+            default: components["responses"]["ApiError"];
+        };
+    };
+    AdminOverview: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 模拟业务的累计数据和当前状态 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminOverview"];
+                };
+            };
+            default: components["responses"]["ApiError"];
+        };
+    };
+    AdminUsers: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 用户列表 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminUser"][];
+                };
+            };
+            default: components["responses"]["ApiError"];
+        };
+    };
+    DisableUser: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ResourceID"];
+            };
+            cookie?: never;
+        };
+        requestBody: components["requestBodies"]["Reason"];
+        responses: {
+            200: components["responses"]["StatusChanged"];
+            default: components["responses"]["ApiError"];
+        };
+    };
+    EnableUser: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ResourceID"];
+            };
+            cookie?: never;
+        };
+        requestBody: components["requestBodies"]["Reason"];
+        responses: {
+            200: components["responses"]["StatusChanged"];
+            default: components["responses"]["ApiError"];
+        };
+    };
+    AdminPlans: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 套餐列表及当前版本 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminPlan"][];
+                };
+            };
+            default: components["responses"]["ApiError"];
+        };
+    };
+    CreatePlan: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PlanInput"];
+            };
+        };
+        responses: {
+            200: components["responses"]["PlanSaved"];
+            default: components["responses"]["ApiError"];
+        };
+    };
+    UpdatePlan: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ResourceID"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PlanUpdate"];
+            };
+        };
+        responses: {
+            200: components["responses"]["PlanSaved"];
+            409: components["responses"]["ApiError"];
+            default: components["responses"]["ApiError"];
+        };
+    };
+    AdminAudit: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 最新操作在前 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AuditEntry"][];
                 };
             };
             default: components["responses"]["ApiError"];

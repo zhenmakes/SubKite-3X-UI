@@ -13,9 +13,11 @@ sql:
       go:
         package: store
         out: internal/store
-        sql_package: pgx/v5
+        sql_package: database/sql
         emit_empty_slices: true
         omit_unused_structs: true
         overrides:
           - db_type: uuid
             go_type: string
+          - db_type: timestamptz
+            go_type: database/sql.NullTime

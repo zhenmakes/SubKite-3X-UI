@@ -60,6 +60,8 @@ test('注册、模拟付款、获取订阅、重置与退出', async ({page}) =>
   const inside = (name: string) => modal.getByRole('button', { name, exact: true })
   await page.goto('/')
   await expect(page.getByRole('button', { name: '立即订阅' })).toBeEnabled()
+  const catalog = page.getByRole('group', {name: '选择套餐'})
+  if (await catalog.isVisible()) await catalog.getByRole('button', {name: /双线畅享/}).click()
   await capture(page, 'desktop')
   await page.getByRole('button', { name: '立即订阅' }).click()
   await inside('立即注册').click()

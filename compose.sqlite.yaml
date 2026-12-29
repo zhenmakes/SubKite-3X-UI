@@ -1,0 +1,50 @@
+# SubKite  Copyright (C) 2026  zhenmakes
+# Licensed under AGPLNC-1.0 (PerryLink edition, revised 2026-12-21;
+# LicenseRef-PerryLink-AGPLNC-1.0).
+# See LICENSE and NOTICE for the full terms.  No license is granted to
+# Anthropic, PBC or any other Excluded Party.  There is NO WARRANTY.
+
+# Standalone project. Use this file in place of compose.yaml.
+name: subkite-sqlite
+
+services:
+  app:
+    image: subkite-sqlite-app:demo
+    pull_policy: never
+    volumes:
+      - sqlite-data:/data
+    tmpfs:
+      - /tmp:uid=65532,gid=65532,mode=0700
+    build:
+      context: .
+      dockerfile: deploy/Dockerfile
+      target: app
+    command: ["all"]
+    environment:
+      SUBKITE_MODE: demo
+      SUBKITE_DB_DRIVER: sqlite
+      SUBKITE_DATABASE_URL: /data/subkite.db
+      SUBKITE_PAYMENT_KEY: "${SUBKITE_PAYMENT_KEY:?Set SUBKITE_PAYMENT_KEY in .env}"
+      SUBKITE_ADDR: ":18090"
+      SUBKITE_PUBLIC_URL: "http://localhost:18092"
+    healthcheck:
+      test: ["CMD", "/app/subkite", "healthcheck"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+    restart: unless-stopped
+
+  web:
+    build:
+      context: .
+      dockerfile: deploy/Dockerfile
+      target: web
+    ports:
+      - "127.0.0.1:18092:8080"
+    depends_on:
+      app:
+        condition: service_healthy
+    restart: unless-stopped
+
+volumes:
+  sqlite-data:

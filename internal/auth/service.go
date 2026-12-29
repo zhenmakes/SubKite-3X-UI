@@ -11,6 +11,7 @@ import (
 	"context"
 	"crypto/rand"
 	"crypto/sha256"
+	"database/sql"
 	"encoding/base64"
 	"errors"
 	"net/http"
@@ -19,9 +20,10 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/google/uuid"
 	"golang.org/x/crypto/bcrypt"
+
+	"subkite.local/subscriptions/db"
 )
 
 const (
@@ -43,12 +45,12 @@ type User struct {
 }
 
 type Service struct {
-	pool   *pgxpool.Pool
+	pool   *db.DB
 	secure bool
 	limits limiter
 }
 
-func New(pool *pgxpool.Pool, secureCookie bool) *Service {
+func New(pool *db.DB, secureCookie bool) *Service {
 	return &Service{pool: pool, secure: secureCookie}
 }
 
@@ -79,17 +81,21 @@ func (s *Service) EnsureAdmin(ctx context.Context, email, password string) error
 	if err != nil {
 		return err
 	}
-	result, err := s.pool.Exec(ctx, `
-        INSERT INTO users(email, password_hash, role) VALUES ($1, $2, 'admin')
-        ON CONFLICT (email) DO NOTHING`, email, string(hash))
-	if err != nil || result.RowsAffected() == 1 {
+	result, err := s.pool.ExecContext(ctx, `
+        INSERT INTO users(id, email, password_hash, role) VALUES ($1, $2, $3, 'admin')
+        ON CONFLICT (email) DO NOTHING`, uuid.NewString(), email, string(hash))
+	if err != nil {
+		return err
+	}
+	n, err := result.RowsAffected()
+	if err != nil || n == 1 {
 		return err
 	}
 	var existing string
-	err = s.pool.QueryRow(ctx, `
+	err = s.pool.QueryRowContext(ctx, `
         SELECT password_hash FROM users
         WHERE email = $1 AND role = 'admin' AND disabled_at IS NULL`, email).Scan(&existing)
-	if errors.Is(err, pgx.ErrNoRows) {
+	if errors.Is(err, sql.ErrNoRows) {
 		return ErrConflict
 	}
 	if err != nil {
@@ -134,44 +140,46 @@ func (s *Service) signIn(w http.ResponseWriter, r *http.Request, email, password
 		}
 	}
 
-	tx, err := s.pool.Begin(ctx)
+	tx, err := s.pool.BeginTx(ctx, nil)
 	if err != nil {
 		return User{}, err
 	}
-	defer tx.Rollback(ctx)
+	defer tx.Rollback()
 	// The lock serializes issuance against the revocation trigger. Recheck the
 	// exact hash in case an operator changed it while verification was running.
-	query := `SELECT id::text, email, role FROM users
-        WHERE email = $1 AND password_hash = $2 AND disabled_at IS NULL FOR UPDATE`
+	args := []any{email, hash}
+	query := s.pool.ForUpdate(`SELECT id, email, role FROM users
+        WHERE email = $1 AND password_hash = $2 AND disabled_at IS NULL`)
 	missing := ErrUnauthorized
 	if registering {
-		query = `INSERT INTO users(email, password_hash) VALUES ($1, $2)
-            ON CONFLICT (email) DO NOTHING RETURNING id::text, email, role`
+		args = append(args, uuid.NewString())
+		query = `INSERT INTO users(email, password_hash,id) VALUES ($1, $2,$3)
+            ON CONFLICT (email) DO NOTHING RETURNING id, email, role`
 		missing = ErrConflict
 	}
 	var user User
-	err = tx.QueryRow(ctx, query, email, hash).Scan(&user.ID, &user.Email, &user.Role)
-	if errors.Is(err, pgx.ErrNoRows) {
+	err = tx.QueryRowContext(ctx, query, args...).Scan(&user.ID, &user.Email, &user.Role)
+	if errors.Is(err, sql.ErrNoRows) {
 		return User{}, missing
 	}
 	if err != nil {
 		return User{}, err
 	}
 	if old := sessionDigest(r); old != nil {
-		if _, err = tx.Exec(ctx, "DELETE FROM auth_sessions WHERE token_hash = $1", old); err != nil {
+		if _, err = tx.ExecContext(ctx, "DELETE FROM auth_sessions WHERE token_hash = $1", old); err != nil {
 			return User{}, err
 		}
 	}
-	if _, err = tx.Exec(ctx, "DELETE FROM auth_sessions WHERE expires_at <= now()"); err != nil {
+	if _, err = tx.ExecContext(ctx, "DELETE FROM auth_sessions WHERE expires_at <= CURRENT_TIMESTAMP"); err != nil {
 		return User{}, err
 	}
 	token, digest := newToken()
-	_, err = tx.Exec(ctx, `INSERT INTO auth_sessions(token_hash, user_id, expires_at)
-        VALUES ($1, $2, now() + $3 * interval '1 second')`, digest, user.ID, sessionTTL.Seconds())
+	_, err = tx.ExecContext(ctx, `INSERT INTO auth_sessions(token_hash, user_id, expires_at)
+        VALUES ($1, $2, $3)`, digest, user.ID, time.Now().UTC().Add(sessionTTL))
 	if err != nil {
 		return User{}, err
 	}
-	if err = tx.Commit(ctx); err != nil {
+	if err = tx.Commit(); err != nil {
 		return User{}, err
 	}
 	s.cookie(w, token, int(sessionTTL.Seconds()))
@@ -184,12 +192,12 @@ func (s *Service) Current(r *http.Request) (User, error) {
 		return User{}, ErrUnauthorized
 	}
 	var user User
-	err := s.pool.QueryRow(r.Context(), `
-        SELECT u.id::text, u.email, u.role
+	err := s.pool.QueryRowContext(r.Context(), `
+        SELECT u.id, u.email, u.role
         FROM auth_sessions s JOIN users u ON u.id = s.user_id
-        WHERE s.token_hash = $1 AND s.expires_at > now() AND u.disabled_at IS NULL`, digest).
+        WHERE s.token_hash = $1 AND s.expires_at > CURRENT_TIMESTAMP AND u.disabled_at IS NULL`, digest).
 		Scan(&user.ID, &user.Email, &user.Role)
-	if errors.Is(err, pgx.ErrNoRows) {
+	if errors.Is(err, sql.ErrNoRows) {
 		return User{}, ErrUnauthorized
 	}
 	return user, err
@@ -197,7 +205,7 @@ func (s *Service) Current(r *http.Request) (User, error) {
 
 func (s *Service) Logout(w http.ResponseWriter, r *http.Request) error {
 	if digest := sessionDigest(r); digest != nil {
-		if _, err := s.pool.Exec(r.Context(), "DELETE FROM auth_sessions WHERE token_hash = $1", digest); err != nil {
+		if _, err := s.pool.ExecContext(r.Context(), "DELETE FROM auth_sessions WHERE token_hash = $1", digest); err != nil {
 			return err
 		}
 	}
@@ -217,10 +225,10 @@ func (s *Service) CheckPassword(ctx context.Context, userID, password string) er
 	return err
 }
 
-func verify(ctx context.Context, pool *pgxpool.Pool, query, key, password string) (string, error) {
+func verify(ctx context.Context, pool *db.DB, query, key, password string) (string, error) {
 	var hash string
-	err := pool.QueryRow(ctx, query, key).Scan(&hash)
-	if errors.Is(err, pgx.ErrNoRows) {
+	err := pool.QueryRowContext(ctx, query, key).Scan(&hash)
+	if errors.Is(err, sql.ErrNoRows) {
 		// Unknown, disabled, and incorrect-password attempts all do bcrypt work.
 		_, _ = bcrypt.GenerateFromPassword([]byte(password), bcrypt.DefaultCost)
 		return "", ErrUnauthorized

@@ -10,6 +10,7 @@ import (
 	"context"
 	"crypto/hmac"
 	"crypto/sha256"
+	"database/sql"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -17,7 +18,6 @@ import (
 	"time"
 
 	"github.com/google/uuid"
-	"github.com/jackc/pgx/v5"
 
 	"subkite.local/subscriptions/internal/store"
 )
@@ -75,8 +75,8 @@ func (s *Service) receive(ctx context.Context, raw []byte, signature string, int
 	if e != nil || amount <= 0 || event.Currency == "" {
 		return o, ErrInvalid
 	}
-	err = pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
-		q := store.New(tx)
+	err = s.pool.InTx(ctx, func(tx *sql.Tx) error {
+		q := s.locked(tx)
 		var e error
 		o, e = q.LockOrder(ctx, event.Order)
 		if e != nil {
@@ -84,14 +84,14 @@ func (s *Service) receive(ctx context.Context, raw []byte, signature string, int
 		}
 		var original, ccy string
 		var originalAmount int64
-		e = tx.QueryRow(ctx, "SELECT order_id,amount_minor,currency FROM payment_events WHERE transaction_id=$1", event.Transaction).Scan(&original, &originalAmount, &ccy)
+		e = tx.QueryRowContext(ctx, "SELECT order_id,amount_minor,currency FROM payment_events WHERE transaction_id=$1", event.Transaction).Scan(&original, &originalAmount, &ccy)
 		if e == nil {
 			if original != o.ID || originalAmount != amount || ccy != event.Currency {
 				return ErrConflict
 			}
 			return nil
 		}
-		if !errors.Is(e, pgx.ErrNoRows) {
+		if !errors.Is(e, sql.ErrNoRows) {
 			return e
 		}
 		// In the local checkout cancellation may win the row lock. It must not
@@ -101,28 +101,34 @@ func (s *Service) receive(ctx context.Context, raw []byte, signature string, int
 			return ErrConflict
 		}
 		eligible := payable && amount == o.AmountMinor && event.Currency == o.Currency
+		var newExpiry sql.NullTime
 		if eligible && o.Kind != "purchase" {
 			target, e := q.LockSubscription(ctx, o.TargetID)
 			if e != nil {
 				return e
 			}
 			eligible = target.OwnerID == o.OwnerID && canAdd(target, o.PlanID, time.Now())
+			newExpiry = sql.NullTime{Time: target.ExpiresAt.Time.UTC().AddDate(0, 0, int(o.Days)), Valid: true}
 		}
 		result := "applied"
 		if !eligible {
 			result = "review"
 		}
-		tag, e := tx.Exec(ctx, `INSERT INTO payment_events(transaction_id,order_id,amount_minor,currency,result)
+		tag, e := tx.ExecContext(ctx, `INSERT INTO payment_events(transaction_id,order_id,amount_minor,currency,result)
     VALUES ($1,$2,$3,$4,$5) ON CONFLICT DO NOTHING`, event.Transaction, o.ID, amount, event.Currency, result)
 		if e != nil {
 			return e
 		}
-		if tag.RowsAffected() != 1 {
+		affected, e := tag.RowsAffected()
+		if e != nil {
+			return e
+		}
+		if affected != 1 {
 			return ErrConflict
 		}
 		if !eligible {
 			if !o.PaidAt.Valid {
-				if _, e = tx.Exec(ctx, "UPDATE orders SET status='review', paid_at=now() WHERE id=$1", o.ID); e != nil {
+				if _, e = tx.ExecContext(ctx, "UPDATE orders SET status='review', paid_at=CURRENT_TIMESTAMP WHERE id=$1", o.ID); e != nil {
 					return e
 				}
 				o.Status = "review"
@@ -133,19 +139,19 @@ func (s *Service) receive(ctx context.Context, raw []byte, signature string, int
 		if o.Kind == "purchase" {
 			sub, e = q.CreateSubscription(ctx, store.CreateSubscriptionParams{ID: uuid.NewString(), OwnerID: o.OwnerID, PlanID: o.PlanID, PlanName: o.PlanName, QuotaBytes: o.QuotaBytes})
 		} else {
-			sub, e = q.ApplyIncrease(ctx, store.ApplyIncreaseParams{ID: o.TargetID, IncrementBytes: o.QuotaBytes, Days: o.Days})
+			sub, e = q.ApplyIncrease(ctx, store.ApplyIncreaseParams{ID: o.TargetID, IncrementBytes: o.QuotaBytes, NewExpiry: newExpiry})
 		}
 		if e != nil {
 			return e
 		}
-		if _, e = tx.Exec(ctx, `INSERT INTO entitlements(order_id,subscription_id,version,quota_bytes,expires_at)
+		if _, e = tx.ExecContext(ctx, `INSERT INTO entitlements(order_id,subscription_id,version,quota_bytes,expires_at)
     VALUES ($1,$2,$3,$4,$5)`, o.ID, sub.ID, sub.Version, sub.QuotaBytes, sub.ExpiresAt); e != nil {
 			return e
 		}
-		if _, e = tx.Exec(ctx, "INSERT INTO delivery_tasks(order_id) VALUES ($1)", o.ID); e != nil {
+		if _, e = tx.ExecContext(ctx, "INSERT INTO delivery_tasks(order_id) VALUES ($1)", o.ID); e != nil {
 			return e
 		}
-		if _, e = tx.Exec(ctx, "UPDATE orders SET status='processing',subscription_id=$2,paid_at=now() WHERE id=$1", o.ID, sub.ID); e != nil {
+		if _, e = tx.ExecContext(ctx, "UPDATE orders SET status='processing',subscription_id=$2,paid_at=CURRENT_TIMESTAMP WHERE id=$1", o.ID, sub.ID); e != nil {
 			return e
 		}
 		if e = s.enqueue(ctx, tx, o.ID, sub.Version, 0, time.Time{}); e != nil {

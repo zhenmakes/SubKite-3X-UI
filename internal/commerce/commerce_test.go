@@ -9,32 +9,32 @@ package commerce
 import (
 	"context"
 	"crypto/rand"
+	"database/sql"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
-	"os"
 	"testing"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgtype"
-	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/stretchr/testify/require"
 
 	"subkite.local/subscriptions/db"
 	"subkite.local/subscriptions/internal/store"
+	"subkite.local/subscriptions/internal/testdb"
 )
 
 func TestLimits(t *testing.T) {
 	now := time.Now()
-	sub := store.Subscription{PlanID: "duo", QuotaBytes: 100, UsedBytes: 100, ExpiresAt: pgtype.Timestamptz{Time: now.Add(time.Hour), Valid: true}, DeliveredVersion: 1, Version: 1}
+	sub := store.Subscription{PlanID: "duo", QuotaBytes: 100, UsedBytes: 100, ExpiresAt: sql.NullTime{Time: now.Add(time.Hour), Valid: true}, DeliveredVersion: 1, Version: 1}
 	require.Equal(t, "exhausted", SubscriptionStatus(sub, now))
 	require.True(t, canAdd(sub, "duo", now))
 	require.False(t, canAdd(sub, "duo", now.Add(time.Hour)))
 	sub.Paused = true
 	require.False(t, canAdd(sub, "duo", now))
 	require.False(t, canAdd(sub, "other", now))
-	require.Equal(t, "expired", OrderStatus(store.Order{Status: "pending", PayBefore: pgtype.Timestamptz{Time: now, Valid: true}}, now))
+	require.Equal(t, "expired", OrderStatus(store.Order{Status: "pending", PayBefore: sql.NullTime{Time: now, Valid: true}}, now))
 }
 
 type panelRecorder struct {
@@ -49,36 +49,10 @@ func (p *panelRecorder) Ensure(_ context.Context, target Target) error {
 	p.bound[target.Line] = target
 	return nil
 }
-func setup(t *testing.T) (*Service, string, *panelRecorder) {
+func setup(t *testing.T, pool *db.DB) (*Service, string, *panelRecorder) {
 	t.Helper()
-	dsn := os.Getenv("SUBKITE_TEST_DATABASE_URL")
-	if dsn == "" {
-		t.Skip("requires isolated PostgreSQL 18")
-	}
-	cfg, e := pgxpool.ParseConfig(dsn)
-	if e != nil || cfg.ConnConfig.Database != "subkite_test" {
-		t.Fatal("expected dedicated subkite_test")
-	}
-	name := "commerce_test_" + hex.EncodeToString([]byte(rand.Text())[:10])
-	schema := pgx.Identifier{name}.Sanitize()
-	cfg.ConnConfig.RuntimeParams["search_path"] = name
-	cfg.MaxConns = 12
-	ctx := t.Context()
-	pool, e := pgxpool.NewWithConfig(ctx, cfg)
-	require.NoError(t, e)
-	t.Cleanup(pool.Close)
-	_, e = pool.Exec(ctx, "CREATE SCHEMA "+schema)
-	require.NoError(t, e)
-	t.Cleanup(func() {
-		clean, cancel := context.WithTimeout(context.Background(), 15*time.Second)
-		defer cancel()
-		_, err := pool.Exec(clean, "DROP SCHEMA "+schema+" CASCADE")
-		require.NoError(t, err)
-	})
-	require.NoError(t, db.Migrate(ctx, pool))
-	require.NoError(t, db.Migrate(ctx, pool))
-	var user string
-	e = pool.QueryRow(ctx, "INSERT INTO users(email,password_hash) VALUES ('test@example.test','locked') RETURNING id::text").Scan(&user)
+	user := uuid.NewString()
+	_, e := pool.ExecContext(t.Context(), "INSERT INTO users(id,email,password_hash) VALUES ($1,'test@example.test','locked')", user)
 	require.NoError(t, e)
 	p := &panelRecorder{bound: map[string]Target{}}
 	key := make([]byte, 32)
@@ -91,27 +65,32 @@ func setup(t *testing.T) (*Service, string, *panelRecorder) {
 func count(t *testing.T, s *Service, table string, want int) {
 	t.Helper()
 	var n int
-	require.NoError(t, s.pool.QueryRow(t.Context(), "SELECT count(*) FROM "+pgx.Identifier{table}.Sanitize()).Scan(&n))
+	require.NoError(t, s.pool.QueryRowContext(t.Context(), "SELECT count(*) FROM "+pgx.Identifier{table}.Sanitize()).Scan(&n))
 	require.Equal(t, want, n, table)
 }
 
-func TestAtomicityAndConcurrency(t *testing.T) {
-	s, u, _ := setup(t)
+func TestAtomicityAndConcurrency(t *testing.T) { testdb.Each(t, checkAtomicityAndConcurrency) }
+func checkAtomicityAndConcurrency(t *testing.T, pool *db.DB) {
+	s, u, _ := setup(t, pool)
 	ctx := t.Context()
 	buy := Purchase{Owner: u, Kind: "purchase", Request: rand.Text(), Plan: "duo"}
 	o, e := s.Create(ctx, buy)
 	require.NoError(t, e)
 	// Fail an operation AFTER River InsertTx to prove no orphan message survives.
-	_, e = s.pool.Exec(ctx, `ALTER TABLE audit_log ADD CONSTRAINT fail_test CHECK(action <> 'payment.applied')`)
+	fail, restore := `ALTER TABLE audit_log ADD CONSTRAINT fail_test CHECK(action <> 'payment.applied')`, `ALTER TABLE audit_log DROP CONSTRAINT fail_test`
+	if pool.SQLite() {
+		fail, restore = `CREATE TRIGGER fail_test BEFORE INSERT ON audit_log WHEN NEW.action='payment.applied' BEGIN SELECT RAISE(ABORT,'test failure'); END`, `DROP TRIGGER fail_test`
+	}
+	_, e = s.pool.ExecContext(ctx, fail)
 	require.NoError(t, e)
 	_, e = s.Pay(ctx, o.ID, u)
 	require.Error(t, e)
 	for _, name := range []string{"entitlements", "subscriptions", "payment_events", "delivery_tasks", "river_job"} {
 		count(t, s, name, 0)
 	}
-	_, e = s.pool.Exec(ctx, `ALTER TABLE audit_log DROP CONSTRAINT fail_test`)
+	_, e = s.pool.ExecContext(ctx, restore)
 	require.NoError(t, e)
-	_, e = s.pool.Exec(ctx, "UPDATE plans SET price_minor=299,days=7,active=false")
+	_, e = s.pool.ExecContext(ctx, "UPDATE plans SET price_minor=299,days=7,active=false")
 	require.NoError(t, e)
 	ch := make(chan error, 12)
 	for i := 0; i < cap(ch); i++ {
@@ -131,8 +110,9 @@ func TestAtomicityAndConcurrency(t *testing.T) {
 	}
 }
 
-func TestPartialRecoveryAndReplay(t *testing.T) {
-	s, u, p := setup(t)
+func TestPartialRecoveryAndReplay(t *testing.T) { testdb.Each(t, checkPartialRecoveryAndReplay) }
+func checkPartialRecoveryAndReplay(t *testing.T, pool *db.DB) {
+	s, u, p := setup(t, pool)
 	ctx := t.Context()
 	o, e := s.Create(ctx, Purchase{Owner: u, Kind: "purchase", Request: rand.Text(), Plan: "duo"})
 	require.NoError(t, e)
@@ -144,7 +124,7 @@ func TestPartialRecoveryAndReplay(t *testing.T) {
 	require.Len(t, p.bound, 1)
 	require.True(t, p.bound["JP"].Expires.IsZero())
 	q := store.New(s.pool)
-	sub, e := q.LockSubscription(ctx, o.SubscriptionID.String)
+	sub, e := q.FindSubscription(ctx, o.SubscriptionID.String)
 	require.NoError(t, e)
 	require.False(t, sub.ExpiresAt.Valid)
 	require.Equal(t, "ready", sub.Jp)
@@ -170,8 +150,9 @@ func TestPartialRecoveryAndReplay(t *testing.T) {
 	require.ErrorIs(t, e, ErrConflict)
 }
 
-func TestSignedReceipts(t *testing.T) {
-	s, u, _ := setup(t)
+func TestSignedReceipts(t *testing.T) { testdb.Each(t, checkSignedReceipts) }
+func checkSignedReceipts(t *testing.T, pool *db.DB) {
+	s, u, _ := setup(t, pool)
 	ctx := t.Context()
 	o, e := s.Create(ctx, Purchase{Owner: u, Kind: "purchase", Request: rand.Text(), Plan: "duo"})
 	require.NoError(t, e)

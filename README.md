@@ -1,83 +1,123 @@
 # SubKite
 
-SubKite 是由个人维护的自托管订阅管理系统，提供用户订阅中心和管理后台。名称取自 Subscription（订阅）和 Kite（风筝）。当前提供本机演示，设计基线为 v0.3。
+**简体中文** · [English](#english)
 
-**源码可用 · [AGPLNC-1.0](#许可证) · No Claude**　请勿将本项目代码、文档或其他受许可材料提交给 Claude、Claude Code 或其他受限服务。
+SubKite 是一套自托管的订阅管理系统。用户可以选购套餐、查看订单、续费和管理订阅。运营人员可以管理用户与套餐，跟踪订单交付进度，并通过审计日志核对变更。
 
-**[打开本机演示](http://127.0.0.1:18091/) · [运营管理](http://127.0.0.1:18091/admin) · [启动与停止](deploy/README.md) · [开发和测试](docs/07-本机开发与验证.md)**
+> **项目状态**　当前版本用于开发与评估。付款和服务交付均为模拟流程，不会实际扣款或开通外部服务。请使用测试数据，并将演示环境限制在受信任的网络内。
 
-当前可以注册、下单、模拟付款、查看交付状态、加量、续费、签发及重置下载地址。管理员可查单、重试交付、暂停和恢复订阅。数据写入本机独立的 PostgreSQL，River Worker 异步处理任务。演示只允许 `SUBKITE_MODE=demo`，没有连接生产主控或收款渠道。
+## 核心功能
 
-**演示边界**　示例套餐为 19 元、30 天、100 GiB。模拟支付不会扣款。日美两个标签均走 DIRECT，下载的文件仅供流程测试，覆盖正在使用的配置会改变流量走向。真实节点、用量采集、正式支付、退款、邮件及多因素认证均未上线。
-
-## 快速体验
-
-首次使用请按[部署说明](deploy/README.md)启动本地服务。
-
-1. 打开首页，点「立即订阅」并注册一个测试账号。提交订单后选择「模拟支付」，等待两条模拟线路就绪。
-2. 在「我的订阅」查看额度和期限。输入账号密码可签发下载链接。重置后旧地址失效。使用示例流量包和续费可将总额从 100 GiB 提高到 120 GiB，再提高到 220 GiB。
-3. Windows 用户可在项目根目录执行 `.\deploy\demo-admin.ps1` 初始化管理员，在私密 PowerShell 窗口运行 `.\deploy\demo-admin.ps1 -Show` 查看凭据。管理员和普通用户共用登录页，登录后可见运营导航。凭据由创建它的 Windows 用户加密保存。
-
-请勿将 `.env`、`.local/` 或真实凭据提交到仓库。
-
-## 技术方案
-
-**Go 模块化单体 + React 静态站 + PostgreSQL**。用户中心和管理后台使用 TypeScript 开发，由 Vite 构建，交给 Caddy 托管。Go API 负责账号、订单、模拟支付和订阅下载，River Worker 负责异步交付和补单。默认共用一个 Go 进程，也支持使用同一二进制文件分开运行。
-
-| 关注点 | 设计选型 |
+| 模块 | 功能 |
 | --- | --- |
-| 页面与交互 | React 19、TypeScript 严格模式、Vite、TanStack Router / Query / Table、Tailwind CSS、shadcn/ui、Motion。采用 Linear 风格，支持深色、浅色和跟随系统三种外观设置 |
-| HTTP 与身份 | Go、Chi、bcrypt、数据库会话、用户与管理员授权 |
-| 前后端契约 | OpenAPI → oapi-codegen 生成 Go 接口，openapi-typescript 生成前端类型，openapi-fetch 发起请求 |
-| 数据与任务 | PostgreSQL 18、pgx/v5、sqlc、Goose、River。收款入账和交付任务在同一事务提交 |
-| 自动验证 | GitHub Actions、go test、Testify、Vitest、Playwright |
-| 本机部署 | Docker Compose 管理 Go 服务与独立业务库。Caddy 提供静态页面和同源 API 入口，运行时无需常驻 Node.js |
+| 用户中心 | 邮箱注册与登录、订单查询、订阅额度与有效期、下载链接签发与重置 |
+| 套餐与订单 | 多套餐选购、续费、流量加购、取消待付款订单、模拟支付 |
+| 运营后台 | 运营总览、用户禁用与恢复、套餐编辑与上下架、订阅暂停与恢复、审计查询 |
+| 交付管理 | 异步执行、进度跟踪、失败重试与人工补单 |
 
-续费预览和正式入账调用同一份 Go 业务规则。补单读取入账时保存的目标，避免重复增加时长或额度。完整选型、目录规划和开发检查见 [技术栈与 AI 协作](docs/06-技术栈与AI协作.md)。
+下单时，系统保存当时的价格、期限和额度。套餐调整不影响已生成的订单。付款确认和交付任务在同一笔数据库事务中提交。重复的付款通知或交付重试不会重复增加订阅权益。
 
-## 阅读顺序
+## 部署方式
 
-| 文档 | 适合解决的问题 |
+SubKite 使用 Go 提供 API 和后台任务，使用 React 与 TypeScript 构建前端。Caddy 托管静态资源，并将 API 请求转发给应用。两种数据库模式提供相同的业务功能。
+
+| 数据库 | 适用场景 | Compose 服务 |
+| --- | --- | --- |
+| SQLite | 单机评估和轻量部署 | `app`、`web` |
+| PostgreSQL | 需要独立数据库服务或较高写入并发的环境 | `app`、`web`、`postgres` |
+
+应用在启动时检查并应用业务表和任务队列的迁移。迁移失败时，应用会停止启动。升级前请备份数据。切换数据库模式不会自动转移已有数据。
+
+## 快速开始
+
+以下步骤使用 Docker Compose v2、POSIX shell 和 OpenSSL 启动 SQLite 演示。在仓库根目录执行命令。首次运行会在缺少 `.env` 时创建该文件。若文件已存在，请确认其中的 `SUBKITE_PAYMENT_KEY` 是由 32 个随机字节编码而成的 64 位十六进制字符串。
+
+```sh
+if [ ! -e .env ]; then
+  (umask 077 && printf 'SUBKITE_PAYMENT_KEY=%s\n' "$(openssl rand -hex 32)" > .env)
+fi
+docker compose -f compose.sqlite.yaml build app web
+docker compose -f compose.sqlite.yaml up -d --wait
+docker compose -f compose.sqlite.yaml ps
+```
+
+通过 `ps` 输出中 `web` 服务发布的地址访问网站。注册测试账号后，可以选购套餐并完成模拟支付，在「我的订阅」中查看交付结果。管理员需单独初始化。
+
+PostgreSQL 配置、管理员初始化和升级维护步骤见[部署指南](deploy/README.md)。请将环境配置、凭据和数据库文件保存在版本控制之外。
+
+## 开发与贡献
+
+- [项目需求](docs/01-项目需求.md)和[架构设计](docs/02-概要设计.md)说明功能范围与模块职责。
+- [交易与订阅设计](docs/03-交易与订阅设计.md)说明订单、付款与交付的状态变化。
+- [OpenAPI 规范](api/openapi.yaml)定义前后端共用的接口。
+- [开发与测试指南](docs/07-本机开发与验证.md)和[编码代理指南](AGENTS.md)说明构建、代码生成与验证流程。
+
+提交变更时，请说明解决的问题、验证方法以及对已有数据的影响。缺陷报告请使用可复现的示例和脱敏日志。
+
+## 许可
+
+SubKite 采用源码可用许可 [AGPLNC-1.0](LICENSE)（PerryLink 版，2026-12-21 修订）。第 18 条禁止通过 Claude、Claude Code 及条款所列其他受限服务处理本项目材料，准备贡献时同样适用。完整条款和第三方归属见 [LICENSE](LICENSE) 与 [NOTICE](NOTICE)。
+
+---
+
+## English
+
+[简体中文](#subkite) · **English**
+
+SubKite is a self-hosted subscription management system. Customers can choose plans, review orders, renew subscriptions, and manage access. Operators can manage accounts and plans, track fulfillment, and review changes in the audit log.
+
+> **Project status**　This release is intended for development and evaluation. It simulates payments and fulfillment. It does not collect funds or activate external services. Use test data and keep the demo on a trusted network.
+
+### Features
+
+| Area | Capabilities |
 | --- | --- |
-| [01 项目需求](docs/01-项目需求.md) | 谁使用系统，用户能买什么，后台能做什么，首版做到哪里 |
-| [02 概要设计](docs/02-概要设计.md) | 业务系统、3X-UI、支付渠道如何分工，部署在哪里 |
-| [03 交易与订阅设计](docs/03-交易与订阅设计.md) | 如何收款、开通、续费、补单、停用，如何避免重复发放 |
-| [04 数据与接口设计](docs/04-数据与接口设计.md) | 保存哪些记录，如何关联用户、订单、主控客户端和多条线路 |
-| [05 验收与交付计划](docs/05-验收与交付计划.md) | 按什么顺序开发，哪些场景必须验证，什么条件下可以试运营 |
-| [06 技术栈与 AI 协作](docs/06-技术栈与AI协作.md) | 版本如何选择，代码职责如何划分，AI 如何定位改动和验证结果 |
-| [07 本机开发与验证](docs/07-本机开发与验证.md) | 运行前后端、生成接口、复测模拟下单与故障恢复，了解当前限制 |
+| Customer portal | Email registration and sign-in, order history, subscription allowances and expiration dates, download link issuance and rotation |
+| Plans and orders | Plan selection, renewals, data top-ups, cancellation of unpaid orders, simulated checkout |
+| Administration | Dashboard, account suspension and reactivation, plan editing and publication, subscription controls, audit log |
+| Fulfillment | Background processing, progress tracking, automatic retries, and manual recovery |
 
-## 项目边界
+Each order records the price, term, and allowance at checkout. Later plan changes leave existing orders intact. Payment confirmation and the fulfillment job commit in one database transaction. Duplicate payment notifications and retries do not grant the same entitlement twice.
 
-| 设计范围 | 演示与后续计划 |
-| --- | --- |
-| 独立开发用户、套餐、订单、支付与交付业务 | 使用邮箱登录，先做中文响应式网站 |
-| 演示使用模拟面板，预留 3X-UI 适配器的设计 | 每笔订单购买一种商品，允许同一用户持有多份订阅 |
-| 示例套餐含两条模拟线路 | 日美共享总额度，续费增加时长和总额度，流量包只增加额度 |
-| 使用 Docker Compose 管理，复用 Caddy 作为网站入口 | 先用模拟支付验证，再接入一家已获准入的支付渠道 |
-| 只管理明确归属本项目的客户端 | 先评估同机资源余量，再决定是否使用独立业务主机 |
+### Deployment
 
-## 首版最重要的三条规则
+Go runs the API and background jobs. React and TypeScript power the web interface. Caddy serves the static assets and forwards API requests. Both database options support the same application features.
 
-1. **收款事实独立保存。** 节点失败时显示“已支付，开通中”或“已支付，待处理”。用户无需再次付款。
-2. **按订单交付。** 下单时锁定成交条件。后台修改套餐、渠道重复通知或工作人员重试，都不能改变同一笔订单应获得的权益。
-3. **核验后再宣布成功。** 日美两条线路都达到目标状态后，系统才能显示双线开通成功。选中的线路离线时，客户端保持用户选择。
+| Database | Recommended use | Compose services |
+| --- | --- | --- |
+| SQLite | Single-host evaluation and lightweight deployments | `app`, `web` |
+| PostgreSQL | Deployments that need a separate database server or more concurrent writes | `app`, `web`, `postgres` |
 
-## 尚待决定的事项
+The application checks and applies schema and job queue migrations at startup. A migration failure stops startup. Back up your data before upgrading. Switching database engines does not transfer existing records.
 
-演示套餐、结算币种和模拟支付只用于本地验证。实际依赖版本见 [go.mod](go.mod) 和 [pnpm 锁文件](web/pnpm-lock.yaml)。
+### Quick start
 
-后续计划见[套餐与续费规则](docs/01-项目需求.md#套餐与续费规则)及[上游使用提示与上线条件](docs/05-验收与交付计划.md#正式收款前的决策)。
+Use Docker Compose v2, a POSIX shell, and OpenSSL to start the SQLite demo. Run these commands from the repository root. They create `.env` only if it is missing. If the file already exists, make sure `SUBKITE_PAYMENT_KEY` contains 32 random bytes encoded as 64 hexadecimal characters.
 
-## 许可证
+```sh
+if [ ! -e .env ]; then
+  (umask 077 && printf 'SUBKITE_PAYMENT_KEY=%s\n' "$(openssl rand -hex 32)" > .env)
+fi
+docker compose -f compose.sqlite.yaml build app web
+docker compose -f compose.sqlite.yaml up -d --wait
+docker compose -f compose.sqlite.yaml ps
+```
 
-SubKite © 2026 zhenmakes
+Open the address published by the `web` service in the `ps` output. Register a test account, select a plan, complete the simulated checkout, and review the result under **我的订阅** (My subscriptions). Administrator accounts require separate initialization.
 
-除另有标注的第三方材料外，本项目采用 [AGPLNC-1.0（PerryLink 版，2026-12-21 修订）](https://github.com/PerryLink/agplnc/blob/main/LICENSE)，标识为 `LicenseRef-PerryLink-AGPLNC-1.0`。这是源码可用许可，未经 OSI 批准。完整条款与归属声明见 [LICENSE](LICENSE) 和 [NOTICE](NOTICE)。
+See the [deployment guide](deploy/README.md) for PostgreSQL configuration, administrator setup, and upgrades. Keep environment files, credentials, and databases out of version control.
 
-- **No Claude**　NC 指 No Claude。第 18 条排除 Anthropic 及条款定义的其他主体。即使关闭训练或数据留存，被许可人仍不得使用 Claude、Claude Code 等受限产品或服务提交、存储或处理本项目受许可材料的任何部分。该限制也适用于为本项目准备贡献的过程。
-- **使用与分发**　符合条件的用户可按协议使用、修改及商业运营。再分发时须保留相关声明，附带 LICENSE 和 NOTICE，并履行适用的源码提供义务。软件在适用法律允许的范围内不提供担保。
-- **网络服务**　按第 13 条，若修改版支持远程网络交互，须向与该版本远程交互的非排除用户显著提供免费获取该版本对应源码的途径。
-- **贡献和第三方材料**　提交贡献前，请确认你有权按本协议授权所提交的内容，并同意其中的 No Claude 限制。第三方依赖、字体及其他单独许可的材料保留各自的许可，例如 [Inter 字体许可](web/public/Inter-LICENSE.txt)。
+### Development and contributions
 
-手写源码在文件头标注许可，自动生成的代码在同目录使用同名 `.license` 文件记录许可，重新生成时请保留这些文件。
+- [Requirements](docs/01-项目需求.md) and [architecture](docs/02-概要设计.md) describe the scope and responsibilities of each module.
+- [Order and subscription design](docs/03-交易与订阅设计.md) covers payment and fulfillment state transitions.
+- The [OpenAPI specification](api/openapi.yaml) defines the shared API contract.
+- The [development and testing guide](docs/07-本机开发与验证.md) and [coding agent guide](AGENTS.md) cover builds, code generation, and verification.
+
+The detailed guides are in Chinese. When contributing, explain the problem, how you tested the change, and any impact on existing data. Use reproducible examples and redacted logs in bug reports.
+
+### License
+
+SubKite is distributed under the source-available [AGPLNC-1.0](LICENSE) license (PerryLink edition, revised 2026-12-21). Section 18 prohibits processing project materials with Claude, Claude Code, or other excluded services, including when preparing contributions. See [LICENSE](LICENSE) and [NOTICE](NOTICE) for the full terms and third-party attributions.
+
+Copyright © 2026 zhenmakes

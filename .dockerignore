@@ -34,3 +34,9 @@ web/*
 **/*.log
 **/*.pem
 **/*.key
+**/*.db
+**/*.db-*
+**/*.sqlite
+**/*.sqlite-*
+**/*.sqlite3
+**/*.sqlite3-*

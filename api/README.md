@@ -21,6 +21,7 @@ go test -mod=readonly ./internal/contract
 
 - 登录和注册成功后由浏览器管理 `subkite_session` Cookie。所有网站 POST 请求统一发送 `X-Requested-With: XMLHttpRequest`，不要将管理令牌放入浏览器请求。
 - 金额与字节数在 JSON 中均为十进制整数字符串。显示时再换算为对应币种或 GiB。
-- 同一购买动作重试时复用 `requestId`，续费与加量需额外提供 `subscriptionId`。支付接口仅用于本地模拟。
+- 同一购买动作重试时复用 `requestId`，续费与加量需额外提供 `subscriptionId`。支付接口仅用于本地模拟。前端下单携带公开套餐的 `revision` 作为 `planRevision`。套餐变更时返回 409，请获取最新价格后重新确认。
 - 订阅地址仅在签发时返回。重新签发会撤销旧地址，不要将地址或密码写入日志和持久化缓存。
+- 管理端 `/api/admin/` 的总览、账号、套餐、订单、订阅和审计接口仅限管理员。用户禁用、恢复以及套餐变更必须给出原因。更新套餐时需携带当前 `revision`，防止覆盖其他管理员的操作。
 - Go 处理函数负责解析请求体，并检查身份、权限、数据归属及业务规则。出错时使用相应 HTTP 状态码和 `Error` 结构。

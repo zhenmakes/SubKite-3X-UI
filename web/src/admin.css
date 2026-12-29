@@ -1,0 +1,131 @@
+/*
+SubKite  Copyright (C) 2026  zhenmakes
+Licensed under AGPLNC-1.0 (PerryLink edition, revised 2026-12-21;
+LicenseRef-PerryLink-AGPLNC-1.0).
+See LICENSE and NOTICE for the full terms.  No license is granted to
+Anthropic, PBC or any other Excluded Party.  There is NO WARRANTY.
+*/
+
+@layer components {
+  .admin-tabs {
+    display: flex; align-items: stretch; gap: clamp(8px, 2.4cqi, 30px); border-bottom: 1px solid var(--border);
+    margin: -6px 0 22px;
+  }
+  .admin-tabs button {
+    position: relative; display: inline-flex; align-items: center; justify-content: center; gap: 7px;
+    min-height: 44px; padding-inline: 2px; color: var(--muted); font-size: 14px; font-weight: 500;
+    white-space: nowrap;
+  }
+  .admin-tabs button[aria-pressed=true], .admin-tabs button:hover { color: var(--text) }
+  .admin-tabs button[aria-pressed=true]::after {
+    content: ""; position: absolute; bottom: -1px; inset-inline: 0; height: 2px;
+    background: var(--brand-bright); border-radius: 4px;
+  }
+  .admin-tabs button[aria-pressed=true] svg { color: var(--accent) }
+
+  .overview {
+    --pad: clamp(16px, 2cqi, 24px);
+    display: grid; grid-template-columns: minmax(0, 1fr); gap: 18px;
+    font-size: 13px; font-variant-numeric: tabular-nums;
+  }
+  .metrics { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)) }
+  .metrics button {
+    min-width: 0; display: grid; align-content: start; justify-items: start;
+    padding: var(--pad); text-align: left; color: var(--muted);
+  }
+  .metrics button + button { border-left: 1px solid var(--border) }
+  .metrics span, .db-indicator, .order-distribution dt { display: flex; align-items: center; gap: 8px }
+  .metrics button:hover span { color: var(--accent) }
+  .metrics strong, .order-ring strong {
+    font-size: clamp(21px, 2.7cqi, 32px); letter-spacing: -.04em; font-weight: 600;
+    line-height: 1.28; color: var(--text); overflow-wrap: anywhere;
+  }
+  .metrics strong { margin-block: 12px 6px; max-width: 100% }
+  .metrics small, .db-indicator { color: var(--muted); font-size: 12px }
+  .db-indicator { justify-self: end }
+  .overview-grid { display: grid; grid-template-columns: minmax(0, .95fr) minmax(0, 1.1fr); gap: 18px }
+  .overview-grid section { display: flex; flex-direction: column }
+  .overview-grid header {
+    display: flex; align-items: center; justify-content: space-between; gap: 12px;
+    padding: 16px var(--pad); border-bottom: 1px solid var(--border);
+  }
+  .overview-grid h2 { font-size: 15px }
+  .order-distribution {
+    display: flex; align-items: center; justify-content: space-evenly;
+    gap: 24px; flex: 1; padding: 24px var(--pad);
+  }
+  .order-distribution dl { width: min(48%, 180px); min-width: 100px; display: grid; gap: 13px }
+  .order-distribution dl div { display: flex; align-items: center; justify-content: space-between; gap: 8px }
+  .order-distribution dt { color: var(--muted) }
+  .order-distribution dt i { width: 8px; height: 8px; border-radius: 2px }
+  .order-ring {
+    flex: none; width: clamp(108px, 16cqi, 158px); aspect-ratio: 1; padding: 12px; border-radius: 50%;
+  }
+  .order-ring div {
+    height: 100%; display: grid; place-content: center; justify-items: center; gap: 3px;
+    border-radius: 50%; background: var(--panel); color: var(--muted); font-size: 12px;
+  }
+  .order-ring strong { font-size: clamp(18px, 2.6cqi, 28px) }
+  .recent-events { padding: 5px var(--pad) }
+  .recent-events li {
+    display: grid; grid-template-columns: 7em minmax(0, 1fr) auto; align-items: center;
+    gap: 12px; min-height: 48px; padding-block: 9px;
+  }
+  .recent-events li + li { border-top: 1px solid var(--border) }
+  .recent-events li > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+  .recent-events li > span + span, .recent-events time { font-size: 12px; color: var(--muted) }
+  .audit-log .records :is(th,td):last-child { width: 29%; white-space: normal; text-align: left }
+  .audit-log .records :is(th,td):nth-child(3) { width: 145px }
+
+  .table-tools:has(.btn) label { flex: 1; max-width: 280px }
+  .table-tools:has(.btn) span { margin-right: auto }
+  .modal:has(.plan-form) { width: min(530px, 100% - 30px) }
+  .plan-fields { display: grid; align-items: start; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 14px }
+  .plan-fields input { min-width: 0 }
+  .publish-choice {
+    display: inline-flex; align-items: center; gap: 7px; margin-right: auto; font-size: 14px; cursor: pointer;
+  }
+  .publish-choice input { accent-color: var(--brand); width: 16px; height: 16px }
+
+  @container account (max-width: 800px) {
+    .overview-grid { grid-template-columns: minmax(0, 1fr) }
+    .admin-tabs button { font-size: 13px; padding-inline: 0; gap: 5px }
+    .order-ring { width: clamp(108px, 30cqi, 159px) }
+  }
+  @container account (max-width: 740px) {
+    .audit-log .records tbody tr { display: grid; grid-template-columns: minmax(0, 1fr); padding: 14px }
+    .audit-log .records tbody td:nth-child(n) { grid-column: 1; width: auto; flex-direction: row; justify-content: space-between; padding: 0; text-align: right }
+    .audit-log .records tbody td[data-col=item] { text-align: left }
+    .audit-log .records .record-title { padding: 0 }
+    .audit-log .records tbody td:last-child { align-items: baseline }
+  }
+  @container account (max-width: 620px) {
+    .admin-tabs {
+      display: grid; grid-template-columns: repeat(3, minmax(0,1fr)); gap: 3px; padding: 4px;
+      margin-bottom: 14px; border-radius: 9px; border: 1px solid var(--border); background: var(--panel);
+    }
+    .admin-tabs button { min-height: 36px; border-radius: 6px }
+    .admin-tabs button[aria-pressed=true] { color: var(--accent); background: var(--tint) }
+    .admin-tabs button[aria-pressed=true]::after { display: none }
+    .metrics { grid-template-columns: repeat(2, minmax(0, 1fr)) }
+    .metrics button:nth-child(3) { border-left: 0 }
+    .metrics button:nth-child(n+3) { border-top: 1px solid var(--border) }
+    .metrics strong { margin-block: 7px 3px }
+    .overview, .overview-grid { gap: 12px }
+  }
+  @container account (max-width: 425px) {
+    .table-tools:has(.btn) span { position: absolute; width: 1px; clip-path: inset(50%); overflow: hidden }
+    .recent-events li { grid-template-columns: minmax(0,1fr) auto; gap: 3px 12px }
+    .recent-events li span + span { grid-row: 2; grid-column: span 2 }
+    .recent-events time { grid-area: 1 / 2 }
+    .order-distribution { gap: 16px }
+    .order-ring { padding: 9px }
+  }
+  @media(max-width: 380px) {
+    .plan-fields { gap: 12px 8px }
+    .plan-fields .field { font-size: 12px }
+    .plan-fields input { padding-inline: 8px }
+    .plan-form .btn { padding-inline: 10px }
+    .publish-choice { font-size: 13px }
+  }
+}

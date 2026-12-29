@@ -78,7 +78,8 @@ function Confirm({kind, subscription, plan}: PurchaseIntent) {
   const [requestId] = useState(() => crypto.randomUUID())
   const topup = kind === 'topup'
   const buy = useMutation({
-    mutationFn: () => operations.buy({kind, requestId, planId: plan.id, subscriptionId: subscription?.id}),
+    mutationFn: () => operations.buy({kind, requestId, planId: plan.id, planRevision: plan.revision, subscriptionId: subscription?.id}),
+    onError: () => query.invalidateQueries({queryKey: ['plans']}),
     onSuccess(order) {
       void refresh()
       show({view: 'order', id: order.id})

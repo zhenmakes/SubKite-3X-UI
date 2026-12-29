@@ -7,72 +7,17 @@
 package auth
 
 import (
-	"context"
-	"crypto/rand"
-	"encoding/hex"
 	"net/http"
 	"net/http/httptest"
-	"os"
-	"strings"
 	"testing"
 	"time"
 
-	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgxpool"
+	"subkite.local/subscriptions/db"
+	"subkite.local/subscriptions/internal/testdb"
 )
 
-// Each test owns a new schema with no public fallback, independent of the API
-// test suite which might be migrating the same disposable database in parallel.
-func testDatabase(t *testing.T) *pgxpool.Pool {
-	t.Helper()
-	dsn := os.Getenv("SUBKITE_TEST_DATABASE_URL")
-	if dsn == "" {
-		t.Skip("set SUBKITE_TEST_DATABASE_URL to an isolated subkite_test database")
-	}
-	cfg, err := pgxpool.ParseConfig(dsn)
-	if err != nil || cfg.ConnConfig.Database != "subkite_test" {
-		t.Fatal("auth integration suite requires the subkite_test database")
-	}
-	var suffix [8]byte
-	rand.Read(suffix[:])
-	name := "auth_test_" + hex.EncodeToString(suffix[:])
-	schema := pgx.Identifier{name}.Sanitize()
-	cfg.ConnConfig.RuntimeParams["search_path"] = name
-	cfg.MaxConns = 2
-	cfg.MinConns = 0
-	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
-	defer cancel()
-	pool, err := pgxpool.NewWithConfig(ctx, cfg)
-	if err != nil {
-		t.Fatal("cannot initialize test database")
-	}
-	t.Cleanup(pool.Close)
-	if _, err = pool.Exec(ctx, "CREATE SCHEMA "+schema); err != nil {
-		t.Fatal("could not create isolated auth schema on subkite_test")
-	}
-	t.Cleanup(func() {
-		cleanup, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-		defer cancel()
-		if _, err := pool.Exec(cleanup, "DROP SCHEMA "+schema+" CASCADE"); err != nil {
-			t.Errorf("could not clean up temporary schema %s", name)
-		}
-	})
-	migration, err := os.ReadFile("../../db/migrations/00001_auth.sql")
-	if err != nil {
-		t.Fatal(err)
-	}
-	up, _, found := strings.Cut(string(migration), "-- +goose Down")
-	if !found {
-		t.Fatal("missing migration boundary")
-	}
-	if _, err = pool.Exec(ctx, up); err != nil {
-		t.Fatal(err)
-	}
-	return pool
-}
-
-func TestAccountSessionLifecycle(t *testing.T) {
-	pool := testDatabase(t)
+func TestAccountSessionLifecycle(t *testing.T) { testdb.Each(t, checkAccountSessionLifecycle) }
+func checkAccountSessionLifecycle(t *testing.T, pool *db.DB) {
 	ctx := t.Context()
 	s := New(pool, false)
 	const email = "owner@example.test"
@@ -88,7 +33,7 @@ func TestAccountSessionLifecycle(t *testing.T) {
 		t.Fatalf("auto-login: %v", err)
 	}
 	var hashed bool
-	err = pool.QueryRow(ctx, `SELECT u.password_hash <> $1 AND octet_length(s.token_hash) = 32
+	err = pool.QueryRowContext(ctx, `SELECT u.password_hash <> $1 AND length(s.token_hash) = 32
         FROM users u JOIN auth_sessions s ON u.id=s.user_id WHERE u.id=$2`, password, user.ID).Scan(&hashed)
 	if err != nil || !hashed {
 		t.Fatal("password/session not stored as digests")
@@ -132,7 +77,7 @@ func TestAccountSessionLifecycle(t *testing.T) {
 		t.Fatal(err)
 	}
 	third := requestWithCookie(w.Result().Cookies()[0].Value)
-	if _, err = pool.Exec(ctx, "UPDATE users SET disabled_at=now() WHERE id=$1", user.ID); err != nil {
+	if _, err = pool.ExecContext(ctx, "UPDATE users SET disabled_at=CURRENT_TIMESTAMP WHERE id=$1", user.ID); err != nil {
 		t.Fatal(err)
 	}
 	if _, err = s.Current(third); err != ErrUnauthorized {
@@ -141,7 +86,7 @@ func TestAccountSessionLifecycle(t *testing.T) {
 	if _, err = s.Login(httptest.NewRecorder(), register, email, password); err != ErrUnauthorized {
 		t.Fatal("disabled account could login")
 	}
-	if _, err = pool.Exec(ctx, "UPDATE users SET disabled_at=NULL WHERE id=$1", user.ID); err != nil {
+	if _, err = pool.ExecContext(ctx, "UPDATE users SET disabled_at=NULL WHERE id=$1", user.ID); err != nil {
 		t.Fatal(err)
 	}
 	if _, err = s.Current(third); err != ErrUnauthorized {
@@ -150,7 +95,9 @@ func TestAccountSessionLifecycle(t *testing.T) {
 }
 
 func TestAdminBootstrapAndSessionExpiry(t *testing.T) {
-	pool := testDatabase(t)
+	testdb.Each(t, checkAdminBootstrapAndSessionExpiry)
+}
+func checkAdminBootstrapAndSessionExpiry(t *testing.T, pool *db.DB) {
 	ctx := t.Context()
 	s := New(pool, true)
 	const email = "operator@example.test"
@@ -169,8 +116,7 @@ func TestAdminBootstrapAndSessionExpiry(t *testing.T) {
 		t.Fatalf("bootstrap login: %v", err)
 	}
 	r := requestWithCookie(w.Result().Cookies()[0].Value)
-	if _, err = pool.Exec(ctx, `UPDATE auth_sessions SET created_at=now()-interval '8 days',
-        expires_at=now()-interval '1 day' WHERE user_id=$1`, user.ID); err != nil {
+	if _, err = pool.ExecContext(ctx, `UPDATE auth_sessions SET created_at=$2, expires_at=$3 WHERE user_id=$1`, user.ID, time.Now().UTC().AddDate(0, 0, -8), time.Now().UTC().AddDate(0, 0, -1)); err != nil {
 		t.Fatal(err)
 	}
 	if _, err = s.Current(r); err != ErrUnauthorized {

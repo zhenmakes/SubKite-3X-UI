@@ -20,6 +20,8 @@ WORKDIR /app
 COPY --from=go-build /out/subkite ./subkite
 COPY LICENSE NOTICE ./
 USER 65532:65532
+# Seed a new SQLite volume with a directory owned by the app user.
+WORKDIR /data
 ENTRYPOINT ["/app/subkite"]
 CMD ["all"]
 

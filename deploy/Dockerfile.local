@@ -10,6 +10,8 @@ FROM scratch AS app
 COPY --chmod=0555 subkite /app/subkite
 COPY LICENSE NOTICE /app/
 USER 65532:65532
+# Seed a new SQLite volume with a directory owned by the app user.
+WORKDIR /data
 ENTRYPOINT ["/app/subkite"]
 CMD ["all"]
 

@@ -8,6 +8,7 @@ package httpapi
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"io"
@@ -18,9 +19,8 @@ import (
 	"time"
 
 	"github.com/go-chi/chi/v5"
-	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgxpool"
 
+	"subkite.local/subscriptions/db"
 	"subkite.local/subscriptions/internal/auth"
 	"subkite.local/subscriptions/internal/commerce"
 	"subkite.local/subscriptions/internal/contract"
@@ -28,21 +28,21 @@ import (
 )
 
 type API struct {
-	pool   *pgxpool.Pool
+	pool   *db.DB
 	q      *store.Queries
 	auth   *auth.Service
 	orders *commerce.Service
 }
 type userKey struct{}
 
-func New(pool *pgxpool.Pool, accounts *auth.Service, orders *commerce.Service) http.Handler {
+func New(pool *db.DB, accounts *auth.Service, orders *commerce.Service) http.Handler {
 	a := &API{pool, store.New(pool), accounts, orders}
 	r := chi.NewRouter()
 	r.Use(a.protect)
 	r.Get("/healthz", func(w http.ResponseWriter, r *http.Request) {
 		ctx, cancel := context.WithTimeout(r.Context(), 2*time.Second)
 		defer cancel()
-		if err := pool.Ping(ctx); err != nil {
+		if err := pool.PingContext(ctx); err != nil {
 			problem(w, 503, "unavailable", "数据库连接异常")
 			return
 		}
@@ -116,12 +116,14 @@ func fail(w http.ResponseWriter, err error) {
 		problem(w, 429, "rate_limit", "请求过于频繁，请稍后重试")
 	case errors.Is(err, auth.ErrConflict):
 		problem(w, 409, "account_exists", "该邮箱已注册，请直接登录")
-	case errors.Is(err, pgx.ErrNoRows):
+	case errors.Is(err, sql.ErrNoRows):
 		problem(w, 404, "not_found", "记录不存在或链接已失效")
 	case errors.Is(err, commerce.ErrSignature):
 		problem(w, 401, "invalid_signature", "签名验证失败")
 	case errors.Is(err, commerce.ErrInvalid):
 		problem(w, 400, "invalid", "请检查提交内容")
+	case errors.Is(err, commerce.ErrPlanChanged):
+		problem(w, 409, "plan_changed", "套餐价格、权益或上架状态已变更，请关闭窗口并重新下单")
 	case errors.Is(err, commerce.ErrConflict):
 		problem(w, 409, "conflict", "状态已变化或重复请求的参数不一致，请刷新")
 	case errors.Is(err, commerce.ErrDisabled):

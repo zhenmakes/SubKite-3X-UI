@@ -4,13 +4,15 @@
 // See LICENSE and NOTICE for the full terms.  No license is granted to
 // Anthropic, PBC or any other Excluded Party.  There is NO WARRANTY.
 
-import { useRef, useState, type ReactNode } from 'react'
+import type { ReactNode } from 'react'
 import { Link } from '@tanstack/react-router'
 import {
-  ArrowRight, CalendarDays, ChevronLeft, ChevronRight, KeyRound, Layers3, LockKeyhole,
-  Plus, ReceiptText, RefreshCw, Search, SearchX, type LucideIcon,
+  ArrowRight, CalendarDays, KeyRound, Layers3, LockKeyhole,
+  Plus, ReceiptText, RefreshCw, type LucideIcon,
 } from 'lucide-react'
-import { flexRender, getCoreRowModel, getFilteredRowModel, getPaginationRowModel, useReactTable, type ColumnDef } from '@tanstack/react-table'
+import type { ColumnDef } from '@tanstack/react-table'
+import { Admin } from './admin'
+import { Records, RecordItem } from './records'
 import { refresh, useOrders, usePlans, useSession, useSubscriptions, type User, type Order, type Subscription, type Plan } from './api/client'
 import { accessAllowed, canExtend, dateTime, formatGB, isRetryable, kindText, money, usage } from './domain'
 import { show } from './overlay'
@@ -50,7 +52,7 @@ function NoRecord({name, admin = false}: {name: '订阅' | '订单'; admin?: boo
   </Empty>
 }
 
-function UsageCard({sub, plan}: {sub: Subscription; plan?: Plan}) {
+function UsageCard({sub, plan, unavailable}: {sub: Subscription; plan?: Plan; unavailable: boolean}) {
   const {remaining, percent} = usage(sub.usedBytes, sub.totalBytes)
   return <article className="surface subscription">
     <header>
@@ -80,7 +82,8 @@ function UsageCard({sub, plan}: {sub: Subscription; plan?: Plan}) {
       </section>
     </div>
     {sub.status === 'paused' && <Notice warn>订阅已暂停，暂停期间有效期继续计算。请联系管理员确认状态。</Notice>}
-    {sub.status === 'exhausted' && <Notice warn>流量已用尽。有效期内可加购流量或续费。</Notice>}
+    {unavailable && canExtend(sub.status) && <Notice>该套餐已下架，暂时无法续费或加购流量。</Notice>}
+    {sub.status === 'exhausted' && plan && <Notice warn>流量已用尽。有效期内可加购流量或续费。</Notice>}
     <footer>
       <small className="subtext">更新于 {dateTime(sub.updatedAt)}</small>
       <div className="actions">
@@ -106,60 +109,11 @@ function Subscriptions({user}: {user: User}) {
   return <div className="subscription-list">
     <Notice>日本和美国线路仅作演示，流量直连，不提供真实代理。订阅链接仅在生成时显示一次。</Notice>
     {plans.error && <Failure error={plans.error} retry={plans.refetch}/>}
-    {subs.data.map(sub => <UsageCard sub={sub} plan={plans.data?.find(p => p.id === 'duo')} key={sub.id}/>)}
+    {subs.data.map(sub => {
+      const plan = plans.data?.find(p => p.id === sub.planId)
+      return <UsageCard sub={sub} plan={plan} unavailable={plans.isSuccess && !plan} key={sub.id}/>
+    })}
   </div>
-}
-
-function Records<T extends {id: string}>({rows, columns, placeholder, label}: {
-  rows: T[]; columns: ColumnDef<T>[]; placeholder: string; label: string
-}) {
-  const [search, setSearch] = useState('')
-  const input = useRef<HTMLInputElement>(null)
-  // This table consumes the mutable instance locally and is not memoized.
-  // eslint-disable-next-line react-hooks/incompatible-library
-  const table = useReactTable({
-    data: rows, columns, getRowId: row => row.id,
-    state: { globalFilter: search }, onGlobalFilterChange: setSearch,
-    getCoreRowModel: getCoreRowModel(), getPaginationRowModel: getPaginationRowModel(),
-    getFilteredRowModel: getFilteredRowModel(),
-  })
-  const count = table.getFilteredRowModel().rows.length
-  return <div className="surface records">
-    <div className="table-tools">
-      <label>
-        <Search size={15} aria-hidden/>
-        <input ref={input} type="search" aria-label={placeholder} value={search} onChange={e => setSearch(e.target.value)} placeholder={placeholder}/>
-      </label>
-      <span role="status">共 {count} 条</span>
-    </div>
-    <table aria-label={label}>
-      <thead>{table.getHeaderGroups().map(group => <tr key={group.id}>
-        {group.headers.map(h => <th key={h.id} scope="col">{flexRender(h.column.columnDef.header, h.getContext())}</th>)}
-      </tr>)}</thead>
-      <tbody>{table.getRowModel().rows.map(row => <tr key={row.id}>
-        {row.getVisibleCells().map(c => <td key={c.id} data-col={c.column.id} data-label={String(c.column.columnDef.header)}>
-          {flexRender(c.column.columnDef.cell, c.getContext())}
-        </td>)}
-      </tr>)}</tbody>
-    </table>
-    {!count && <div className="record-empty">
-      <SearchX size={20} aria-hidden/>
-      <p>没有匹配的记录</p>
-      <button className="text-link" onClick={() => { setSearch(''); input.current?.focus() }}>清空搜索</button>
-    </div>}
-    {table.getPageCount() > 1 && <nav className="pagination" aria-label={`${label}分页`}>
-      <Button size="sm" variant="outline" disabled={!table.getCanPreviousPage()} onClick={() => table.previousPage()} aria-label="上一页"><ChevronLeft size={15}/></Button>
-      <span aria-live="polite">第 {table.getState().pagination.pageIndex + 1} 页，共 {table.getPageCount()} 页</span>
-      <Button size="sm" variant="outline" disabled={!table.getCanNextPage()} onClick={() => table.nextPage()} aria-label="下一页"><ChevronRight size={15}/></Button>
-    </nav>}
-  </div>
-}
-
-function RecordItem({name, kind, id}: {name: string; kind?: string; id: string}) {
-  return <>
-    <div className="record-title">{name}{kind && <span className="dimmed"> · {kind}</span>}</div>
-    <span className="mono">{id}</span>
-  </>
 }
 
 function Orders({user, admin}: {user: User; admin: boolean}) {
@@ -202,18 +156,6 @@ function AdminSubscriptions({user}: {user: User}) {
   return <Records rows={subs.data} columns={columns} placeholder="搜索订阅号或套餐" label="订阅管理"/>
 }
 
-function Admin({user}: {user: User}) {
-  const [tab, setTab] = useState<'orders'|'subs'>('orders')
-  if (user.role !== 'admin') return <Notice warn>此页面仅限管理员使用。</Notice>
-  return <>
-    <div className="admin-tabs" role="group" aria-label="管理视图">
-      <button aria-pressed={tab === 'orders'} onClick={() => setTab('orders')}><ReceiptText size={15} aria-hidden/>全部订单</button>
-      <button aria-pressed={tab === 'subs'} onClick={() => setTab('subs')}><Layers3 size={15} aria-hidden/>订阅管理</button>
-    </div>
-    {tab === 'orders' ? <Orders user={user} admin/> : <AdminSubscriptions user={user}/>}
-  </>
-}
-
 export function Account({page}: {page: AccountPage}) {
   const {data: user, error, isPending, refetch} = useSession()
   if (isPending) return <Loader/>
@@ -224,7 +166,8 @@ export function Account({page}: {page: AccountPage}) {
       <h1>{title}</h1>
       {user && <button className="help-link" onClick={() => refresh()}><RefreshCw size={15}/>刷新</button>}
     </header>
-    {!user ? <AccountWall/> : page === 'admin' ? <Admin user={user}/> :
+    {!user ? <AccountWall/> : page === 'admin' ?
+      <Admin key={user.id} user={user} orders={<Orders user={user} admin/>} subscriptions={<AdminSubscriptions user={user}/>}/> :
       page === 'orders' ? <Orders user={user} admin={false}/> : <Subscriptions user={user}/>}
   </div>
 }

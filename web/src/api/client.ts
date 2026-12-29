@@ -15,6 +15,9 @@ export type Order = Model['Order']
 export type Subscription = Model['Subscription']
 export type Plan = Model['Plan']
 export type Line = Model['Line']
+export type AdminUser = Model['AdminUser']
+export type AdminPlan = Model['AdminPlan']
+export type AuditEntry = Model['AuditEntry']
 
 const api = createClient<paths>({
   credentials: 'same-origin',
@@ -62,6 +65,7 @@ export function usePlans() {
   return useQuery({
     queryKey: ['plans'],
     queryFn: ({signal}) => unwrap(api.GET('/api/plans', {signal})),
+    staleTime: 0,
   })
 }
 
@@ -97,7 +101,39 @@ export function useSubscriptions(user: User, admin = false) {
 }
 
 export function refresh() {
-  return query.invalidateQueries({predicate: q => ['orders', 'subscriptions', 'order'].includes(String(q.queryKey[0]))})
+  return query.invalidateQueries({predicate: q => ['orders', 'subscriptions', 'order', 'admin', 'plans'].includes(String(q.queryKey[0]))})
+}
+
+export function useOverview(user: User) {
+  return useQuery({
+    queryKey: ['admin', user.id, 'overview'],
+    queryFn: ({signal}) => unwrap(api.GET('/api/admin/overview', {signal})),
+    staleTime: 0,
+  })
+}
+
+export function useAdminUsers(user: User) {
+  return useQuery({
+    queryKey: ['admin', user.id, 'users'],
+    queryFn: ({signal}) => unwrap(api.GET('/api/admin/users', {signal})),
+    staleTime: 0,
+  })
+}
+
+export function useAdminPlans(user: User) {
+  return useQuery({
+    queryKey: ['admin', user.id, 'plans'],
+    queryFn: ({signal}) => unwrap(api.GET('/api/admin/plans', {signal})),
+    staleTime: 0,
+  })
+}
+
+export function useAudit(user: User) {
+  return useQuery({
+    queryKey: ['admin', user.id, 'audit'],
+    queryFn: ({signal}) => unwrap(api.GET('/api/admin/audit', {signal})),
+    staleTime: 0,
+  })
 }
 
 export const operations = {
@@ -115,4 +151,11 @@ export const operations = {
     unwrap(api.POST('/api/admin/subscriptions/{id}/pause', {params: {path: {id}}, body: {reason}})),
   resume: (id: string, reason: string) =>
     unwrap(api.POST('/api/admin/subscriptions/{id}/resume', {params: {path: {id}}, body: {reason}})),
+  enable: (id: string, reason: string) =>
+    unwrap(api.POST('/api/admin/users/{id}/enable', {params: {path: {id}}, body: {reason}})),
+  disable: (id: string, reason: string) =>
+    unwrap(api.POST('/api/admin/users/{id}/disable', {params: {path: {id}}, body: {reason}})),
+  createPlan: (body: Model['PlanInput']) => unwrap(api.POST('/api/admin/plans', {body})),
+  updatePlan: (id: string, body: Model['PlanUpdate']) =>
+    unwrap(api.POST('/api/admin/plans/{id}', {params: {path: {id}}, body})),
 }

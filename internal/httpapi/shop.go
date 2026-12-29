@@ -16,6 +16,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/go-chi/chi/v5"
+
 	"subkite.local/subscriptions/internal/commerce"
 	"subkite.local/subscriptions/internal/contract"
 	"subkite.local/subscriptions/internal/store"
@@ -35,13 +36,13 @@ func orderDTO(o store.Order) contract.Order {
 	return contract.Order{ID: o.ID, Kind: o.Kind, Status: commerce.OrderStatus(o, time.Now()), PlanName: o.PlanName, AmountMinor: decimal(o.AmountMinor), Currency: o.Currency, CreatedAt: date(o.CreatedAt.Time), PayBefore: date(o.PayBefore.Time), SubscriptionID: o.SubscriptionID.String, Lines: lines(o.Jp, o.Us)}
 }
 func subDTO(s store.Subscription) contract.Subscription {
-	return contract.Subscription{ID: s.ID, PlanName: s.PlanName, Status: commerce.SubscriptionStatus(s, time.Now()), TotalBytes: decimal(s.QuotaBytes), UsedBytes: decimal(s.UsedBytes), ExpiresAt: date(s.ExpiresAt.Time), UpdatedAt: date(s.UpdatedAt.Time), Version: int(s.Version), HasLink: len(s.LinkHash) > 0, Lines: lines(s.Jp, s.Us)}
+	return contract.Subscription{ID: s.ID, PlanID: s.PlanID, PlanName: s.PlanName, Status: commerce.SubscriptionStatus(s, time.Now()), TotalBytes: decimal(s.QuotaBytes), UsedBytes: decimal(s.UsedBytes), ExpiresAt: date(s.ExpiresAt.Time), UpdatedAt: date(s.UpdatedAt.Time), Version: int(s.Version), HasLink: len(s.LinkHash) > 0, Lines: lines(s.Jp, s.Us)}
 }
 func (a *API) ListPlans(w http.ResponseWriter, r *http.Request) {
 	plans, e := a.q.Plans(r.Context())
 	out := make([]contract.Plan, 0, len(plans))
 	for _, p := range plans {
-		out = append(out, contract.Plan{ID: p.ID, Name: p.Name, Days: int(p.Days), Currency: p.Currency, PriceMinor: decimal(p.PriceMinor), QuotaBytes: decimal(p.QuotaBytes), TopupMinor: decimal(p.TopupMinor), TopupBytes: decimal(p.TopupBytes), Lines: []string{"日本", "美国"}})
+		out = append(out, contract.Plan{ID: p.ID, Revision: decimal(int64(p.Revision)), Name: p.Name, Days: int(p.Days), Currency: p.Currency, PriceMinor: decimal(p.PriceMinor), QuotaBytes: decimal(p.QuotaBytes), TopupMinor: decimal(p.TopupMinor), TopupBytes: decimal(p.TopupBytes), Lines: []string{"日本", "美国"}})
 	}
 	respond(w, out, e)
 }
@@ -73,6 +74,13 @@ func (a *API) CreateOrder(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	in := commerce.Purchase{Owner: viewer(r).ID, Plan: body.PlanID, Kind: body.Kind, Request: body.RequestID}
+	if body.PlanRevision != nil {
+		in.Revision = *body.PlanRevision
+		if in.Revision == "" {
+			fail(w, commerce.ErrInvalid)
+			return
+		}
+	}
 	if body.SubscriptionID != nil {
 		in.Target = *body.SubscriptionID
 	}

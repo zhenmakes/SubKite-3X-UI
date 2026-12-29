@@ -4,6 +4,7 @@
 // See LICENSE and NOTICE for the full terms.  No license is granted to
 // Anthropic, PBC or any other Excluded Party.  There is NO WARRANTY.
 
+import { useState } from 'react'
 import { Link } from '@tanstack/react-router'
 import { animate } from 'motion/mini'
 import {
@@ -33,8 +34,8 @@ function Package({plan}: {plan: Plan}) {
       <div className="scenery"><Kite/></div>
       <section className="plan-overview" aria-label="套餐详情">
         <span className="plan-tag">个人套餐</span>
-        <h2>{plan.name}</h2>
-        <div className="price">
+        <h2 className={plan.name.length > 9 ? 'long-name' : ''}>{plan.name}</h2>
+        <div className={price.length > 6 ? 'price long-price' : 'price'}>
           <strong>{price}</strong><span>/ {plan.days} 天</span>
         </div>
         <div className="specs">
@@ -91,11 +92,21 @@ function FAQ({all = false}: { all?: boolean }) {
 
 export function PlansPage() {
   const plans = usePlans()
+  const [choice, setChoice] = useState('')
+  const selected = plans.data?.find(plan => plan.id === choice) ?? plans.data?.[0]
   return <>
     <h1 className="sr-only">选购套餐</h1>
     {plans.isPending ? <Loader/> : plans.error ? <Failure error={plans.error} retry={plans.refetch}/>
-      : plans.data.length === 0 ? <Notice>暂无可选套餐，请稍后再来。</Notice>
-      : plans.data.map(plan => <Package plan={plan} key={plan.id}/>)}
+      : !selected ? <Notice>暂无可选套餐，请稍后再来。</Notice>
+      : <>
+        {plans.data.length > 1 && <div className="plan-picker" role="group" aria-label="选择套餐">
+          {plans.data.map(plan => <button key={plan.id} aria-pressed={plan.id === selected.id} onClick={() => setChoice(plan.id)}>
+            <strong>{plan.name}</strong>
+            <span>{money(plan.priceMinor, plan.currency)} · {plan.days} 天 · {formatGB(plan.quotaBytes)}</span>
+          </button>)}
+        </div>}
+        <Package plan={selected}/>
+      </>}
     <FAQ/>
   </>
 }
