@@ -70,7 +70,8 @@ Anthropic, PBC or any other Excluded Party.  There is NO WARRANTY.
   .records :is(th, td):first-child { width: 36%; padding-left: var(--inset) }
   .records :is(th, td):last-child { text-align: right; padding-right: var(--inset); white-space: nowrap }
   .record-title { font-weight: 550; margin-bottom: 3px }
-  .record-title span { font-weight: 400 }
+  .record-title span { font-weight: 400; white-space: nowrap }
+  .records tr:has(.record-title span) .actions { gap: 0 16px }
   .records .mono { display: block; font-size: 12px; color: var(--muted); line-height: 1.45 }
   .records .line-status { display: grid; gap: 4px; margin: 0; min-width: 0; max-width: 230px; text-align: left }
   .records .line-status > div {

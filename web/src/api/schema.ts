@@ -194,6 +194,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/admin/users/{id}/support": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 仅管理员可授予或撤回客服权限，成功时撤销该用户的全部登录会话 */
+        post: operations["SetSupport"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/tickets/{id}/context": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 管理员或客服查看工单直接关联的订单或订阅进度 */
+        get: operations["AdminTicketContext"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/admin/tickets": {
         parameters: {
             query?: never;
@@ -964,6 +998,7 @@ export interface components {
         };
         AdminUser: components["schemas"]["User"] & {
             createdAt: string;
+            supportRevision: number;
             /** @description 空字符串表示账号已启用 */
             disabledAt: string;
             orders: number;
@@ -1003,7 +1038,7 @@ export interface components {
         User: {
             id: string;
             email: string;
-            /** @description 普通用户 user 或管理员 admin */
+            /** @description 普通用户 user、客服 support 或管理员 admin */
             role: string;
         };
         Credentials: {
@@ -1125,6 +1160,22 @@ export interface components {
             revision: number;
             /** @description 为真时发送正文并关闭工单 */
             close: boolean;
+        };
+        SupportChange: {
+            enabled: boolean;
+            revision: number;
+            reason: string;
+        };
+        TicketContext: {
+            resourceType: string;
+            resourceId: string;
+            planName: string;
+            status: string;
+            /** @description 仅订阅返回有效期，未开始计时或订单返回空字符串 */
+            expiresAt: string;
+            /** @description 订阅更新时间，订单为付款时间或创建时间 */
+            updatedAt: string;
+            lines: components["schemas"]["Line"][];
         };
         Order: {
             id: string;
@@ -1592,6 +1643,56 @@ export interface operations {
         };
         responses: {
             200: components["responses"]["TicketSaved"];
+            default: components["responses"]["ApiError"];
+        };
+    };
+    SetSupport: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ResourceID"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SupportChange"];
+            };
+        };
+        responses: {
+            /** @description 已更新工单权限 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Message"];
+                };
+            };
+            default: components["responses"]["ApiError"];
+        };
+    };
+    AdminTicketContext: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ResourceID"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 关联业务的最小状态信息 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TicketContext"];
+                };
+            };
             default: components["responses"]["ApiError"];
         };
     };

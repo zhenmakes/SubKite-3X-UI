@@ -175,9 +175,10 @@ type AdminUser struct {
 	ID         string `json:"id"`
 	Orders     int    `json:"orders"`
 
-	// Role 普通用户 user 或管理员 admin
-	Role          string `json:"role"`
-	Subscriptions int    `json:"subscriptions"`
+	// Role 普通用户 user、客服 support 或管理员 admin
+	Role            string `json:"role"`
+	Subscriptions   int    `json:"subscriptions"`
+	SupportRevision int    `json:"supportRevision"`
 }
 
 // AuditEntry defines model for AuditEntry.
@@ -569,6 +570,13 @@ type Subscription struct {
 	Version int `json:"version"`
 }
 
+// SupportChange defines model for SupportChange.
+type SupportChange struct {
+	Enabled  *bool  `json:"enabled"`
+	Reason   string `json:"reason"`
+	Revision int    `json:"revision"`
+}
+
 // Ticket defines model for Ticket.
 type Ticket struct {
 	CreatedAt  string `json:"createdAt"`
@@ -582,6 +590,20 @@ type Ticket struct {
 	// Status waiting_staff、waiting_user 或 closed
 	Status    string `json:"status"`
 	Subject   string `json:"subject"`
+	UpdatedAt string `json:"updatedAt"`
+}
+
+// TicketContext defines model for TicketContext.
+type TicketContext struct {
+	// ExpiresAt 仅订阅返回有效期，未开始计时或订单返回空字符串
+	ExpiresAt    string `json:"expiresAt"`
+	Lines        []Line `json:"lines"`
+	PlanName     string `json:"planName"`
+	ResourceID   string `json:"resourceId"`
+	ResourceType string `json:"resourceType"`
+	Status       string `json:"status"`
+
+	// UpdatedAt 订阅更新时间，订单为付款时间或创建时间
 	UpdatedAt string `json:"updatedAt"`
 }
 
@@ -658,7 +680,7 @@ type User struct {
 	Email string `json:"email"`
 	ID    string `json:"id"`
 
-	// Role 普通用户 user 或管理员 admin
+	// Role 普通用户 user、客服 support 或管理员 admin
 	Role string `json:"role"`
 }
 
@@ -776,6 +798,9 @@ type DisableUserJSONRequestBody = Reason
 // EnableUserJSONRequestBody defines body for EnableUser for application/json ContentType.
 type EnableUserJSONRequestBody = Reason
 
+// SetSupportJSONRequestBody defines body for SetSupport for application/json ContentType.
+type SetSupportJSONRequestBody = SupportChange
+
 // LoginJSONRequestBody defines body for Login for application/json ContentType.
 type LoginJSONRequestBody = Credentials
 
@@ -874,6 +899,9 @@ type ServerInterface interface {
 	// AdminGetTicket 查看管理范围内的工单及消息
 	// (GET /api/admin/tickets/{id})
 	AdminGetTicket(w http.ResponseWriter, r *http.Request, id ResourceID)
+	// AdminTicketContext 管理员或客服查看工单直接关联的订单或订阅进度
+	// (GET /api/admin/tickets/{id}/context)
+	AdminTicketContext(w http.ResponseWriter, r *http.Request, id ResourceID)
 	// AdminReplyTicket 回复或关闭管理范围内的工单
 	// (POST /api/admin/tickets/{id}/reply)
 	AdminReplyTicket(w http.ResponseWriter, r *http.Request, id ResourceID)
@@ -886,6 +914,9 @@ type ServerInterface interface {
 	// EnableUser 恢复普通用户，原有会话仍然失效
 	// (POST /api/admin/users/{id}/enable)
 	EnableUser(w http.ResponseWriter, r *http.Request, id ResourceID)
+	// SetSupport 仅管理员可授予或撤回客服权限，成功时撤销该用户的全部登录会话
+	// (POST /api/admin/users/{id}/support)
+	SetSupport(w http.ResponseWriter, r *http.Request, id ResourceID)
 	// Login 登录并建立会话
 	// (POST /api/auth/login)
 	Login(w http.ResponseWriter, r *http.Request)
@@ -1110,6 +1141,12 @@ func (_ Unimplemented) AdminGetTicket(w http.ResponseWriter, r *http.Request, id
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
+// AdminTicketContext 管理员或客服查看工单直接关联的订单或订阅进度
+// (GET /api/admin/tickets/{id}/context)
+func (_ Unimplemented) AdminTicketContext(w http.ResponseWriter, r *http.Request, id ResourceID) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
 // AdminReplyTicket 回复或关闭管理范围内的工单
 // (POST /api/admin/tickets/{id}/reply)
 func (_ Unimplemented) AdminReplyTicket(w http.ResponseWriter, r *http.Request, id ResourceID) {
@@ -1131,6 +1168,12 @@ func (_ Unimplemented) DisableUser(w http.ResponseWriter, r *http.Request, id Re
 // EnableUser 恢复普通用户，原有会话仍然失效
 // (POST /api/admin/users/{id}/enable)
 func (_ Unimplemented) EnableUser(w http.ResponseWriter, r *http.Request, id ResourceID) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// SetSupport 仅管理员可授予或撤回客服权限，成功时撤销该用户的全部登录会话
+// (POST /api/admin/users/{id}/support)
+func (_ Unimplemented) SetSupport(w http.ResponseWriter, r *http.Request, id ResourceID) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -1779,6 +1822,32 @@ func (siw *ServerInterfaceWrapper) AdminGetTicket(w http.ResponseWriter, r *http
 	handler.ServeHTTP(w, r)
 }
 
+// AdminTicketContext operation middleware
+func (siw *ServerInterfaceWrapper) AdminTicketContext(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id ResourceID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", chi.URLParam(r, "id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.AdminTicketContext(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // AdminReplyTicket operation middleware
 func (siw *ServerInterfaceWrapper) AdminReplyTicket(w http.ResponseWriter, r *http.Request) {
 
@@ -1862,6 +1931,32 @@ func (siw *ServerInterfaceWrapper) EnableUser(w http.ResponseWriter, r *http.Req
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.EnableUser(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// SetSupport operation middleware
+func (siw *ServerInterfaceWrapper) SetSupport(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id ResourceID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", chi.URLParam(r, "id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.SetSupport(w, r, id)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -2564,6 +2659,12 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 	})
 	r.Group(func(r chi.Router) {
 		r.Post(options.BaseURL+"/api/tickets/{id}/reply", wrapper.ReplyTicket)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/api/admin/users/{id}/support", wrapper.SetSupport)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/api/admin/tickets/{id}/context", wrapper.AdminTicketContext)
 	})
 	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/api/admin/tickets", wrapper.AdminListTickets)

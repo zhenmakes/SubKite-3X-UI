@@ -142,6 +142,7 @@ const actionNames: Record<string, string> = {
   'settings.updated': '修改系统设置',
   'admin.created': '创建管理员',
   'user.disabled': '禁用用户', 'user.enabled': '启用用户',
+  'user.support_granted': '授予客服权限', 'user.support_revoked': '撤销客服权限',
   'plan.created': '新建套餐', 'plan.updated': '修改套餐', 'plan.published': '上架套餐', 'plan.unpublished': '下架套餐',
   'subscription.pause': '暂停订阅', 'subscription.resume': '恢复订阅', 'subscription.link_issued': '签发订阅链接',
   'delivery.partial': statusText.partial, 'delivery.failed': '交付失败', 'delivery.delivered': '完成交付', 'delivery.retry': '重新交付',

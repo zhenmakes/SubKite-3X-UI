@@ -6,12 +6,12 @@
 
 import { useEffect, useRef, useState } from 'react'
 import { useNavigate, useRouterState } from '@tanstack/react-router'
-import { ArrowLeft, ChevronRight, Headset, MessagesSquare, Plus, UserRound } from 'lucide-react'
-import { query, TicketUnavailable, useTicket, useTickets, type Ticket, type TicketDetail, type User } from './api/client'
+import { ArrowLeft, ChevronRight, Headset, Layers3, MessagesSquare, Plus, ReceiptText, UserRound } from 'lucide-react'
+import { query, TicketUnavailable, useTicket, useTicketContext, useTickets, type Ticket, type TicketDetail, type User } from './api/client'
 import { dateTime } from './domain'
 import { NewTicket, TicketEditor } from './ticket-editor'
 import { ticketLocation } from './ticket-input'
-import { Button, Failure, Loader } from './ui'
+import { Button, Failure, LineStatus, Loader, Notice, Status } from './ui'
 import './tickets.css'
 
 const filters = [
@@ -109,6 +109,30 @@ function TicketList({user, staff, status, open}: {
   </section>
 }
 
+function TicketProgress({user, ticket}: {user: User; ticket: Ticket}) {
+  const {data, error, refetch} = useTicketContext(user, ticket.id)
+  const subscription = ticket.resourceType === 'subscription'
+  const Icon = subscription ? Layers3 : ReceiptText
+  const title = subscription ? '关联订阅进度' : '关联订单进度'
+  return <aside className="ticket-progress" aria-label={title}>
+    <h3><Icon size={16} aria-hidden/>{title}</h3>
+    {error ? <Failure error={error} retry={refetch}/>
+      : !data ? <p role="status" className="dimmed">正在获取进度…</p>
+      : data.resourceType !== ticket.resourceType || data.resourceId !== ticket.resourceId
+        ? <Notice warn>当前记录与工单不符，请刷新后重试。</Notice>
+        : <>
+          <div className="ticket-toolbar">
+            <div className="actions"><strong>{data.planName}</strong><Status value={data.status}/></div>
+            <div className="ticket-meta">
+              {subscription && <span>到期时间 {data.expiresAt ? dateTime(data.expiresAt) : '尚未开始计时'}</span>}
+              <span>{subscription ? '更新于' : '下单或付款于'} {dateTime(data.updatedAt)}</span>
+            </div>
+          </div>
+          {data.lines.length ? <LineStatus lines={data.lines}/> : <p className="dimmed">暂无线路进度</p>}
+        </>}
+  </aside>
+}
+
 function Conversation({user, staff, id}: {user: User; staff: boolean; id: string}) {
   const detail = useTicket(user, staff, id)
   const latest = useRef<HTMLLIElement>(null)
@@ -128,6 +152,7 @@ function Conversation({user, staff, id}: {user: User; staff: boolean; id: string
       <div className="ticket-toolbar"><h2>{ticket.subject}</h2><TicketStatus status={ticket.status} staff={staff}/></div>
       <div className="ticket-meta"><span>工单编号 {ticket.id}</span><span>{resourceName(ticket)}</span></div>
     </header>
+    {staff && ['order', 'subscription'].includes(ticket.resourceType) && <TicketProgress user={user} ticket={ticket}/>}
     <ol aria-label="沟通记录">
       {messages.map((message, index) => {
         const Icon = message.staff ? Headset : UserRound

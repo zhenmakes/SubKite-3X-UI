@@ -173,7 +173,8 @@ export function Account({page}: {page: AccountPage}) {
   if (isPending) return <Loader/>
   if (error) return <Failure error={error} retry={refetch}/>
   const title = {
-    subscriptions: '我的订阅', orders: '订单记录', admin: '运营管理', notifications: '站内通知', security: '账户安全', tickets: '我的工单',
+    subscriptions: '我的订阅', orders: '订单记录', admin: user?.role === 'support' ? '客服工作台' : '运营管理',
+    notifications: '站内通知', security: '账户安全', tickets: '我的工单',
   }[page]
   return <div className="account-view">
     <header className="section-head">
@@ -181,7 +182,9 @@ export function Account({page}: {page: AccountPage}) {
       {user && <button className="help-link" onClick={() => refresh()}><RefreshCw size={15}/>刷新</button>}
     </header>
     {!user ? <AccountWall/> : <>
-      {page === 'admin' && <Admin key={user.id} user={user} orders={<Orders user={user} admin/>} subscriptions={<AdminSubscriptions user={user}/>}/>}
+      {page === 'admin' && (user.role === 'support'
+        ? <Tickets key={'support-' + user.id} user={user} staff/>
+        : <Admin key={user.id} user={user} orders={<Orders user={user} admin/>} subscriptions={<AdminSubscriptions user={user}/>}/>)}
       {page === 'orders' && <Orders user={user} admin={false}/>}
       {page === 'subscriptions' && <Subscriptions user={user}/>}
       {page === 'notifications' && <Notifications user={user} key={user.id}/>}

@@ -26,7 +26,7 @@ export function Dialogs({user}: {user?: User | null}) {
     case 'confirm': return <Confirm {...current.intent}/>
     case 'order': return <Checkout user={user} id={current.id}/>
     case 'download': return <Download sub={current.subscription}/>
-    case 'review': return <Review {...current}/>
+    case 'review': return user.role === 'admin' ? <Review {...current}/> : null
   }
 }
 

@@ -8,7 +8,7 @@ import { lazy, StrictMode, Suspense, useEffect } from 'react'
 import { createRoot } from 'react-dom/client'
 import { QueryClientProvider, useMutation } from '@tanstack/react-query'
 import { createRootRoute, createRoute, createRouter, lazyRouteComponent, Link, Outlet, RouterProvider, useRouterState } from '@tanstack/react-router'
-import { Bell, BookOpen, FlaskConical, Layers3, LayoutGrid, LogOut, MessagesSquare, ReceiptText, ShieldCheck } from 'lucide-react'
+import { Bell, BookOpen, FlaskConical, Headset, Layers3, LayoutGrid, LogOut, MessagesSquare, ReceiptText, ShieldCheck } from 'lucide-react'
 import '@fontsource-variable/inter'
 import './style.css'
 import { operations, query, setSession, useSession, useSetup, useSite, useUnreadCount, type User } from './api/client'
@@ -65,6 +65,7 @@ function Header({workspace}: {workspace: boolean}) {
         <Link to="/orders"><ReceiptText/>订单记录</Link>
         <Link to="/guide"><BookOpen/>使用指南</Link>
         {user?.role === 'admin' && <Link to="/admin"><ShieldCheck/>运营管理</Link>}
+        {user?.role === 'support' && <Link to="/admin"><Headset/>客服工作台</Link>}
       </nav>
       <div className="session">
         {user && <Link to="/tickets" className="notification-link ticket-link" title="我的工单" aria-label="我的工单">

@@ -12,12 +12,13 @@ import { ArrowDown, ArrowUp, Plus, X } from 'lucide-react'
 import { useController, useForm } from 'react-hook-form'
 import type { z } from 'zod'
 import {
-  operations, refresh, useAdminLines, useAdminPlans, useAdminUsers, type AdminLine, type AdminPlan, type AdminUser, type User,
+  operations, refresh, SupportConflict, useAdminLines, useAdminPlans, useAdminUsers,
+  type AdminLine, type AdminPlan, type AdminUser, type User,
 } from './api/client'
 import { dateTime, formatGB, money } from './domain'
 import { canPublish, maxPlanLines, planDefaults, planInput, reasonInput } from './plan-input'
 import { Records, RecordItem } from './records'
-import { Button, Failure, Loader, Modal, Notice, ViewAction } from './ui'
+import { Button, Failure, Loader, Modal, Notice } from './ui'
 
 function ConfirmChange({title, description, warning, close, submit, danger}: {
   title: string; description: string; warning: string; close: () => void
@@ -30,17 +31,23 @@ function ConfirmChange({title, description, warning, close, submit, danger}: {
     onError: () => refresh(),
   })
   const valid = reasonInput.safeParse(reason)
+  const conflict = action.error instanceof SupportConflict
   return <Modal close={close} title={title} description={description} busy={action.isPending}>
-    <form className="form-grid" onSubmit={e => { e.preventDefault(); if (valid.success) action.mutate(valid.data) }}>
+    <form className="form-grid" onSubmit={e => {
+      e.preventDefault()
+      if (valid.success && !conflict && !action.isPending) action.mutate(valid.data)
+    }}>
       <Notice warn={danger}>{warning}</Notice>
       <label className="field">操作原因
-        <textarea rows={3} required maxLength={300} value={reason} placeholder="请填写 2 至 300 字，原因将记入审计日志"
-          onChange={e => setReason(e.target.value)}/>
+        <textarea rows={3} required value={reason} placeholder="请填写 2 至 300 字，原因将记入审计日志"
+          disabled={conflict || action.isPending} onChange={e => setReason(e.target.value)}/>
+        {reason && !valid.success && <small role="alert">{valid.error.issues[0].message}</small>}
       </label>
-      {action.error && <Failure error={action.error}/>}
+      {conflict ? <Notice warn>账号状态或客服权限已变更，请返回用户列表核对最新角色后重新操作。</Notice>
+        : action.error && <Failure error={action.error}/>}
       <div className="actions justify-end">
-        <Button disabled={action.isPending} onClick={close} variant="outline">取消</Button>
-        <Button type="submit" loading={action.isPending} disabled={!valid.success} variant={danger ? 'danger' : 'primary'}>
+        <Button disabled={action.isPending} onClick={close} variant="outline">{conflict ? '返回用户列表' : '取消'}</Button>
+        <Button type="submit" loading={action.isPending} disabled={!valid.success || conflict} variant={danger ? 'danger' : 'primary'}>
           确认{title}
         </Button>
       </div>
@@ -48,31 +55,57 @@ function ConfirmChange({title, description, warning, close, submit, danger}: {
   </Modal>
 }
 
+function roleName(user: AdminUser) {
+  if (user.role === 'admin') return '管理员'
+  return user.role === 'support' ? '客服' : '普通用户'
+}
+
+type UserAction = {mode: 'status' | 'support'; target: AdminUser}
+
+function UserChange({action: {mode, target}, close}: {action: UserAction; close: () => void}) {
+  const support = target.role === 'support'
+  if (mode === 'support') return <ConfirmChange title={support ? '撤销客服' : '授予客服'} description={target.email}
+    warning={(support ? '撤销后，该账号只能处理自己的工单。'
+      : '授予后，该账号可查看、回复和关闭所有用户的工单，并查看关联订单或订阅的进度。') +
+      '确认后，该账号将在所有设备上退出登录。'}
+    danger={support} close={close}
+    submit={reason => operations.setSupport(target.id, {enabled: !support, revision: target.supportRevision, reason})}/>
+  return <ConfirmChange title={target.disabledAt ? '启用用户' : '禁用用户'} description={target.email}
+    warning={target.disabledAt
+      ? '启用后用户需要重新登录，仍在有效期内的订阅可恢复下载。客服权限不会自动恢复。'
+      : '该用户将退出登录，并暂时无法登录和下载订阅。订阅的有效期继续计算。' +
+        (support ? '同时撤销客服权限，重新启用时不会自动恢复。' : '')}
+    danger={!target.disabledAt} close={close}
+    submit={reason => operations[target.disabledAt ? 'enable' : 'disable'](target.id, reason)}/>
+}
+
 export function ManageUsers({user}: {user: User}) {
-  const [target, setTarget] = useState<AdminUser>()
+  const [action, setAction] = useState<UserAction>()
   const {data, error, refetch} = useAdminUsers(user)
   if (error) return <Failure error={error} retry={refetch}/>
   if (!data) return <Loader/>
   const columns: ColumnDef<AdminUser>[] = [
-    {header: '账号 / 用户编号', id: 'item', accessorFn: u => [u.email, u.id].join(' '),
-      cell: ({row: {original: u}}) => <RecordItem name={u.email} id={u.id} kind={u.role === 'admin' ? '管理员' : ''}/>},
+    {header: '账号 / 用户编号', id: 'item', accessorFn: u => [u.email, u.id, roleName(u)].join(' '),
+      cell: ({row: {original: u}}) => <RecordItem name={u.email} id={u.id} kind={roleName(u)}/>},
     {header: '注册时间', accessorFn: u => dateTime(u.createdAt)},
     {header: '订单 / 订阅', accessorFn: u => `${u.orders} / ${u.subscriptions}`},
     {header: '状态', id: 'status', accessorFn: u => u.disabledAt ? '已禁用' : '正常',
       cell: ({row: {original: u}}) => u.disabledAt
         ? <span className="status attention" title={dateTime(u.disabledAt)}><i/>已禁用</span>
         : <span className="status ok"><i/>正常</span>},
-    {header: '操作', id: 'actions', cell: ({row: {original: u}}) => u.role === 'admin' ? '—' :
-      <ViewAction onClick={() => setTarget(u)}>{u.disabledAt ? '启用' : '禁用'}</ViewAction>},
+    {header: '操作', id: 'actions', cell: ({row: {original: target}}) => target.role === 'admin' ? '—' :
+      <div className="actions justify-end">
+        {!target.disabledAt && <button className="text-link" onClick={() => setAction({mode: 'support', target})}>
+          {target.role === 'support' ? '撤销客服' : '授予客服'}
+        </button>}
+        <button className="text-link" onClick={() => setAction({mode: 'status', target})}>
+          {target.disabledAt ? '启用' : '禁用'}
+        </button>
+      </div>},
   ]
   return <>
-    <Records rows={data} columns={columns} placeholder="搜索邮箱或用户编号" label="用户管理"/>
-    {target && <ConfirmChange title={target.disabledAt ? '启用用户' : '禁用用户'} description={target.email}
-      warning={target.disabledAt
-        ? '启用后用户需要重新登录，仍在有效期内的订阅可恢复下载。'
-        : '该用户将退出登录，并暂时无法登录和下载订阅。订阅的有效期继续计算。'}
-      danger={!target.disabledAt} close={() => setTarget(undefined)}
-      submit={reason => operations[target.disabledAt ? 'enable' : 'disable'](target.id, reason)}/>}
+    <Records rows={data} columns={columns} placeholder="搜索邮箱、用户编号或角色" label="用户管理"/>
+    {action && <UserChange action={action} close={() => setAction(undefined)}/>}
   </>
 }
 

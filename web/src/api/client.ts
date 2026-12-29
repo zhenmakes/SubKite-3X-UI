@@ -62,7 +62,9 @@ async function unwrap<T>(call: Promise<Result<T>>): Promise<NonNullable<T>> {
     if (problem?.code === 'panel_conflict') throw new PanelConflict(problem.message)
     if (problem?.code === 'line_conflict') throw new LineConflict(problem.message)
     if (problem?.code === 'ticket_conflict') throw new TicketConflict(problem.message)
+    if (problem?.code === 'support_conflict') throw new SupportConflict(problem.message)
     if ([403, 404].includes(result.response.status) && result.response.url.includes('/tickets/')) {
+      if (result.response.url.endsWith('/context')) throw new Error('关联记录不存在或当前账户无权查看进度。')
       throw new TicketUnavailable('工单不存在或当前账户无权访问。')
     }
     if (problem?.code === 'registration_closed') void query.invalidateQueries({queryKey: ['site']})
@@ -186,6 +188,15 @@ export function useTicket(user: User, staff: boolean, id: string) {
   })
 }
 
+export function useTicketContext(user: User, id: string) {
+  return useQuery({
+    queryKey: ['ticket-context', user.id, id],
+    queryFn: ({signal}) => unwrap(api.GET('/api/admin/tickets/{id}/context', {params: {path: {id}}, signal})),
+    staleTime: 0,
+    gcTime: 0,
+  })
+}
+
 export function refreshTickets(user: User) {
   return Promise.all([
     query.invalidateQueries({queryKey: ['tickets', user.id]}),
@@ -227,7 +238,8 @@ export function useSubscriptions(user: User, admin = false) {
 
 export function refresh() {
   return query.invalidateQueries({predicate: q =>
-    ['orders', 'subscriptions', 'order', 'admin', 'plans', 'notifications', 'sessions', 'tickets', 'ticket'].includes(String(q.queryKey[0]))})
+    ['orders', 'subscriptions', 'order', 'admin', 'plans', 'notifications', 'sessions', 'tickets', 'ticket', 'ticket-context']
+      .includes(String(q.queryKey[0]))})
 }
 
 export function useOverview(user: User) {
@@ -298,9 +310,12 @@ export class LineConflict extends Error {}
 export class WrongPassword extends Error {}
 export class TicketConflict extends Error {}
 export class TicketUnavailable extends Error {}
+export class SupportConflict extends Error {}
 export class NoResponse extends Error {}
 
 export const operations = {
+  setSupport: (id: string, body: Model['SupportChange']) =>
+    unwrap(api.POST('/api/admin/users/{id}/support', {params: {path: {id}}, body})),
   createTicket: (body: TicketInput) => unwrap(api.POST('/api/tickets', {body})),
   replyTicket: (id: string, body: TicketReply, staff: boolean) => staff
     ? unwrap(api.POST('/api/admin/tickets/{id}/reply', {params: {path: {id}}, body}))

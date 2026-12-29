@@ -60,14 +60,15 @@ func adminList[T any](w http.ResponseWriter, r *http.Request, pool *sql.DB, quer
 
 func (a *API) AdminUsers(w http.ResponseWriter, r *http.Request) {
 	adminList(w, r, a.pool.DB, `
-        SELECT u.id, u.email, u.role, u.created_at, u.disabled_at,
+        SELECT u.id, u.email, CASE WHEN u.role='user' AND u.support_enabled THEN 'support' ELSE u.role END,
+               u.support_revision, u.created_at, u.disabled_at,
                (SELECT COUNT(*) FROM orders WHERE owner_id=u.id),
                (SELECT COUNT(*) FROM subscriptions WHERE owner_id=u.id)
         FROM users u ORDER BY u.created_at DESC, u.id`, func(rows *sql.Rows) (contract.AdminUser, error) {
 		var u contract.AdminUser
 		var created time.Time
 		var disabled sql.NullTime
-		err := rows.Scan(&u.ID, &u.Email, &u.Role, &created, &disabled, &u.Orders, &u.Subscriptions)
+		err := rows.Scan(&u.ID, &u.Email, &u.Role, &u.SupportRevision, &created, &disabled, &u.Orders, &u.Subscriptions)
 		u.CreatedAt, u.DisabledAt = date(created), date(disabled.Time)
 		return u, err
 	})
@@ -109,7 +110,9 @@ func (a *API) setDisabled(w http.ResponseWriter, r *http.Request, id string, dis
 	stmt := "UPDATE users SET disabled_at=NULL WHERE id=$1 AND role='user' AND disabled_at IS NOT NULL"
 	action := "user.enabled"
 	if disabled {
-		stmt = "UPDATE users SET disabled_at=CURRENT_TIMESTAMP WHERE id=$1 AND role='user' AND disabled_at IS NULL"
+		stmt = `UPDATE users SET disabled_at=CURRENT_TIMESTAMP,
+    support_enabled=false,support_revision=support_revision+1
+    WHERE id=$1 AND role='user' AND disabled_at IS NULL`
 		action = "user.disabled"
 	}
 	err = a.pool.InTx(r.Context(), func(tx *sql.Tx) error {

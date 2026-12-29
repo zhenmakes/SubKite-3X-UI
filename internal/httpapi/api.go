@@ -91,7 +91,7 @@ func (a *API) protect(next http.Handler) http.Handler {
 				fail(w, err)
 				return
 			}
-			if strings.HasPrefix(path, "/api/admin/") && user.Role != "admin" {
+			if strings.HasPrefix(path, "/api/admin/") && user.Role != "admin" && !(user.Role == "support" && supportRoute(r)) {
 				problem(w, 403, "forbidden", "需要管理员权限")
 				return
 			}

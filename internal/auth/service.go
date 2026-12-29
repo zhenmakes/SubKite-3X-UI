@@ -46,6 +46,20 @@ type User struct {
 	Role  string `json:"role"`
 }
 
+// The support grant is independent of the stored role. Login and subsequent
+// requests must both report the role from the same row as the account.
+func sessionUser(row *sql.Row) (User, error) {
+	var user User
+	var support bool
+	if err := row.Scan(&user.ID, &user.Email, &user.Role, &support); err != nil {
+		return User{}, err
+	}
+	if user.Role == "user" && support {
+		user.Role = "support"
+	}
+	return user, nil
+}
+
 type Service struct {
 	pool   *db.DB
 	secure bool
@@ -113,7 +127,7 @@ func (s *Service) signIn(w http.ResponseWriter, r *http.Request, email, password
 	// The lock serializes issuance against the revocation trigger. Recheck the
 	// exact hash in case an operator changed it while verification was running.
 	args := []any{email, hash}
-	query := s.pool.ForUpdate(`SELECT id, email, role FROM users
+	query := s.pool.ForUpdate(`SELECT id, email, role, support_enabled FROM users
         WHERE email = $1 AND password_hash = $2 AND disabled_at IS NULL`)
 	missing := ErrUnauthorized
 	if registering {
@@ -129,11 +143,10 @@ func (s *Service) signIn(w http.ResponseWriter, r *http.Request, email, password
 		}
 		args = append(args, uuid.NewString())
 		query = `INSERT INTO users(email, password_hash,id) VALUES ($1, $2,$3)
-            ON CONFLICT (email) DO NOTHING RETURNING id, email, role`
+            ON CONFLICT (email) DO NOTHING RETURNING id, email, role, support_enabled`
 		missing = ErrConflict
 	}
-	var user User
-	err = tx.QueryRowContext(ctx, query, args...).Scan(&user.ID, &user.Email, &user.Role)
+	user, err := sessionUser(tx.QueryRowContext(ctx, query, args...))
 	if errors.Is(err, sql.ErrNoRows) {
 		return User{}, missing
 	}
@@ -178,12 +191,10 @@ func (s *Service) Current(r *http.Request) (User, error) {
 	if digest == nil {
 		return User{}, ErrUnauthorized
 	}
-	var user User
-	err := s.pool.QueryRowContext(r.Context(), `
-        SELECT u.id, u.email, u.role
+	user, err := sessionUser(s.pool.QueryRowContext(r.Context(), `
+        SELECT u.id, u.email, u.role, u.support_enabled
         FROM auth_sessions s JOIN users u ON u.id = s.user_id
-        WHERE s.token_hash = $1 AND s.expires_at > CURRENT_TIMESTAMP AND u.disabled_at IS NULL`, digest).
-		Scan(&user.ID, &user.Email, &user.Role)
+        WHERE s.token_hash = $1 AND s.expires_at > CURRENT_TIMESTAMP AND u.disabled_at IS NULL`, digest))
 	if errors.Is(err, sql.ErrNoRows) {
 		return User{}, ErrUnauthorized
 	}

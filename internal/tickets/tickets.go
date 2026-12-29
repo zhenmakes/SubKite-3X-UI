@@ -95,9 +95,10 @@ func normalizeMessage(body, requestID string) (string, error) {
 // keeps the owner's row compatible with a concurrent notification FK check.
 func lockActor(ctx context.Context, pool *db.DB, tx *sql.Tx, actor string, staff bool) error {
 	var role string
+	var support bool
 	err := tx.QueryRowContext(ctx, pool.ForNoKeyUpdate(
-		"SELECT role FROM users WHERE id=$1 AND disabled_at IS NULL"), actor).Scan(&role)
-	if err == nil && staff && role != "admin" {
+		"SELECT role,support_enabled FROM users WHERE id=$1 AND disabled_at IS NULL"), actor).Scan(&role, &support)
+	if err == nil && staff && role != "admin" && !support {
 		return sql.ErrNoRows
 	}
 	return err
