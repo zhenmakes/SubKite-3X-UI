@@ -921,6 +921,25 @@ paths:
           $ref: '#/components/responses/ApiError'
         default:
           $ref: '#/components/responses/ApiError'
+  /api/admin/audit/search:
+    post:
+      operationId: SearchAudit
+      summary: 按条件筛选管理员审计历史，按编号倒序分页
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AuditSearchInput'
+      responses:
+        '200':
+          description: 匹配的操作记录，每页最多 20 条
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuditPage'
+        default:
+          $ref: '#/components/responses/ApiError'
   /api/admin/audit:
     get:
       operationId: AdminAudit
@@ -1730,6 +1749,25 @@ components:
           items:
             $ref: '#/components/schemas/OrderEvent'
         nextBefore: {type: string, description: 更早一页的 before，末页为空字符串}
+    AuditSearchInput:
+      type: object
+      additionalProperties: false
+      properties:
+        query: {type: string, maxLength: 128, description: 搜索操作码、对象、操作人邮箱或详情，按普通文本匹配}
+        action: {type: string, maxLength: 64, description: 完整操作码}
+        subject: {type: string, maxLength: 128, description: 完整对象标识}
+        from: {type: string, description: RFC3339 起始时间，包含}
+        until: {type: string, description: RFC3339 结束时间，不包含}
+        before: {type: string, description: 上一页返回的 nextBefore}
+    AuditPage:
+      type: object
+      required: [items, nextBefore]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/AuditEntry'
+        nextBefore: {type: string, description: 最后一页为空字符串}
     Order:
       type: object
       required: [id, kind, status, planName, amountMinor, currency, createdAt, payBefore, subscriptionId, lines, reviewPending, reviewReturned]

@@ -139,16 +139,3 @@ func adminLog(r *http.Request, tx *sql.Tx, subject, action, detail string) error
 		viewer(r).ID, subject, action, detail)
 	return err
 }
-
-func (a *API) AdminAudit(w http.ResponseWriter, r *http.Request) {
-	adminList(w, r, a.pool.DB, `
-        SELECT l.id,COALESCE(u.email,''),l.subject,l.action,l.detail,l.created_at
-        FROM audit_log l LEFT JOIN users u ON u.id=l.actor_id
-        ORDER BY l.id DESC LIMIT 100`, func(rows *sql.Rows) (contract.AuditEntry, error) {
-		var item contract.AuditEntry
-		var created time.Time
-		err := rows.Scan(&item.ID, &item.Actor, &item.Subject, &item.Action, &item.Detail, &created)
-		item.CreatedAt = date(created)
-		return item, err
-	})
-}

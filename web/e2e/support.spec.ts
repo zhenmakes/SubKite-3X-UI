@@ -6,7 +6,8 @@
 
 import { expect, test, type Page } from '@playwright/test'
 import { randomUUID } from 'node:crypto'
-import type { Subscription } from '../src/api/client'
+import type { Order, Subscription } from '../src/api/client'
+import { expectApi } from './api-check'
 
 function button(page: Page, name: string) {
   return page.getByRole('button', {name, exact: true})
@@ -19,31 +20,28 @@ test('管理员授予和撤销客服，客服只处理工单并查看关联进�
   const headers = {'X-Requested-With': 'XMLHttpRequest'}
   const customer = {email: randomUUID() + '@example.test', password: randomUUID()}
   const agent = {email: randomUUID() + '@example.test', password: randomUUID()}
-  expect((await page.request.post('/api/auth/login', {headers, data: {email, password}})).ok()).toBe(true)
-  expect((await request.post('/api/auth/register', {headers, data: customer})).ok()).toBe(true)
-  const order = await request.post('/api/orders', {headers, data: {kind: 'purchase', planId: 'duo', requestId: randomUUID()}})
-  expect(order.ok()).toBe(true)
-  const {id, planName} = await order.json()
-  const payment = await request.post('/api/orders/' + id + '/pay', {headers})
-  expect(payment.ok()).toBe(true)
-  const {subscriptionId} = await payment.json()
+  await expectApi('登录管理员', page.request.post('/api/auth/login', {headers, data: {email, password}}))
+  await expectApi('注册用户', request.post('/api/auth/register', {headers, data: customer}))
+  const {id, planName} = await expectApi<Order>('创建订单', request.post('/api/orders', {
+    headers, data: {kind: 'purchase', planId: 'duo', requestId: randomUUID()},
+  }))
+  const {subscriptionId} = await expectApi<Order>('模拟付款', request.post('/api/orders/' + id + '/pay', {headers}))
   await expect.poll(async () => {
-    const list: Subscription[] = await (await request.get('/api/subscriptions')).json()
+    const list = await expectApi<Subscription[]>('查询订阅', request.get('/api/subscriptions'))
     return list.find(sub => sub.id === subscriptionId)?.status
   }).toBe('active')
   const subject = '客户咨询 ' + randomUUID()
   for (const [resourceType, resourceId] of [['order', id], ['subscription', subscriptionId], ['none', '']]) {
-    const ticket = await request.post('/api/tickets', {headers, data: {
+    await expectApi('创建工单', request.post('/api/tickets', {headers, data: {
       subject: subject + resourceType, body: '请协助核对状态', resourceType, resourceId, requestId: randomUUID(),
-    }})
-    expect(ticket.ok()).toBe(true)
+    }}))
   }
 
   const agentBrowser = await browser.newContext({baseURL, viewport: {width: 390, height: 844}})
   try {
     const staff = await agentBrowser.newPage()
-    expect((await staff.request.post('/api/auth/register', {headers, data: agent})).ok()).toBe(true)
-    expect((await staff.request.get('/api/admin/tickets')).status()).toBe(403)
+    await expectApi('注册客服', staff.request.post('/api/auth/register', {headers, data: agent}))
+    await expectApi('检查管理权限', staff.request.get('/api/admin/tickets'), 403)
     const paths: string[] = []
     staff.on('request', req => {
       const path = new URL(req.url()).pathname
@@ -65,12 +63,12 @@ test('管理员授予和撤销客服，客服只处理工单并查看关联进�
       await dialog.getByRole('textbox').fill(reason)
       await confirm.click()
       await expect(dialog).toBeHidden()
-      expect((await staff.request.get('/api/me')).status()).toBe(401)
+      await expectApi('检查登录状态', staff.request.get('/api/me'), 401)
     }
     await change('授予客服')
     await expect(row).toContainText('· 客服')
-    expect((await staff.request.post('/api/auth/login', {headers, data: agent})).ok()).toBe(true)
-    expect((await staff.request.get('/api/admin/users')).status()).toBe(403)
+    await expectApi('登录客服', staff.request.post('/api/auth/login', {headers, data: agent}))
+    await expectApi('检查管理权限', staff.request.get('/api/admin/users'), 403)
     await staff.goto('/admin')
     const workspace = staff.getByRole('link', {name: '客服工作台'})
     await expect(staff.getByRole('heading', {name: '客服工作台'})).toBeVisible()
@@ -108,8 +106,8 @@ test('管理员授予和撤销客服，客服只处理工单并查看关联进�
     await button(staff, '刷新').click()
     await expect(staff.getByRole('heading', {name: '登录后查看账户信息'})).toBeVisible()
     await expect(staff.getByText('已确认订阅生效。')).toHaveCount(0)
-    expect((await staff.request.post('/api/auth/login', {headers, data: agent})).ok()).toBe(true)
-    expect((await staff.request.get('/api/admin/tickets')).status()).toBe(403)
+    await expectApi('登录客服', staff.request.post('/api/auth/login', {headers, data: agent}))
+    await expectApi('检查管理权限', staff.request.get('/api/admin/tickets'), 403)
     await staff.reload()
     await expect(staff.getByText('此页面仅限管理员使用。')).toBeVisible()
     await expect(workspace).toHaveCount(0)

@@ -6,7 +6,8 @@
 
 import { expect, test, type Page } from '@playwright/test'
 import { randomUUID } from 'node:crypto'
-import type { Subscription, UsageInput } from '../src/api/client'
+import type { Order, Subscription, UsageInput } from '../src/api/client'
+import { expectApi } from './api-check'
 
 function button(page: Page, name: string) {
   return page.getByRole('button', {name, exact: true})
@@ -17,19 +18,18 @@ test('管理员模拟累计流量采集，回退整批不计，耗尽提醒后�
   const password = process.env.SUBKITE_TEST_ADMIN_PASSWORD
   test.skip(!email || !password, '隔离测试管理员未配置')
   const headers = {'X-Requested-With': 'XMLHttpRequest'}
-  expect((await page.request.post('/api/auth/login', {headers, data: {email, password}})).ok()).toBe(true)
+  await expectApi('登录管理员', page.request.post('/api/auth/login', {headers, data: {email, password}}))
   const customer = await browser.newContext({baseURL})
   try {
     const buyer = await customer.newPage()
     const data = {email: randomUUID() + '@example.test', password: randomUUID()}
-    expect((await buyer.request.post('/api/auth/register', {headers, data})).ok()).toBe(true)
-    const order = await buyer.request.post('/api/orders', {headers, data: {kind: 'purchase', planId: 'duo', requestId: randomUUID()}})
-    expect(order.ok()).toBe(true)
-    const payment = await buyer.request.post('/api/orders/' + (await order.json()).id + '/pay', {headers})
-    expect(payment.ok()).toBe(true)
-    const {subscriptionId} = await payment.json()
+    await expectApi('注册用户', buyer.request.post('/api/auth/register', {headers, data}))
+    const {id} = await expectApi<Order>('创建订单', buyer.request.post('/api/orders', {
+      headers, data: {kind: 'purchase', planId: 'duo', requestId: randomUUID()},
+    }))
+    const {subscriptionId} = await expectApi<Order>('模拟付款', buyer.request.post('/api/orders/' + id + '/pay', {headers}))
     const current = async () => {
-      const rows: Subscription[] = await (await buyer.request.get('/api/subscriptions')).json()
+      const rows = await expectApi<Subscription[]>('查询订阅', buyer.request.get('/api/subscriptions'))
       return rows.find(s => s.id === subscriptionId)!
     }
     await expect.poll(async () => (await current())?.status).toBe('active')

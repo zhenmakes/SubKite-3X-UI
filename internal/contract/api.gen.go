@@ -196,6 +196,35 @@ type AuditEntry struct {
 	Subject   string `json:"subject"`
 }
 
+// AuditPage defines model for AuditPage.
+type AuditPage struct {
+	Items []AuditEntry `json:"items"`
+
+	// NextBefore 最后一页为空字符串
+	NextBefore string `json:"nextBefore"`
+}
+
+// AuditSearchInput defines model for AuditSearchInput.
+type AuditSearchInput struct {
+	// Action 完整操作码
+	Action *string `json:"action,omitempty"`
+
+	// Before 上一页返回的 nextBefore
+	Before *string `json:"before,omitempty"`
+
+	// From RFC3339 起始时间，包含
+	From *string `json:"from,omitempty"`
+
+	// Query 搜索操作码、对象、操作人邮箱或详情，按普通文本匹配
+	Query *string `json:"query,omitempty"`
+
+	// Subject 完整对象标识
+	Subject *string `json:"subject,omitempty"`
+
+	// Until RFC3339 结束时间，不包含
+	Until *string `json:"until,omitempty"`
+}
+
 // BrowserSession defines model for BrowserSession.
 type BrowserSession struct {
 	CreatedAt string `json:"createdAt"`
@@ -877,6 +906,9 @@ type ListTicketsParams struct {
 	Status *string `form:"status,omitempty" json:"status,omitempty"`
 }
 
+// SearchAuditJSONRequestBody defines body for SearchAudit for application/json ContentType.
+type SearchAuditJSONRequestBody = AuditSearchInput
+
 // CreateLineJSONRequestBody defines body for CreateLine for application/json ContentType.
 type CreateLineJSONRequestBody = LineInput
 
@@ -969,6 +1001,9 @@ type ServerInterface interface {
 	// AdminAudit 查看最近 100 条审计记录
 	// (GET /api/admin/audit)
 	AdminAudit(w http.ResponseWriter, r *http.Request)
+	// SearchAudit 按条件筛选管理员审计历史，按编号倒序分页
+	// (POST /api/admin/audit/search)
+	SearchAudit(w http.ResponseWriter, r *http.Request)
 	// AdminLines 查询线路、面板映射与引用套餐数
 	// (GET /api/admin/lines)
 	AdminLines(w http.ResponseWriter, r *http.Request)
@@ -1160,6 +1195,12 @@ type Unimplemented struct{}
 // AdminAudit 查看最近 100 条审计记录
 // (GET /api/admin/audit)
 func (_ Unimplemented) AdminAudit(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// SearchAudit 按条件筛选管理员审计历史，按编号倒序分页
+// (POST /api/admin/audit/search)
+func (_ Unimplemented) SearchAudit(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -1543,6 +1584,20 @@ func (siw *ServerInterfaceWrapper) AdminAudit(w http.ResponseWriter, r *http.Req
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.AdminAudit(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// SearchAudit operation middleware
+func (siw *ServerInterfaceWrapper) SearchAudit(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.SearchAudit(w, r)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -3193,6 +3248,9 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 	})
 	r.Group(func(r chi.Router) {
 		r.Post(options.BaseURL+"/api/admin/plans/{id}", wrapper.UpdatePlan)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/api/admin/audit/search", wrapper.SearchAudit)
 	})
 	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/api/admin/audit", wrapper.AdminAudit)

@@ -6,7 +6,8 @@
 
 import { expect, test, type Page } from '@playwright/test'
 import { randomUUID } from 'node:crypto'
-import type { Subscription, TicketDetail, TicketInput, TicketReply } from '../src/api/client'
+import type { Order, Subscription, TicketDetail, TicketInput, TicketReply } from '../src/api/client'
+import { expectApi } from './api-check'
 
 function button(page: Page, name: string) {
   return page.getByRole('button', {name, exact: true})
@@ -25,15 +26,13 @@ test('订单和订阅可发起工单，客服回复、结单后从通知查看�
   test.skip(!email || !password, '隔离测试管理员未配置')
   const headers = {'X-Requested-With': 'XMLHttpRequest'}
   const data = {email: randomUUID() + '@example.test', password: randomUUID()}
-  expect((await page.request.post('/api/auth/register', {headers, data})).ok()).toBeTruthy()
-  const order = await page.request.post('/api/orders', {headers, data: {kind: 'purchase', planId: 'duo', requestId: randomUUID()}})
-  expect(order.ok()).toBeTruthy()
-  const {id} = await order.json()
-  const payment = await page.request.post('/api/orders/' + id + '/pay', {headers})
-  expect(payment.ok()).toBeTruthy()
-  const {subscriptionId} = await payment.json()
+  await expectApi('注册用户', page.request.post('/api/auth/register', {headers, data}))
+  const {id} = await expectApi<Order>('创建订单', page.request.post('/api/orders', {
+    headers, data: {kind: 'purchase', planId: 'duo', requestId: randomUUID()},
+  }))
+  const {subscriptionId} = await expectApi<Order>('模拟付款', page.request.post('/api/orders/' + id + '/pay', {headers}))
   await expect.poll(async () => {
-    const list: Subscription[] = await (await page.request.get('/api/subscriptions')).json()
+    const list = await expectApi<Subscription[]>('查询订阅', page.request.get('/api/subscriptions'))
     return list.find(sub => sub.id === subscriptionId)?.status
   }).toBe('active')
 
@@ -52,7 +51,7 @@ test('订单和订阅可发起工单，客服回复、结单后从通知查看�
 
   const staff = await browser.newContext({baseURL})
   try {
-    expect((await staff.request.post('/api/auth/login', {headers, data: {email, password}})).ok()).toBeTruthy()
+    await expectApi('登录管理员', staff.request.post('/api/auth/login', {headers, data: {email, password}}))
     const admin = await staff.newPage()
     await admin.goto('/admin')
     await button(admin, '工单管理').click()

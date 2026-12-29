@@ -38,10 +38,13 @@ test('首次安装校验密码，自动进入后台，刷新后不再显示向�
       return route.fulfill({json: {...initial, initialized: installed, webSetupAllowed: !installed}})
     }
     if (path === '/api/me') return route.fulfill({json: admin})
-    if (path === '/api/admin/audit') return route.fulfill({json: [{
-      id: '1', subject: admin.id, actor: admin.email, createdAt: new Date().toISOString(),
-      action: 'admin.created', detail: 'web',
-    } satisfies components['schemas']['AuditEntry']]})
+    if (path === '/api/admin/audit' || path === '/api/admin/audit/search') {
+      const items = [{
+        id: '1', subject: admin.id, actor: admin.email, createdAt: new Date().toISOString(),
+        action: 'admin.created', detail: 'web',
+      } satisfies components['schemas']['AuditEntry']]
+      return route.fulfill({json: path.endsWith('/search') ? {items, nextBefore: ''} : items})
+    }
     if (path === '/api/admin/overview') return route.fulfill({json: {
       database: 'sqlite', users: 0, disabledUsers: 0, orders: 0, paidOrders: 0, revenueMinor: '0',
       activeSubscriptions: 0, attentionOrders: 0, activePlans: 0,

@@ -36,6 +36,7 @@ export type Panel = Model['Panel']
 export type PanelInput = Model['PanelInput']
 export type PanelSnapshot = Model['PanelSnapshot']
 export type AuditEntry = Model['AuditEntry']
+export type AuditSearchInput = Model['AuditSearchInput']
 
 const api = createClient<paths>({
   credentials: 'same-origin',
@@ -338,6 +339,17 @@ export function useAudit(user: User) {
     queryKey: ['admin', user.id, 'audit'],
     queryFn: ({signal}) => unwrap(api.GET('/api/admin/audit', {signal})),
     staleTime: 0,
+  })
+}
+
+export function useAuditSearch(user: User, body?: AuditSearchInput) {
+  return useQuery({
+    queryKey: ['admin', user.id, 'audit', 'search', body],
+    enabled: user.role === 'admin' && !!body,
+    queryFn: ({signal}) => unwrap(api.POST('/api/admin/audit/search', {body: body!, signal})),
+    staleTime: 0,
+    gcTime: 0,
+    refetchOnWindowFocus: false,
   })
 }
 

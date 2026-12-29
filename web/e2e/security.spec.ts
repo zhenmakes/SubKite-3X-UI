@@ -7,6 +7,7 @@
 import { expect, test, type Page } from '@playwright/test'
 import { randomUUID } from 'node:crypto'
 import type { BrowserSession } from '../src/api/client'
+import { expectApi, type SessionCheck } from './api-check'
 
 async function fillPassword(page: Page, label: string, password: string) {
   try { await page.getByLabel(label, {exact: true}).fill(password, {timeout: 5000}) }
@@ -22,16 +23,14 @@ test('退出指定及其他会话，改密后仅当前浏览器保持登录并�
   const button = (name: string) => page.getByRole('button', {name, exact: true})
   const entry = page.getByRole('link', {name: '账户安全', exact: true})
   const sessions = page.getByRole('region', {name: '登录会话'}).getByRole('article')
-  const current = async () => {
-    const response = await page.request.get('/api/me/sessions')
-    expect(response.ok()).toBe(true)
-    const list: BrowserSession[] = await response.json()
+  const current = async (check: SessionCheck) => {
+    const list = await expectApi<BrowserSession[]>(check, page.request.get('/api/me/sessions'))
     return list.find(session => session.current)?.id
   }
   try {
-    expect((await page.request.post('/api/auth/register', {headers, data: {email, password}})).ok()).toBe(true)
-    expect((await signIn(password)).ok()).toBe(true)
-    const original = await current()
+    await expectApi('注册用户', page.request.post('/api/auth/register', {headers, data: {email, password}}))
+    await expectApi('登录其他设备', signIn(password))
+    const original = await current('首次查询会话')
     expect(!!original).toBe(true)
     await page.goto('/')
     await entry.press('Enter')
@@ -48,8 +47,8 @@ test('退出指定及其他会话，改密后仅当前浏览器保持登录并�
       await expect(page.getByRole('dialog')).toBeHidden()
       await expect(sessions).toHaveCount(1)
       await expect(button('退出其他会话')).toBeDisabled()
-      expect((await other.request.get('/api/me')).status()).toBe(401)
-      expect((await signIn(password)).ok()).toBe(true)
+      await expectApi('检查登录状态', other.request.get('/api/me'), 401)
+      await expectApi('登录其他设备', signIn(password))
       await button('刷新').click()
       await expect(sessions).toHaveCount(2)
     }
@@ -61,8 +60,8 @@ test('退出指定及其他会话，改密后仅当前浏览器保持登录并�
     await fillPassword(page, '确认新密码', newPassword)
     await button('保存新密码').click()
     await expect(page.getByRole('alert')).toHaveText('当前密码不正确')
-    expect(await current() === original).toBe(true)
-    expect((await other.request.get('/api/me')).ok()).toBe(true)
+    expect(await current('改密失败后查询会话') === original).toBe(true)
+    await expectApi('检查登录状态', other.request.get('/api/me'))
     await fillPassword(page, '当前密码', password)
     await button('保存新密码').click()
     await expect(page.getByText(/密码已更新/)).toBeVisible()
@@ -70,11 +69,11 @@ test('退出指定及其他会话，改密后仅当前浏览器保持登录并�
     const cleared = await page.locator('input[type=password]').evaluateAll(inputs =>
       inputs.length === 3 && inputs.every(input => !(input as HTMLInputElement).value))
     expect(cleared).toBe(true)
-    const renewed = await current()
+    const renewed = await current('改密成功后查询会话')
     expect(!!renewed && renewed !== original).toBe(true)
-    expect((await other.request.get('/api/me')).status()).toBe(401)
-    expect((await signIn(password)).status()).toBe(401)
-    expect((await signIn(newPassword)).ok()).toBe(true)
+    await expectApi('检查登录状态', other.request.get('/api/me'), 401)
+    await expectApi('登录其他设备', signIn(password), 401)
+    await expectApi('登录其他设备', signIn(newPassword))
     await page.getByRole('link', {name: /站内通知/}).click()
     await page.getByRole('article', {name: '登录密码已修改'}).getByRole('link', {name: '查看账户安全'}).click()
     await expect(sessions).toHaveCount(2)

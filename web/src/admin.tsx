@@ -5,16 +5,16 @@
 // Anthropic, PBC or any other Excluded Party.  There is NO WARRANTY.
 
 import { useState, type ReactNode } from 'react'
-import type { ColumnDef } from '@tanstack/react-table'
 import {
   Activity, ArrowUpRight, Boxes, ChartPie, Database, Layers3, ListChecks, MessagesSquare, ReceiptText, Route,
   ScanSearch, Server, Settings2, Users, Wallet,
 } from 'lucide-react'
 import {
-  useAudit, useOrders, useOverview, type AuditEntry, type Order, type User,
+  useAudit, useOrders, useOverview, type Order, type User,
 } from './api/client'
-import { dateTime, money, statusText } from './domain'
-import { Records, RecordItem } from './records'
+import { dateTime, money } from './domain'
+import { actionNames } from './audit-input'
+import { AuditLog } from './audit'
 import { Failure, Loader, Notice } from './ui'
 import { ManagePlans, ManageUsers } from './management'
 import { ManageLines } from './lines'
@@ -144,24 +144,6 @@ function OrderBreakdown({user}: {user: User}) {
   </div>
 }
 
-const actionNames: Record<string, string> = {
-  'payment.checking': '开始付款核对', 'payment.returned': '模拟退回异常款项',
-  'usage.accepted': '计入模拟用量', 'usage.regression': '模拟计数回退',
-  'ticket.created': '新建工单', 'ticket.replied': '回复工单', 'ticket.closed': '关闭工单',
-  'account.password': '修改登录密码', 'session.revoke': '退出指定会话', 'session.revoke_others': '退出其他会话',
-  'line.created': '新建线路', 'line.updated': '修改线路', 'line.removed': '移除线路',
-  'panel.created': '添加面板', 'panel.updated': '修改面板', 'panel.removed': '移除面板', 'panel.checked': '测试面板连接',
-  'settings.updated': '修改系统设置',
-  'admin.created': '创建管理员',
-  'user.disabled': '禁用用户', 'user.enabled': '启用用户',
-  'user.support_granted': '授予客服权限', 'user.support_revoked': '撤销客服权限',
-  'plan.created': '新建套餐', 'plan.updated': '修改套餐', 'plan.published': '上架套餐', 'plan.unpublished': '下架套餐',
-  'subscription.pause': '暂停订阅', 'subscription.resume': '恢复订阅', 'subscription.link_issued': '签发订阅链接',
-  'subscription.link_revoked': '撤销订阅链接',
-  'delivery.partial': statusText.partial, 'delivery.failed': '交付失败', 'delivery.delivered': '完成交付', 'delivery.retry': '重新交付',
-  'order.created': '创建订单', 'order.cancelled': '取消订单', 'payment.review': '收款待核对', 'payment.applied': '模拟付款入账',
-}
-
 function RecentEvents({user}: {user: User}) {
   const {data, error, refetch} = useAudit(user)
   if (error) return <Failure error={error} retry={refetch}/>
@@ -172,26 +154,4 @@ function RecentEvents({user}: {user: User}) {
     <span title={event.actor}>{event.actor || '系统'}</span>
     <time dateTime={event.createdAt}>{dateTime(event.createdAt)}</time>
   </li>)}</ol>
-}
-
-function AuditLog({user}: {user: User}) {
-  const {data, error, refetch} = useAudit(user)
-  if (error) return <Failure error={error} retry={refetch}/>
-  if (!data) return <Loader/>
-  const columns: ColumnDef<AuditEntry>[] = [
-    {header: '操作 / 对象编号', id: 'item',
-      accessorFn: e => [e.action, actionNames[e.action], e.subject].join(' '),
-      cell: ({row: {original: e}}) => <RecordItem name={actionNames[e.action] ?? e.action} id={e.subject}/>},
-    {header: '操作人', accessorFn: e => e.actor || '系统'},
-    {header: '时间', accessorFn: e => dateTime(e.createdAt)},
-    {header: '操作原因或详情', accessorFn: e => {
-      if (e.action === 'admin.created' && e.detail === 'web') return '网页安装向导'
-      if (e.action === 'admin.created' && e.detail === 'cli') return '命令行'
-      if (e.action.startsWith('ticket.')) return e.detail === 'staff' ? '客服操作' : '用户操作'
-      return e.detail || '—'
-    }},
-  ]
-  return <div className="audit-log">
-    <Records rows={data} columns={columns} placeholder="搜索最近 100 条操作记录" label="审计日志"/>
-  </div>
 }

@@ -827,6 +827,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/admin/audit/search": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 按条件筛选管理员审计历史，按编号倒序分页 */
+        post: operations["SearchAudit"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/admin/audit": {
         parameters: {
             query?: never;
@@ -1332,6 +1349,25 @@ export interface components {
         OrderEventPage: {
             items: components["schemas"]["OrderEvent"][];
             /** @description 更早一页的 before，末页为空字符串 */
+            nextBefore: string;
+        };
+        AuditSearchInput: {
+            /** @description 搜索操作码、对象、操作人邮箱或详情，按普通文本匹配 */
+            query?: string;
+            /** @description 完整操作码 */
+            action?: string;
+            /** @description 完整对象标识 */
+            subject?: string;
+            /** @description RFC3339 起始时间，包含 */
+            from?: string;
+            /** @description RFC3339 结束时间，不包含 */
+            until?: string;
+            /** @description 上一页返回的 nextBefore */
+            before?: string;
+        };
+        AuditPage: {
+            items: components["schemas"]["AuditEntry"][];
+            /** @description 最后一页为空字符串 */
             nextBefore: string;
         };
         Order: {
@@ -2679,6 +2715,31 @@ export interface operations {
         responses: {
             200: components["responses"]["PlanSaved"];
             409: components["responses"]["ApiError"];
+            default: components["responses"]["ApiError"];
+        };
+    };
+    SearchAudit: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AuditSearchInput"];
+            };
+        };
+        responses: {
+            /** @description 匹配的操作记录，每页最多 20 条 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AuditPage"];
+                };
+            };
             default: components["responses"]["ApiError"];
         };
     };
