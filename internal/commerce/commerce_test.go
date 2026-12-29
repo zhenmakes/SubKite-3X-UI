@@ -13,6 +13,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"strings"
 	"testing"
 	"time"
 
@@ -93,6 +94,30 @@ func count(t *testing.T, s *Service, table string, want int) {
 	require.Equal(t, want, n, table)
 }
 
+func checkNotifications(t *testing.T, pool *db.DB, order store.Order, want ...string) {
+	t.Helper()
+	rows, err := pool.QueryContext(t.Context(), "SELECT owner_id,kind,resource_id,label,read_at IS NULL FROM notifications")
+	require.NoError(t, err)
+	defer rows.Close()
+	var got []string
+	for rows.Next() {
+		var owner, kind, id, label string
+		var unread bool
+		require.NoError(t, rows.Scan(&owner, &kind, &id, &label, &unread))
+		require.Equal(t, order.OwnerID, owner)
+		require.Equal(t, order.PlanName, label)
+		require.True(t, unread)
+		if strings.HasPrefix(kind, "subscription.") {
+			require.Equal(t, order.SubscriptionID.String, id)
+		} else {
+			require.Equal(t, order.ID, id)
+		}
+		got = append(got, kind)
+	}
+	require.NoError(t, rows.Err())
+	require.ElementsMatch(t, want, got)
+}
+
 func TestAtomicityAndConcurrency(t *testing.T) { testdb.Each(t, checkAtomicityAndConcurrency) }
 func checkAtomicityAndConcurrency(t *testing.T, pool *db.DB) {
 	s, u, _ := setup(t, pool)
@@ -109,12 +134,12 @@ func checkAtomicityAndConcurrency(t *testing.T, pool *db.DB) {
 	require.NoError(t, e)
 	_, e = s.Pay(ctx, o.ID, u)
 	require.Error(t, e)
-	for _, name := range []string{"entitlements", "subscriptions", "payment_events", "delivery_tasks", "river_job"} {
+	for _, name := range []string{"entitlements", "subscriptions", "payment_events", "delivery_tasks", "river_job", "notifications"} {
 		count(t, s, name, 0)
 	}
 	_, e = s.pool.ExecContext(ctx, restore)
 	require.NoError(t, e)
-	_, e = s.pool.ExecContext(ctx, "UPDATE plans SET price_minor=299,days=7,active=false")
+	_, e = s.pool.ExecContext(ctx, "UPDATE plans SET name='changed',price_minor=299,days=7,active=false")
 	require.NoError(t, e)
 	ch := make(chan error, 12)
 	for i := 0; i < cap(ch); i++ {
@@ -132,6 +157,7 @@ func checkAtomicityAndConcurrency(t *testing.T, pool *db.DB) {
 	for _, name := range []string{"entitlements", "subscriptions", "payment_events", "delivery_tasks", "river_job"} {
 		count(t, s, name, 1)
 	}
+	checkNotifications(t, pool, o, "payment.applied")
 }
 
 func TestPartialRecoveryAndReplay(t *testing.T) { testdb.Each(t, checkPartialRecoveryAndReplay) }
@@ -194,12 +220,69 @@ func checkSignedReceipts(t *testing.T, pool *db.DB) {
 	_, e = s.Receive(ctx, append(raw, ' '), sig)
 	require.ErrorIs(t, e, ErrSignature)
 	count(t, s, "payment_events", 0)
+	checkNotifications(t, pool, o)
 	for i := 0; i < 2; i++ {
 		got, e := s.Receive(ctx, raw, sig)
 		require.NoError(t, e)
 		require.Equal(t, "review", got.Status)
 	}
 	count(t, s, "payment_events", 1)
+	// A distinct transaction is recorded for review, with only one
+	// payment.review notification for the order.
+	receipt.Transaction = "sandbox-2"
+	raw, e = json.Marshal(receipt)
+	require.NoError(t, e)
+	_, e = s.Receive(ctx, raw, hex.EncodeToString(sign(s.key, raw)))
+	require.NoError(t, e)
+	count(t, s, "payment_events", 2)
 	count(t, s, "river_job", 0)
 	count(t, s, "subscriptions", 0)
+	checkNotifications(t, pool, o, "payment.review")
+}
+
+func TestSubscriptionNotifications(t *testing.T) {
+	testdb.Each(t, func(t *testing.T, pool *db.DB) {
+		ctx := t.Context()
+		s, user, _ := setup(t, pool)
+		admin := uuid.NewString()
+		execFixture(t, pool, "INSERT INTO users(id,email,password_hash,role) VALUES ($1,'admin@example.test','locked','admin')", admin)
+		o, err := s.Create(ctx, Purchase{Owner: user, Kind: "purchase", Request: rand.Text(), Plan: "duo"})
+		require.NoError(t, err)
+		o, err = s.Pay(ctx, o.ID, user)
+		require.NoError(t, err)
+		require.NoError(t, s.deliver(ctx, Deliver{Order: o.ID, Version: 1}))
+		id := o.SubscriptionID.String
+		// Failure to persist the notification must roll back the link hash.
+		fail := "ALTER TABLE notifications ADD CONSTRAINT fail_link CHECK (kind <> 'subscription.link')"
+		restore := "ALTER TABLE notifications DROP CONSTRAINT fail_link"
+		if pool.SQLite() {
+			fail = `CREATE TRIGGER fail_link BEFORE INSERT ON notifications WHEN NEW.kind='subscription.link'
+			  BEGIN SELECT RAISE(ABORT,'test failure'); END`
+			restore = "DROP TRIGGER fail_link"
+		}
+		execFixture(t, pool, fail)
+		_, err = s.Issue(ctx, user, id)
+		require.Error(t, err)
+		execFixture(t, pool, restore)
+		sub, err := store.New(pool).FindSubscription(ctx, id)
+		require.NoError(t, err)
+		require.Empty(t, sub.LinkHash)
+		want := []string{"payment.applied", "delivery.delivered"}
+		checkNotifications(t, pool, o, want...)
+
+		for range 2 {
+			_, err = s.Issue(ctx, user, id)
+			require.NoError(t, err)
+			_, err = s.Pause(ctx, admin, id, "private operations note", true)
+			require.NoError(t, err)
+			_, err = s.Pause(ctx, admin, id, "duplicate action", true)
+			require.ErrorIs(t, err, ErrConflict)
+			_, err = s.Issue(ctx, user, id)
+			require.ErrorIs(t, err, ErrDisabled)
+			_, err = s.Pause(ctx, admin, id, "private resolution note", false)
+			require.NoError(t, err)
+			want = append(want, "subscription.link", "subscription.pause", "subscription.resume")
+			checkNotifications(t, pool, o, want...)
+		}
+	})
 }

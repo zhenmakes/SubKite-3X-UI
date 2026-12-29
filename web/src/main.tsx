@@ -8,10 +8,10 @@ import { lazy, StrictMode, Suspense, useEffect } from 'react'
 import { createRoot } from 'react-dom/client'
 import { QueryClientProvider, useMutation } from '@tanstack/react-query'
 import { createRootRoute, createRoute, createRouter, lazyRouteComponent, Link, Outlet, RouterProvider, useRouterState } from '@tanstack/react-router'
-import { BookOpen, FlaskConical, Layers3, LayoutGrid, LogOut, ReceiptText, ShieldCheck } from 'lucide-react'
+import { Bell, BookOpen, FlaskConical, Layers3, LayoutGrid, LogOut, ReceiptText, ShieldCheck } from 'lucide-react'
 import '@fontsource-variable/inter'
 import './style.css'
-import { operations, query, setSession, useSession, useSetup, useSite } from './api/client'
+import { operations, query, setSession, useSession, useSetup, useSite, useUnreadCount, type User } from './api/client'
 import { PlansPage, GuidePage } from './plans'
 import { Button, Failure, Legal, Loader, SiteLogo } from './ui'
 import { hide, show, useOverlay } from './overlay'
@@ -31,6 +31,16 @@ function Startup() {
     <Setup status={data} retry={() => void refetch()} checking={isFetching}/>
   </Suspense>
   return <Layout/>
+}
+
+function NotificationLink({user}: {user: User}) {
+  const {data, error} = useUnreadCount(user)
+  const count = data?.unreadCount ?? 0
+  const title = error ? '站内通知，未读数暂不可用' : count ? '站内通知，' + count + ' 条未读' : '站内通知'
+  return <Link to="/notifications" className="notification-link" title={title} aria-label={title}>
+    <Bell size={18} aria-hidden/><span>站内通知</span>
+    {count > 0 && <strong>{count > 99 ? '99+' : count}</strong>}
+  </Link>
 }
 
 function Header({workspace}: {workspace: boolean}) {
@@ -57,15 +67,18 @@ function Header({workspace}: {workspace: boolean}) {
         {user?.role === 'admin' && <Link to="/admin"><ShieldCheck/>运营管理</Link>}
       </nav>
       <div className="session">
-        <ThemePicker placement={workspace ? 'sidebar' : 'header'}/>
-        {user ? <>
-          <span className="avatar">{user.email.slice(0,1).toUpperCase()}</span>
-          <span className="account-name" title={user.email}>{user.email}</span>
-          <button className="logout" title="退出登录" aria-label="退出登录" disabled={logout.isPending} onClick={() => logout.mutate()}><LogOut size={16}/></button>
-        </> : !isPending && <>
-          <Button variant="plain" onClick={() => show({view: 'auth', mode: 'login'})}>登录</Button>
-          {site?.registrationEnabled && <Button onClick={() => show({view: 'auth', mode: 'register'})}>注册</Button>}
-        </>}
+        {user && <NotificationLink user={user}/>}
+        <div className="session-controls">
+          <ThemePicker placement={workspace ? 'sidebar' : 'header'}/>
+          {user ? <>
+            <span className="avatar">{user.email.slice(0,1).toUpperCase()}</span>
+            <span className="account-name" title={user.email}>{user.email}</span>
+            <button className="logout" title="退出登录" aria-label="退出登录" disabled={logout.isPending} onClick={() => logout.mutate()}><LogOut size={16}/></button>
+          </> : !isPending && <>
+            <Button variant="plain" onClick={() => show({view: 'auth', mode: 'login'})}>登录</Button>
+            {site?.registrationEnabled && <Button onClick={() => show({view: 'auth', mode: 'register'})}>注册</Button>}
+          </>}
+        </div>
       </div>
     </div>
     {error && <div className="logout-error"><Failure error={error} retry={refetch}/></div>}
@@ -76,7 +89,7 @@ function Header({workspace}: {workspace: boolean}) {
 function Layout() {
   const {data: user} = useSession()
   const path = useRouterState({select: state => state.location.pathname})
-  const workspace = !!user && ['/subscriptions', '/orders', '/admin'].includes(path.replace(/\/$/, ''))
+  const workspace = !!user && ['/subscriptions', '/orders', '/admin', '/notifications'].includes(path.replace(/\/$/, ''))
   const hasOverlay = useOverlay(s => s.overlay !== null)
   return <div className={workspace ? 'shell workspace' : 'shell'}>
     <Header workspace={workspace}/>
@@ -104,6 +117,7 @@ const router = createRouter({
     createRoute({getParentRoute: () => rootRoute, path: '/', component: PlansPage}),
     createRoute({getParentRoute: () => rootRoute, path: '/subscriptions', component: () => <Account page="subscriptions"/>}),
     createRoute({getParentRoute: () => rootRoute, path: '/orders', component: () => <Account page="orders"/>}),
+    createRoute({getParentRoute: () => rootRoute, path: '/notifications', component: () => <Account page="notifications"/>}),
     createRoute({getParentRoute: () => rootRoute, path: '/admin', component: () => <Account page="admin"/>}),
     createRoute({getParentRoute: () => rootRoute, path: '/guide', component: GuidePage}),
   ]),

@@ -1,0 +1,65 @@
+/*
+SubKite  Copyright (C) 2026  zhenmakes
+Licensed under AGPLNC-1.0 (PerryLink edition, revised 2026-12-21;
+LicenseRef-PerryLink-AGPLNC-1.0).
+See LICENSE and NOTICE for the full terms.  No license is granted to
+Anthropic, PBC or any other Excluded Party.  There is NO WARRANTY.
+*/
+
+@layer components {
+  .inbox {
+    --pad: clamp(16px, 2.2cqi, 24px);
+    display: grid; grid-template-columns: minmax(0, 1fr); gap: 15px;
+    font-size: 13px; font-variant-numeric: tabular-nums;
+  }
+  .inbox-tools, .inbox-switch, .inbox-switch button, .notification header {
+    display: flex; align-items: center; gap: 8px;
+  }
+  .inbox-tools { justify-content: space-between; flex-wrap: wrap }
+  .inbox-switch {
+    gap: 2px; border-radius: 9px; padding: 3px; background: var(--raised); border: 1px solid var(--border);
+  }
+  .inbox-switch button { min-height: 29px; padding-inline: 13px; border-radius: 6px; font-weight: 500; color: var(--muted) }
+  .inbox-switch button:hover { color: var(--text) }
+  .inbox-switch button[aria-pressed=true] { background: var(--panel); box-shadow: var(--shadow); color: var(--text) }
+  .inbox-switch button span { color: var(--accent); font-size: 12px; font-weight: 600 }
+  .inbox-feed li + li, .inbox-feed footer { border-top: 1px solid var(--border) }
+  .inbox-feed footer { padding-block: 10px; text-align: center }
+  .inbox-feed > .notice { margin: 0 var(--pad) var(--pad) }
+  .notification {
+    display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: start;
+    gap: 14px; padding: 18px var(--pad) 13px; outline-offset: -3px;
+  }
+  .notification-icon {
+    display: grid; place-items: center; height: 33px; width: 33px; border-radius: 9px;
+    color: var(--accent); background: color-mix(in srgb, currentColor 10%, transparent);
+  }
+  .notification-icon.attention { color: var(--warn) }
+  .notification-icon.success { color: var(--ok) }
+  .notification[data-read=true] .notification-icon { color: var(--muted) }
+  .notification header { min-height: 22px; flex-wrap: wrap; gap: 3px 10px }
+  .notification h2 { font-size: 15px; font-weight: 600 }
+  .notification header span, .notification time { font-size: 12px; color: var(--muted) }
+  .notification[data-read=false] header span { color: var(--accent); display: flex; align-items: center; gap: 5px }
+  .notification[data-read=false] header span::before {
+    content: ""; width: 6px; height: 6px; border-radius: 50%; background: var(--brand-bright);
+  }
+  .notification time { margin-left: auto }
+  .notification p { line-height: 1.75; color: var(--muted); overflow-wrap: anywhere; margin: 4px 0 6px }
+  .notification strong { color: var(--text); font-weight: 500 }
+  .notification .actions { gap: 20px }
+  .notification .actions > * { min-height: 28px }
+  @container account (max-width: 540px) {
+    .notification { gap: 10px; padding: 15px 13px 10px }
+    .notification-icon { width: 28px; height: 28px; border-radius: 7px }
+    .notification h2 { font-size: 14px }
+    .notification time { margin-left: 0; width: 100% }
+    .notification .actions > * { min-height: 34px }
+    .inbox-switch button { min-height: 32px; padding-inline: 9px; gap: 6px }
+    .inbox-tools .btn { min-height: 36px }
+  }
+  @container account (max-width: 345px) {
+    .inbox-tools .btn, .inbox-switch button { padding-inline: 7px; font-size: 12px }
+    .notification .actions { gap: 14px }
+  }
+}

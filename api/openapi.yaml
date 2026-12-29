@@ -188,6 +188,67 @@ paths:
           $ref: '#/components/responses/ApiError'
         default:
           $ref: '#/components/responses/ApiError'
+  /api/notifications:
+    get:
+      operationId: ListNotifications
+      summary: 按新到旧返回本人最近 20 条通知，支持游标与未读筛选
+      parameters:
+        - name: before
+          in: query
+          schema: {type: string, pattern: '^[1-9][0-9]{0,18}$'}
+          description: 原样传入上页的非空 nextBefore，不含该条
+        - name: unread
+          in: query
+          schema: {type: boolean}
+          description: 只查询未读消息，默认包含已读
+      responses:
+        '200':
+          description: 本人的站内通知及全局未读总数
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/NotificationPage'
+        default:
+          $ref: '#/components/responses/ApiError'
+  /api/notifications/unread:
+    get:
+      operationId: UnreadNotifications
+      summary: 查询本人未读通知总数
+      responses:
+        '200':
+          description: 未读总数
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UnreadCount'
+        default:
+          $ref: '#/components/responses/ApiError'
+  /api/notifications/{id}/read:
+    post:
+      operationId: ReadNotification
+      summary: 标记本人的单条通知为已读，重复请求不改变已读时间
+      parameters:
+        - $ref: '#/components/parameters/ResourceID'
+      responses:
+        '200':
+          $ref: '#/components/responses/NotificationRead'
+        default:
+          $ref: '#/components/responses/ApiError'
+  /api/notifications/read-all:
+    post:
+      operationId: ReadAllNotifications
+      summary: 标记本人指定通知及更早的通知为已读
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ReadAllInput'
+      responses:
+        '200':
+          $ref: '#/components/responses/NotificationRead'
+        default:
+          $ref: '#/components/responses/ApiError'
   /api/orders:
     get:
       operationId: ListOrders
@@ -715,6 +776,12 @@ components:
       in: cookie
       name: subkite_session
   responses:
+    NotificationRead:
+      description: 通知阅读状态已保存
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Message'
     StatusChanged:
       description: 账号状态已更新
       content:
@@ -1115,6 +1182,37 @@ components:
           type: string
         status:
           type: string
+    Notification:
+      type: object
+      required: [id, kind, resourceId, label, createdAt, read]
+      properties:
+        id: {type: string}
+        kind: {type: string, description: 'payment.*、delivery.* 关联订单，subscription.* 关联订阅'}
+        resourceId: {type: string}
+        label: {type: string, description: 关联资源的公开显示名称}
+        createdAt: {type: string}
+        read: {type: boolean}
+    NotificationPage:
+      type: object
+      required: [items, unreadCount, nextBefore]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/Notification'
+        unreadCount: {type: integer, minimum: 0}
+        nextBefore: {type: string, description: 最后一页返回空字符串}
+    UnreadCount:
+      type: object
+      required: [unreadCount]
+      properties:
+        unreadCount: {type: integer, minimum: 0}
+    ReadAllInput:
+      type: object
+      additionalProperties: false
+      required: [throughId]
+      properties:
+        throughId: {type: string, pattern: '^[1-9][0-9]{0,18}$', description: 列表中最新一条通知的 ID}
     Order:
       type: object
       required: [id, kind, status, planName, amountMinor, currency, createdAt, payBefore, subscriptionId, lines]

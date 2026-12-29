@@ -41,7 +41,7 @@ export function dateTime(value: string) {
 
 export const kindText: Record<string, string> = { purchase: '新购', renew: '续费', topup: '加购流量' }
 export const statusText: Record<string, string> = {
-  pending: '待付款', paid: '已支付', processing: '交付中', partial: '部分开通',
+  pending: '待付款', paid: '已支付', processing: '交付中', partial: '交付待重试',
   failed: '交付失败', delivered: '已交付', cancelled: '已取消', expired: '已过期',
   review: '待核对', provisioning: '开通中', active: '使用中', exhausted: '流量已用尽',
   paused: '已暂停', ready: '已就绪',

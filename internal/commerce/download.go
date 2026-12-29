@@ -14,6 +14,7 @@ import (
 	"encoding/base64"
 	"time"
 
+	"subkite.local/subscriptions/internal/inbox"
 	"subkite.local/subscriptions/internal/lines"
 	"subkite.local/subscriptions/internal/store"
 )
@@ -51,6 +52,9 @@ func (s *Service) Issue(ctx context.Context, owner, id string) (string, error) {
 			return e
 		}
 		if _, e = tx.ExecContext(ctx, "UPDATE subscriptions SET link_hash=$2 WHERE id=$1", id, hash[:]); e != nil {
+			return e
+		}
+		if e = inbox.Add(ctx, tx, sub.OwnerID, "subscription.link", sub.ID, sub.PlanName); e != nil {
 			return e
 		}
 		return audit(ctx, tx, owner, id, "subscription.link_issued", "")

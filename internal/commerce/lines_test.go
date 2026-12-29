@@ -80,6 +80,7 @@ func TestPartialDeliveryRollbackAndExhaustedRetries(t *testing.T) {
 		require.Error(t, s.deliver(ctx, job))
 		execFixture(t, pool, restore)
 		count(t, s, "river_job", 1)
+		checkNotifications(t, pool, o, "payment.applied")
 		want := []lines.Item{
 			{Code: "JP", Name: "日本", Status: "pending"},
 			{Code: "US", Name: "美国", Status: "pending"},
@@ -97,6 +98,7 @@ func TestPartialDeliveryRollbackAndExhaustedRetries(t *testing.T) {
 		sub := checkProgress(t, pool, o.ID, "failed", want)
 		require.False(t, sub.ExpiresAt.Valid)
 		count(t, s, "river_job", 5)
+		checkNotifications(t, pool, o, "payment.applied", "delivery.partial", "delivery.failed")
 		_, err = s.Retry(ctx, user, o.ID, "recovered after outage")
 		require.NoError(t, err)
 		p.offline = ""
@@ -105,6 +107,7 @@ func TestPartialDeliveryRollbackAndExhaustedRetries(t *testing.T) {
 		want[1].Status = "ready"
 		sub = checkProgress(t, pool, o.ID, "delivered", want)
 		require.True(t, sub.ExpiresAt.Valid)
+		checkNotifications(t, pool, o, "payment.applied", "delivery.partial", "delivery.failed", "delivery.delivered")
 	})
 }
 

@@ -142,6 +142,74 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/notifications": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 按新到旧返回本人最近 20 条通知，支持游标与未读筛选 */
+        get: operations["ListNotifications"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/notifications/unread": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 查询本人未读通知总数 */
+        get: operations["UnreadNotifications"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/notifications/{id}/read": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 标记本人的单条通知为已读，重复请求不改变已读时间 */
+        post: operations["ReadNotification"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/notifications/read-all": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 标记本人指定通知及更早的通知为已读 */
+        post: operations["ReadAllNotifications"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/orders": {
         parameters: {
             query?: never;
@@ -796,6 +864,29 @@ export interface components {
             name: string;
             status: string;
         };
+        Notification: {
+            id: string;
+            /** @description payment.*、delivery.* 关联订单，subscription.* 关联订阅 */
+            kind: string;
+            resourceId: string;
+            /** @description 关联资源的公开显示名称 */
+            label: string;
+            createdAt: string;
+            read: boolean;
+        };
+        NotificationPage: {
+            items: components["schemas"]["Notification"][];
+            unreadCount: number;
+            /** @description 最后一页返回空字符串 */
+            nextBefore: string;
+        };
+        UnreadCount: {
+            unreadCount: number;
+        };
+        ReadAllInput: {
+            /** @description 列表中最新一条通知的 ID */
+            throughId: string;
+        };
         Order: {
             id: string;
             /** @description 新购 purchase、续费 renew 或加量 topup */
@@ -857,6 +948,15 @@ export interface components {
         };
     };
     responses: {
+        /** @description 通知阅读状态已保存 */
+        NotificationRead: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": components["schemas"]["Message"];
+            };
+        };
         /** @description 账号状态已更新 */
         StatusChanged: {
             headers: {
@@ -1158,6 +1258,85 @@ export interface operations {
                 };
             };
             401: components["responses"]["ApiError"];
+            default: components["responses"]["ApiError"];
+        };
+    };
+    ListNotifications: {
+        parameters: {
+            query?: {
+                /** @description 原样传入上页的非空 nextBefore，不含该条 */
+                before?: string;
+                /** @description 只查询未读消息，默认包含已读 */
+                unread?: boolean;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 本人的站内通知及全局未读总数 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NotificationPage"];
+                };
+            };
+            default: components["responses"]["ApiError"];
+        };
+    };
+    UnreadNotifications: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 未读总数 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UnreadCount"];
+                };
+            };
+            default: components["responses"]["ApiError"];
+        };
+    };
+    ReadNotification: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ResourceID"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: components["responses"]["NotificationRead"];
+            default: components["responses"]["ApiError"];
+        };
+    };
+    ReadAllNotifications: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReadAllInput"];
+            };
+        };
+        responses: {
+            200: components["responses"]["NotificationRead"];
             default: components["responses"]["ApiError"];
         };
     };

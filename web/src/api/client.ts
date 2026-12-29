@@ -4,7 +4,7 @@
 // See LICENSE and NOTICE for the full terms.  No license is granted to
 // Anthropic, PBC or any other Excluded Party.  There is NO WARRANTY.
 
-import { useQuery, QueryClient } from '@tanstack/react-query'
+import { useInfiniteQuery, useQuery, QueryClient } from '@tanstack/react-query'
 import createClient from 'openapi-fetch'
 import type { paths, components } from './schema'
 import { isDelivering } from '../domain'
@@ -15,6 +15,7 @@ export type SiteSettings = Model['SiteSettings']
 export type AdminSettings = Model['AdminSettings']
 export type UpdateSettingsRequest = Model['UpdateSettingsRequest']
 export type User = Model['User']
+export type Notification = Model['Notification']
 export type Order = Model['Order']
 export type Subscription = Model['Subscription']
 export type Plan = Model['Plan']
@@ -98,6 +99,29 @@ export function usePlans() {
   })
 }
 
+export function useUnreadCount(user: User) {
+  return useQuery({
+    queryKey: ['notifications', user.id, 'count'],
+    queryFn: ({signal}) => unwrap(api.GET('/api/notifications/unread', {signal})),
+    refetchInterval: 30_000,
+    staleTime: 0,
+    gcTime: 0,
+  })
+}
+
+export function useNotifications(user: User, unread: boolean) {
+  return useInfiniteQuery({
+    queryKey: ['notifications', user.id, 'list', unread],
+    initialPageParam: '',
+    queryFn: ({pageParam, signal}) => unwrap(api.GET('/api/notifications', {
+      params: {query: {before: pageParam || undefined, unread: unread || undefined}}, signal,
+    })),
+    getNextPageParam: page => page.nextBefore || undefined,
+    staleTime: 0,
+    gcTime: 0,
+  })
+}
+
 export function useOrders(user: User, admin = false) {
   return useQuery({
     queryKey: ['orders', user.id, admin],
@@ -130,7 +154,8 @@ export function useSubscriptions(user: User, admin = false) {
 }
 
 export function refresh() {
-  return query.invalidateQueries({predicate: q => ['orders', 'subscriptions', 'order', 'admin', 'plans'].includes(String(q.queryKey[0]))})
+  return query.invalidateQueries({predicate: q =>
+    ['orders', 'subscriptions', 'order', 'admin', 'plans', 'notifications'].includes(String(q.queryKey[0]))})
 }
 
 export function useOverview(user: User) {
@@ -200,6 +225,8 @@ export class PanelConflict extends Error {}
 export class LineConflict extends Error {}
 
 export const operations = {
+  readNotification: (id: string) => unwrap(api.POST('/api/notifications/{id}/read', {params: {path: {id}}})),
+  readAllNotifications: (throughId: string) => unwrap(api.POST('/api/notifications/read-all', {body: {throughId}})),
   createLine: (body: LineInput) => unwrap(api.POST('/api/admin/lines', {body})),
   updateLine: (code: string, body: LineInput) =>
     unwrap(api.POST('/api/admin/lines/{code}', {params: {path: {code}}, body})),

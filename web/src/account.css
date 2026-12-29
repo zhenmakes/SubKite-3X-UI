@@ -22,6 +22,7 @@ Anthropic, PBC or any other Excluded Party.  There is NO WARRANTY.
     --inset: clamp(16px, 3cqi, 26px);
     overflow-wrap: anywhere; font-variant-numeric: tabular-nums;
   }
+  .subscription:is(:target, :focus) { scroll-margin-block: 20px; border-color: var(--accent) }
   .subscription > header, .subscription > footer, .meter-labels, .quota {
     display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 12px;
   }

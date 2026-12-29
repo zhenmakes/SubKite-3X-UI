@@ -4,14 +4,15 @@
 // See LICENSE and NOTICE for the full terms.  No license is granted to
 // Anthropic, PBC or any other Excluded Party.  There is NO WARRANTY.
 
-import type { ReactNode } from 'react'
-import { Link } from '@tanstack/react-router'
+import { useEffect, type ReactNode } from 'react'
+import { Link, useRouterState } from '@tanstack/react-router'
 import {
   ArrowRight, CalendarDays, KeyRound, Layers3, LockKeyhole,
   Plus, ReceiptText, RefreshCw, type LucideIcon,
 } from 'lucide-react'
 import type { ColumnDef } from '@tanstack/react-table'
 import { Admin } from './admin'
+import { Notifications } from './notifications'
 import { Records, RecordItem } from './records'
 import { refresh, useOrders, usePlans, useSession, useSite, useSubscriptions, type User, type Order, type Subscription, type Plan } from './api/client'
 import { accessAllowed, canExtend, dateTime, formatGB, isRetryable, kindText, money, usage } from './domain'
@@ -19,7 +20,7 @@ import { show } from './overlay'
 import { Button, Failure, LineStatus, Loader, Notice, Status, ViewAction } from './ui'
 import './account.css'
 
-type AccountPage = 'orders' | 'subscriptions' | 'admin'
+type AccountPage = 'orders' | 'subscriptions' | 'admin' | 'notifications'
 
 function Empty({ icon: Icon, title, description, children }: {
   icon: LucideIcon; title: string; description: string; children?: ReactNode
@@ -55,7 +56,7 @@ function NoRecord({name, admin = false}: {name: '订阅' | '订单'; admin?: boo
 
 function UsageCard({sub, plan, unavailable}: {sub: Subscription; plan?: Plan; unavailable: boolean}) {
   const {remaining, percent} = usage(sub.usedBytes, sub.totalBytes)
-  return <article className="surface subscription">
+  return <article className="surface subscription" id={'subscription-' + sub.id} tabIndex={-1}>
     <header>
       <div className="flex flex-wrap items-center gap-3"><h2>{sub.planName}</h2><Status value={sub.status}/></div>
       <span className="subscription-id">订阅号 <span className="mono">{sub.id}</span></span>
@@ -104,6 +105,11 @@ function UsageCard({sub, plan, unavailable}: {sub: Subscription; plan?: Plan; un
 function Subscriptions({user}: {user: User}) {
   const subs = useSubscriptions(user)
   const plans = usePlans()
+  const hash = useRouterState({select: state => state.location.hash})
+  const target = subs.data?.some(sub => 'subscription-' + sub.id === hash) ? hash : undefined
+  useEffect(() => {
+    if (target) document.getElementById(target)?.focus()
+  }, [target])
   if (subs.error) return <Failure error={subs.error} retry={subs.refetch}/>
   if (subs.isPending) return <Loader/>
   if (!subs.data.length) return <NoRecord name="订阅"/>
@@ -161,14 +167,17 @@ export function Account({page}: {page: AccountPage}) {
   const {data: user, error, isPending, refetch} = useSession()
   if (isPending) return <Loader/>
   if (error) return <Failure error={error} retry={refetch}/>
-  const title = {subscriptions: '我的订阅', orders: '订单记录', admin: '运营管理'}[page]
+  const title = {subscriptions: '我的订阅', orders: '订单记录', admin: '运营管理', notifications: '站内通知'}[page]
   return <div className="account-view">
     <header className="section-head">
       <h1>{title}</h1>
       {user && <button className="help-link" onClick={() => refresh()}><RefreshCw size={15}/>刷新</button>}
     </header>
-    {!user ? <AccountWall/> : page === 'admin' ?
-      <Admin key={user.id} user={user} orders={<Orders user={user} admin/>} subscriptions={<AdminSubscriptions user={user}/>}/> :
-      page === 'orders' ? <Orders user={user} admin={false}/> : <Subscriptions user={user}/>}
+    {!user ? <AccountWall/> : <>
+      {page === 'admin' && <Admin key={user.id} user={user} orders={<Orders user={user} admin/>} subscriptions={<AdminSubscriptions user={user}/>}/>}
+      {page === 'orders' && <Orders user={user} admin={false}/>}
+      {page === 'subscriptions' && <Subscriptions user={user}/>}
+      {page === 'notifications' && <Notifications user={user} key={user.id}/>}
+    </>}
   </div>
 }

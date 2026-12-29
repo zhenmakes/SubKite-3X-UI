@@ -19,6 +19,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"subkite.local/subscriptions/internal/inbox"
 	"subkite.local/subscriptions/internal/store"
 )
 
@@ -125,6 +126,9 @@ func (s *Service) receive(ctx context.Context, raw []byte, signature string, int
 		}
 		if affected != 1 {
 			return ErrConflict
+		}
+		if e = inbox.Add(ctx, tx, o.OwnerID, "payment."+result, o.ID, o.PlanName); e != nil {
+			return e
 		}
 		if !eligible {
 			if !o.PaidAt.Valid {

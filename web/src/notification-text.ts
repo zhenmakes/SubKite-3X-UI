@@ -1,0 +1,47 @@
+// SubKite  Copyright (C) 2026  zhenmakes
+// Licensed under AGPLNC-1.0 (PerryLink edition, revised 2026-12-21;
+// LicenseRef-PerryLink-AGPLNC-1.0).
+// See LICENSE and NOTICE for the full terms.  No license is granted to
+// Anthropic, PBC or any other Excluded Party.  There is NO WARRANTY.
+
+import { statusText } from './domain'
+
+type NoticeText = {
+  title: string
+  detail: string
+  resource: 'order' | 'subscription' | null
+  tone: 'normal' | 'attention' | 'success'
+}
+
+const messages: Record<string, NoticeText> = {
+  'payment.applied': {
+    title: '模拟付款已入账', detail: '系统将按订单交付，请勿重复付款。', resource: 'order', tone: 'normal',
+  },
+  'payment.review': {
+    title: '付款待核对', detail: '请保留订单号，联系管理员核对付款情况。', resource: 'order', tone: 'attention',
+  },
+  'delivery.partial': {
+    title: '订单' + statusText.partial, detail: '线路尚未全部就绪，可在订单详情中查看进度。', resource: 'order', tone: 'attention',
+  },
+  'delivery.delivered': {
+    title: '订单已交付', detail: '模拟交付已完成，可在「我的订阅」查看权益。', resource: 'order', tone: 'success',
+  },
+  'delivery.failed': {
+    title: '订单交付失败', detail: '请保留订单号，联系管理员处理。', resource: 'order', tone: 'attention',
+  },
+  'subscription.pause': {
+    title: '订阅已暂停', detail: '暂停期间有效期继续计算，请联系管理员确认。', resource: 'subscription', tone: 'attention',
+  },
+  'subscription.resume': {
+    title: '订阅已恢复', detail: '可前往订阅页面查看剩余流量和有效期。', resource: 'subscription', tone: 'success',
+  },
+  'subscription.link': {
+    title: '订阅链接已签发', detail: '如果不是你本人操作，请立即重置订阅链接。', resource: 'subscription', tone: 'normal',
+  },
+}
+
+export function notificationText(kind: string): NoticeText {
+  return Object.hasOwn(messages, kind) ? messages[kind] : {
+    title: '账户动态', detail: '账户信息有更新。', resource: null, tone: 'normal',
+  }
+}

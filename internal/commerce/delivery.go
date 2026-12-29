@@ -15,6 +15,7 @@ import (
 
 	"github.com/riverqueue/river"
 
+	"subkite.local/subscriptions/internal/inbox"
 	"subkite.local/subscriptions/internal/lines"
 	"subkite.local/subscriptions/internal/store"
 )
@@ -211,12 +212,16 @@ func (s *Service) finishDelivery(ctx context.Context, tx *sql.Tx, d delivery, it
 	if err = d.saveProgress(ctx, tx, snapshot, status); err != nil {
 		return err
 	}
+	action := "delivery." + status
+	if err = inbox.Add(ctx, tx, d.order.OwnerID, action, d.order.ID, d.order.PlanName); err != nil {
+		return err
+	}
 	var detail strings.Builder
 	fmt.Fprintf(&detail, "attempt=%d version=%d", d.attempt, d.version)
 	for _, item := range items {
 		fmt.Fprintf(&detail, " %s=%s", item.Code, item.Status)
 	}
-	return audit(ctx, tx, "", d.order.ID, "delivery."+status, detail.String())
+	return audit(ctx, tx, "", d.order.ID, action, detail.String())
 }
 
 func (s *Service) Retry(ctx context.Context, actor, id, reason string) (order store.Order, err error) {
@@ -266,6 +271,9 @@ func (s *Service) Pause(ctx context.Context, actor, id, reason string, paused bo
 		action := "subscription.resume"
 		if paused {
 			action = "subscription.pause"
+		}
+		if e = inbox.Add(ctx, tx, sub.OwnerID, action, sub.ID, sub.PlanName); e != nil {
+			return e
 		}
 		return audit(ctx, tx, actor, id, action, reason)
 	})

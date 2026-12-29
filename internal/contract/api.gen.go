@@ -4,6 +4,7 @@
 package contract
 
 import (
+	"errors"
 	"fmt"
 	"net/http"
 
@@ -254,6 +255,29 @@ type Message struct {
 	Message string `json:"message"`
 }
 
+// Notification defines model for Notification.
+type Notification struct {
+	CreatedAt string `json:"createdAt"`
+	ID        string `json:"id"`
+
+	// Kind payment.*、delivery.* 关联订单，subscription.* 关联订阅
+	Kind string `json:"kind"`
+
+	// Label 关联资源的公开显示名称
+	Label      string `json:"label"`
+	Read       bool   `json:"read"`
+	ResourceID string `json:"resourceId"`
+}
+
+// NotificationPage defines model for NotificationPage.
+type NotificationPage struct {
+	Items []Notification `json:"items"`
+
+	// NextBefore 最后一页返回空字符串
+	NextBefore  string `json:"nextBefore"`
+	UnreadCount int    `json:"unreadCount"`
+}
+
 // Order defines model for Order.
 type Order struct {
 	AmountMinor string `json:"amountMinor"`
@@ -424,6 +448,12 @@ type Purchase struct {
 // QuotaBytes 1 至 1048576 GiB，按整 GiB 对应的字节数传输
 type QuotaBytes = string
 
+// ReadAllInput defines model for ReadAllInput.
+type ReadAllInput struct {
+	// ThroughID 列表中最新一条通知的 ID
+	ThroughID string `json:"throughId"`
+}
+
 // Reason defines model for Reason.
 type Reason struct {
 	// Reason 管理操作原因
@@ -513,6 +543,11 @@ type Subscription struct {
 	Version int `json:"version"`
 }
 
+// UnreadCount defines model for UnreadCount.
+type UnreadCount struct {
+	UnreadCount int `json:"unreadCount"`
+}
+
 // UpdateSettingsRequest defines model for UpdateSettingsRequest.
 type UpdateSettingsRequest struct {
 	LogoURL             *string `json:"logoUrl"`
@@ -546,6 +581,9 @@ type APIError = Error
 // LineResponse defines model for LineResponse.
 type LineResponse = AdminLine
 
+// NotificationRead defines model for NotificationRead.
+type NotificationRead = Message
+
 // PanelResponse defines model for PanelResponse.
 type PanelResponse = Panel
 
@@ -563,6 +601,15 @@ type LineWrite = LineInput
 
 // PanelWrite defines model for PanelWrite.
 type PanelWrite = PanelInput
+
+// ListNotificationsParams defines parameters for ListNotifications.
+type ListNotificationsParams struct {
+	// Before 原样传入上页的非空 nextBefore，不含该条
+	Before *string `form:"before,omitempty" json:"before,omitempty"`
+
+	// Unread 只查询未读消息，默认包含已读
+	Unread *bool `form:"unread,omitempty" json:"unread,omitempty"`
+}
 
 // CreateLineJSONRequestBody defines body for CreateLine for application/json ContentType.
 type CreateLineJSONRequestBody = LineInput
@@ -614,6 +661,9 @@ type LoginJSONRequestBody = Credentials
 
 // RegisterJSONRequestBody defines body for Register for application/json ContentType.
 type RegisterJSONRequestBody = Credentials
+
+// ReadAllNotificationsJSONRequestBody defines body for ReadAllNotifications for application/json ContentType.
+type ReadAllNotificationsJSONRequestBody = ReadAllInput
 
 // CreateOrderJSONRequestBody defines body for CreateOrder for application/json ContentType.
 type CreateOrderJSONRequestBody = Purchase
@@ -710,6 +760,18 @@ type ServerInterface interface {
 	// CurrentUser 读取当前账号
 	// (GET /api/me)
 	CurrentUser(w http.ResponseWriter, r *http.Request)
+	// ListNotifications 按新到旧返回本人最近 20 条通知，支持游标与未读筛选
+	// (GET /api/notifications)
+	ListNotifications(w http.ResponseWriter, r *http.Request, params ListNotificationsParams)
+	// ReadAllNotifications 标记本人指定通知及更早的通知为已读
+	// (POST /api/notifications/read-all)
+	ReadAllNotifications(w http.ResponseWriter, r *http.Request)
+	// UnreadNotifications 查询本人未读通知总数
+	// (GET /api/notifications/unread)
+	UnreadNotifications(w http.ResponseWriter, r *http.Request)
+	// ReadNotification 标记本人的单条通知为已读，重复请求不改变已读时间
+	// (POST /api/notifications/{id}/read)
+	ReadNotification(w http.ResponseWriter, r *http.Request, id ResourceID)
 	// ListOrders 查询本人的订单
 	// (GET /api/orders)
 	ListOrders(w http.ResponseWriter, r *http.Request)
@@ -913,6 +975,30 @@ func (_ Unimplemented) Register(w http.ResponseWriter, r *http.Request) {
 // CurrentUser 读取当前账号
 // (GET /api/me)
 func (_ Unimplemented) CurrentUser(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// ListNotifications 按新到旧返回本人最近 20 条通知，支持游标与未读筛选
+// (GET /api/notifications)
+func (_ Unimplemented) ListNotifications(w http.ResponseWriter, r *http.Request, params ListNotificationsParams) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// ReadAllNotifications 标记本人指定通知及更早的通知为已读
+// (POST /api/notifications/read-all)
+func (_ Unimplemented) ReadAllNotifications(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// UnreadNotifications 查询本人未读通知总数
+// (GET /api/notifications/unread)
+func (_ Unimplemented) UnreadNotifications(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// ReadNotification 标记本人的单条通知为已读，重复请求不改变已读时间
+// (POST /api/notifications/{id}/read)
+func (_ Unimplemented) ReadNotification(w http.ResponseWriter, r *http.Request, id ResourceID) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -1515,6 +1601,106 @@ func (siw *ServerInterfaceWrapper) CurrentUser(w http.ResponseWriter, r *http.Re
 	handler.ServeHTTP(w, r)
 }
 
+// ListNotifications operation middleware
+func (siw *ServerInterfaceWrapper) ListNotifications(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ListNotificationsParams
+
+	// ------------- Optional query parameter "before" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "before", r.URL.Query(), &params.Before, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "before"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "before", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "unread" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "unread", r.URL.Query(), &params.Unread, runtime.BindQueryParameterOptions{Type: "boolean", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "unread"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "unread", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListNotifications(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ReadAllNotifications operation middleware
+func (siw *ServerInterfaceWrapper) ReadAllNotifications(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ReadAllNotifications(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// UnreadNotifications operation middleware
+func (siw *ServerInterfaceWrapper) UnreadNotifications(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.UnreadNotifications(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ReadNotification operation middleware
+func (siw *ServerInterfaceWrapper) ReadNotification(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id ResourceID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", chi.URLParam(r, "id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ReadNotification(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // ListOrders operation middleware
 func (siw *ServerInterfaceWrapper) ListOrders(w http.ResponseWriter, r *http.Request) {
 
@@ -1860,6 +2046,18 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 	})
 	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/api/me", wrapper.CurrentUser)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/api/notifications", wrapper.ListNotifications)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/api/notifications/unread", wrapper.UnreadNotifications)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/api/notifications/{id}/read", wrapper.ReadNotification)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/api/notifications/read-all", wrapper.ReadAllNotifications)
 	})
 	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/api/orders", wrapper.ListOrders)
