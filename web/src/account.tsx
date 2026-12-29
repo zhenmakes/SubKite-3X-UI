@@ -13,7 +13,7 @@ import {
 import type { ColumnDef } from '@tanstack/react-table'
 import { Admin } from './admin'
 import { Records, RecordItem } from './records'
-import { refresh, useOrders, usePlans, useSession, useSubscriptions, type User, type Order, type Subscription, type Plan } from './api/client'
+import { refresh, useOrders, usePlans, useSession, useSite, useSubscriptions, type User, type Order, type Subscription, type Plan } from './api/client'
 import { accessAllowed, canExtend, dateTime, formatGB, isRetryable, kindText, money, usage } from './domain'
 import { show } from './overlay'
 import { Button, Failure, LineStatus, Loader, Notice, Status, ViewAction } from './ui'
@@ -35,10 +35,11 @@ function Empty({ icon: Icon, title, description, children }: {
 }
 
 function AccountWall() {
+  const {data: site} = useSite()
   return <Empty icon={LockKeyhole} title="登录后查看账户信息" description="使用邮箱登录，即可管理订阅并查看订单记录。">
     <div className="actions">
       <Button onClick={() => show({view: 'auth', mode: 'login'})}>登录</Button>
-      <Button variant="outline" onClick={() => show({view: 'auth', mode: 'register'})}>注册</Button>
+      {site?.registrationEnabled && <Button variant="outline" onClick={() => show({view: 'auth', mode: 'register'})}>注册</Button>}
     </div>
   </Empty>
 }

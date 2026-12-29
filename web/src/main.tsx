@@ -4,16 +4,16 @@
 // See LICENSE and NOTICE for the full terms.  No license is granted to
 // Anthropic, PBC or any other Excluded Party.  There is NO WARRANTY.
 
-import { lazy, StrictMode, Suspense } from 'react'
+import { lazy, StrictMode, Suspense, useEffect } from 'react'
 import { createRoot } from 'react-dom/client'
 import { QueryClientProvider, useMutation } from '@tanstack/react-query'
 import { createRootRoute, createRoute, createRouter, lazyRouteComponent, Link, Outlet, RouterProvider, useRouterState } from '@tanstack/react-router'
 import { BookOpen, FlaskConical, Layers3, LayoutGrid, LogOut, ReceiptText, ShieldCheck } from 'lucide-react'
 import '@fontsource-variable/inter'
 import './style.css'
-import { operations, query, setSession, useSession, useSetup } from './api/client'
+import { operations, query, setSession, useSession, useSetup, useSite } from './api/client'
 import { PlansPage, GuidePage } from './plans'
-import { Button, Failure, Legal, Loader } from './ui'
+import { Button, Failure, Legal, Loader, SiteLogo } from './ui'
 import { hide, show, useOverlay } from './overlay'
 import { ThemePicker } from './theme'
 
@@ -35,13 +35,20 @@ function Startup() {
 
 function Header({workspace}: {workspace: boolean}) {
   const {data: user, isPending} = useSession()
+  const {data: site, error, refetch} = useSite()
+  const name = site?.siteName || 'SubKite'
+  useEffect(() => {
+    document.title = name + ' 订阅中心'
+  }, [name])
   const logout = useMutation({
     mutationFn: operations.logout,
     onSuccess: () => { hide(); return setSession(null) },
   })
   return <header className="site-header">
     <div className="container-wrap topbar">
-      <Link to="/" className="logo" aria-label="SubKite 订阅中心"><img src="/mark.svg" width={36} height={36} alt=""/>SubKite</Link>
+      <Link to="/" className="logo" aria-label={name + ' 订阅中心'} title={name}>
+        <SiteLogo url={site?.logoUrl}/><span>{name}</span>
+      </Link>
       <nav aria-label="主导航">
         <Link to="/" activeOptions={{exact: true}}><LayoutGrid/>选购套餐</Link>
         <Link to="/subscriptions"><Layers3/>我的订阅</Link>
@@ -57,10 +64,11 @@ function Header({workspace}: {workspace: boolean}) {
           <button className="logout" title="退出登录" aria-label="退出登录" disabled={logout.isPending} onClick={() => logout.mutate()}><LogOut size={16}/></button>
         </> : !isPending && <>
           <Button variant="plain" onClick={() => show({view: 'auth', mode: 'login'})}>登录</Button>
-          <Button onClick={() => show({view: 'auth', mode: 'register'})}>注册</Button>
+          {site?.registrationEnabled && <Button onClick={() => show({view: 'auth', mode: 'register'})}>注册</Button>}
         </>}
       </div>
     </div>
+    {error && <div className="logout-error"><Failure error={error} retry={refetch}/></div>}
     {logout.error && <div className="logout-error"><Failure error={logout.error}/></div>}
   </header>
 }

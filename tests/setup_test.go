@@ -27,7 +27,9 @@ import (
 
 func setupBrowser(t *testing.T, pool *db.DB, cfg httpapi.SetupConfig) *browser {
 	t.Helper()
-	server := httptest.NewServer(httpapi.New(pool, auth.New(pool, false), nil, cfg))
+	key, err := pool.AppSecret(t.Context())
+	require.NoError(t, err)
+	server := httptest.NewServer(httpapi.New(pool, auth.New(pool, false), nil, key, cfg))
 	t.Cleanup(server.Close)
 	return newBrowser(t, server.URL)
 }
@@ -150,8 +152,8 @@ func setupRequest(data []byte) *http.Request {
 func TestSetupAccess(t *testing.T) {
 	testdb.Each(t, func(t *testing.T, pool *db.DB) {
 		accounts := auth.New(pool, false)
-		direct := httpapi.New(pool, accounts, nil)
-		proxy := httpapi.New(pool, accounts, nil, httpapi.SetupConfig{LocalProxy: true, PublicURL: "http://localhost:8080"})
+		direct := httpapi.New(pool, accounts, nil, nil)
+		proxy := httpapi.New(pool, accounts, nil, nil, httpapi.SetupConfig{LocalProxy: true, PublicURL: "http://localhost:8080"})
 		for _, tc := range []struct {
 			name    string
 			handler http.Handler
@@ -197,7 +199,7 @@ func TestSetupAccess(t *testing.T) {
 
 func TestSetupConcurrent(t *testing.T) {
 	testdb.Each(t, func(t *testing.T, pool *db.DB) {
-		handler := httpapi.New(pool, auth.New(pool, false), nil)
+		handler := httpapi.New(pool, auth.New(pool, false), nil, nil)
 		const requests = 5
 		replies := make(chan *httptest.ResponseRecorder, requests)
 		for i := range requests {
@@ -240,7 +242,7 @@ func TestSetupSessionFailureRollsBack(t *testing.T) {
 		require.NoError(t, err)
 		data, err := json.Marshal(contract.SetupRequest{Email: "admin@example.test", Password: rand.Text()})
 		require.NoError(t, err)
-		handler := httpapi.New(pool, auth.New(pool, false), nil)
+		handler := httpapi.New(pool, auth.New(pool, false), nil, nil)
 		w := httptest.NewRecorder()
 		handler.ServeHTTP(w, setupRequest(data))
 		require.Equal(t, 500, w.Code)

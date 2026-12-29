@@ -11,7 +11,7 @@ import { Link } from '@tanstack/react-router'
 import { ArrowRight, Check, CircleCheck, Clipboard, Eye, EyeOff, LockKeyhole } from 'lucide-react'
 import { useForm } from 'react-hook-form'
 import type { z } from 'zod'
-import { operations, query, refresh, setSession, useOrder, type Order, type Plan, type Subscription, type User } from './api/client'
+import { operations, query, refresh, setSession, useOrder, useSite, type Order, type Plan, type Subscription, type User } from './api/client'
 import { dateTime, formatGB, fullLink, kindText, money } from './domain'
 import { credentials } from './credentials'
 import { hide, show, useOverlay, type PurchaseIntent } from './overlay'
@@ -32,6 +32,8 @@ export function Dialogs({user}: {user?: User | null}) {
 
 function Auth({mode, plan}: {mode: 'login' | 'register'; plan?: Plan}) {
   const [visible, setVisible] = useState(false)
+  const {data: site} = useSite()
+  const name = site?.siteName || 'SubKite'
   const signup = mode === 'register'
   const {register, handleSubmit, formState: {errors, isSubmitting}, setError} = useForm<z.infer<typeof credentials>>({
     resolver: zodResolver(credentials),
@@ -46,7 +48,10 @@ function Auth({mode, plan}: {mode: 'login' | 'register'; plan?: Plan}) {
       setError('root', {message: err instanceof Error ? err.message : '操作未完成，请重试。'})
     }
   })
-  return <Modal close={hide} busy={isSubmitting} title={signup ? '创建 SubKite 账号' : '登录 SubKite'}
+  if (signup && !site?.registrationEnabled) return <Modal close={hide} title="注册已关闭" description="已有账号可以继续登录。">
+    <Button onClick={() => show({view: 'auth', mode: 'login', plan})}>去登录</Button>
+  </Modal>
+  return <Modal close={hide} busy={isSubmitting} title={signup ? `创建 ${name} 账号` : `登录 ${name}`}
     description={plan ? `${signup ? '注册' : '登录'}后继续确认「${plan.name}」订单。` : '使用邮箱管理你的订阅和订单。'}>
     <form onSubmit={submit} className="form-grid" noValidate>
       <label className="field">邮箱地址
@@ -65,11 +70,11 @@ function Auth({mode, plan}: {mode: 'login' | 'register'; plan?: Plan}) {
       </label>
       {errors.root && <Notice warn>{errors.root.message}</Notice>}
       <Button type="submit" size="lg" loading={isSubmitting}>{signup ? '注册并登录' : '登录'}</Button>
-      <div className="subtext text-center">
+      {site?.registrationEnabled && <div className="subtext text-center">
         {signup ? '已有账号？' : '还没有账号？'}
         <button type="button" className="text-link" disabled={isSubmitting}
           onClick={() => show({view: 'auth', mode: signup ? 'login' : 'register', plan})}>{signup ? '去登录' : '立即注册'}</button>
-      </div>
+      </div>}
     </form>
   </Modal>
 }

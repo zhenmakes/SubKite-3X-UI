@@ -61,6 +61,49 @@ paths:
           $ref: '#/components/responses/ApiError'
         default:
           $ref: '#/components/responses/ApiError'
+  /api/site:
+    get:
+      operationId: GetSite
+      summary: 获取公开站点外观和注册状态
+      security: []
+      responses:
+        '200':
+          description: 仅返回站点名称、Logo 地址和注册开关
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SiteSettings'
+        default:
+          $ref: '#/components/responses/ApiError'
+  /api/admin/settings:
+    get:
+      operationId: GetAdminSettings
+      summary: 管理员读取系统设置，邮件密码仅返回是否已保存
+      responses:
+        '200':
+          $ref: '#/components/responses/SettingsResponse'
+        default:
+          $ref: '#/components/responses/ApiError'
+    post:
+      operationId: UpdateAdminSettings
+      summary: 管理员按当前修订号保存完整设置并记录操作原因
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateSettingsRequest'
+      responses:
+        '200':
+          $ref: '#/components/responses/SettingsResponse'
+        '409':
+          description: 设置已被其他管理员修改，请重新载入后再编辑
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        default:
+          $ref: '#/components/responses/ApiError'
   /api/plans:
     get:
       operationId: ListPlans
@@ -273,6 +316,82 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/DownloadLink'
+        default:
+          $ref: '#/components/responses/ApiError'
+  /api/admin/panels:
+    get:
+      operationId: AdminPanels
+      summary: 列出已登记主控及上次手动检查结果，不连接远端
+      responses:
+        '200':
+          description: 面板列表，不返回管理路径或令牌
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Panel'
+        default:
+          $ref: '#/components/responses/ApiError'
+    post:
+      operationId: CreatePanel
+      summary: 登记主控，首次必须提供完整地址和令牌
+      requestBody:
+        $ref: '#/components/requestBodies/PanelWrite'
+      responses:
+        '200':
+          $ref: '#/components/responses/PanelResponse'
+        default:
+          $ref: '#/components/responses/ApiError'
+  /api/admin/panels/{id}:
+    post:
+      operationId: UpdatePanel
+      summary: 修改本地配置，启用或停用主控检查
+      parameters:
+        - $ref: '#/components/parameters/ResourceID'
+      requestBody:
+        $ref: '#/components/requestBodies/PanelWrite'
+      responses:
+        '200':
+          $ref: '#/components/responses/PanelResponse'
+        default:
+          $ref: '#/components/responses/ApiError'
+  /api/admin/panels/{id}/check:
+    post:
+      operationId: CheckPanel
+      summary: 手动读取远端服务状态，检查是否成功以 checkStatus 为准
+      parameters:
+        - $ref: '#/components/parameters/ResourceID'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PanelCheck'
+      responses:
+        '200':
+          $ref: '#/components/responses/PanelResponse'
+        default:
+          $ref: '#/components/responses/ApiError'
+  /api/admin/panels/{id}/remove:
+    post:
+      operationId: RemovePanel
+      summary: 仅移除本地主控记录，不修改远端
+      parameters:
+        - $ref: '#/components/parameters/ResourceID'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PanelRemoval'
+      responses:
+        '200':
+          description: 已移除本地记录
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Message'
         default:
           $ref: '#/components/responses/ApiError'
   /api/admin/overview:
@@ -506,6 +625,12 @@ components:
       schema:
         type: string
   requestBodies:
+    PanelWrite:
+      required: true
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/PanelInput'
     Reason:
       required: true
       content:
@@ -530,6 +655,18 @@ components:
         application/json:
           schema:
             $ref: '#/components/schemas/AdminPlan'
+    PanelResponse:
+      description: 主控公开给管理员的元数据及检查结果
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Panel'
+    SettingsResponse:
+      description: 当前系统设置
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/AdminSettings'
     ApiError:
       description: 请求失败，按错误码显示提示
       content:
@@ -537,6 +674,120 @@ components:
           schema:
             $ref: '#/components/schemas/Error'
   schemas:
+    Panel:
+      type: object
+      required: [id, name, origin, hasBasePath, enabled, revision, checkStatus, checkedAt, latencyMs]
+      properties:
+        id: {type: string}
+        name: {type: string}
+        origin: {type: string, description: 仅包含 HTTPS 源站，不含管理路径}
+        hasBasePath: {type: boolean}
+        enabled: {type: boolean}
+        revision: {type: integer, minimum: 1}
+        checkStatus:
+          type: string
+          enum: [unchecked, online, denied, timeout, tls, blocked, unreachable, invalid, key_error]
+          x-enum-varnames: [PanelUnchecked, PanelOnline, PanelDenied, PanelTimeout, PanelTLS, PanelBlocked, PanelUnreachable, PanelInvalid, PanelKeyError]
+        checkedAt: {type: string, description: UTC 检查时间，尚未检查时为空字符串}
+        latencyMs: {type: integer, minimum: 0}
+        snapshot:
+          $ref: '#/components/schemas/PanelSnapshot'
+    PanelSnapshot:
+      type: object
+      description: 最近一次成功检查的状态，缺失数值为 -1
+      required: [panelVersion, xrayVersion, xrayState, uptimeSeconds, cpuPercent, memoryPercent]
+      properties:
+        panelVersion: {type: string}
+        xrayVersion: {type: string}
+        xrayState:
+          type: string
+          enum: [running, stopped, error, unknown]
+          x-enum-varnames: [XrayRunning, XrayStopped, XrayError, XrayUnknown]
+        uptimeSeconds: {type: integer, format: int64, minimum: -1}
+        cpuPercent: {type: number, format: double, minimum: -1, maximum: 100}
+        memoryPercent: {type: number, format: double, minimum: -1, maximum: 100}
+    PanelInput:
+      type: object
+      additionalProperties: false
+      required: [name, enabled, revision, reason]
+      properties:
+        name: {type: string, minLength: 1, maxLength: 48}
+        baseUrl: {type: string, maxLength: 1024, writeOnly: true, description: 创建必填，编辑时留空保留现有完整地址}
+        token: {type: string, maxLength: 512, writeOnly: true, description: 创建或重填地址时必填，16 至 512 个可见 ASCII 字符}
+        enabled: {type: boolean, x-go-type: '*bool'}
+        revision: {type: integer, minimum: 0, x-go-type: '*int', description: 新建传 0，修改使用最新修订号}
+        reason: {type: string, minLength: 2, maxLength: 300}
+    PanelCheck:
+      type: object
+      additionalProperties: false
+      required: [revision]
+      properties:
+        revision: {type: integer, minimum: 1}
+    PanelRemoval:
+      type: object
+      additionalProperties: false
+      required: [revision, reason]
+      properties:
+        revision: {type: integer, minimum: 1}
+        reason: {type: string, minLength: 2, maxLength: 300}
+    SiteSettings:
+      type: object
+      required: [siteName, logoUrl, registrationEnabled]
+      properties:
+        siteName: {type: string, minLength: 1, maxLength: 48}
+        logoUrl: {type: string, maxLength: 1024, description: 'HTTPS 地址或以 / 开头的站内路径，留空使用默认图标'}
+        registrationEnabled: {type: boolean}
+    AdminSettings:
+      allOf:
+        - $ref: '#/components/schemas/SiteSettings'
+        - type: object
+          required: [revision, smtp]
+          properties:
+            revision: {type: integer, minimum: 1}
+            smtp:
+              $ref: '#/components/schemas/SMTPSettings'
+    SMTPMode:
+      type: string
+      enum: [starttls, tls]
+    SMTPSettings:
+      type: object
+      required: [enabled, host, port, tlsMode, username, fromAddress, hasPassword]
+      properties:
+        enabled: {type: boolean}
+        host: {type: string, maxLength: 253}
+        port: {type: integer, minimum: 1, maximum: 65535}
+        tlsMode:
+          $ref: '#/components/schemas/SMTPMode'
+        username: {type: string, maxLength: 254}
+        fromAddress: {type: string, maxLength: 254}
+        hasPassword: {type: boolean}
+    UpdateSettingsRequest:
+      type: object
+      additionalProperties: false
+      required: [siteName, logoUrl, registrationEnabled, revision, smtp, reason]
+      properties:
+        siteName: {type: string, minLength: 1, maxLength: 48}
+        logoUrl: {type: string, maxLength: 1024, x-go-type: '*string'}
+        registrationEnabled: {type: boolean, x-go-type: '*bool'}
+        revision: {type: integer, minimum: 1}
+        reason: {type: string, minLength: 2, maxLength: 300}
+        smtp:
+          $ref: '#/components/schemas/SMTPUpdate'
+    SMTPUpdate:
+      type: object
+      additionalProperties: false
+      description: 更换 SMTP 主机、端口、加密方式或用户名时，须同时替换或清除已保存的密码。
+      required: [enabled, host, port, tlsMode, username, fromAddress]
+      properties:
+        enabled: {type: boolean, x-go-type: '*bool'}
+        host: {type: string, maxLength: 253, x-go-type: '*string'}
+        port: {type: integer, minimum: 1, maximum: 65535}
+        tlsMode:
+          $ref: '#/components/schemas/SMTPMode'
+        username: {type: string, maxLength: 254, x-go-type: '*string'}
+        fromAddress: {type: string, maxLength: 254, x-go-type: '*string'}
+        password: {type: string, writeOnly: true, maxLength: 1024, description: 省略或留空时保留原密码}
+        clearPassword: {type: boolean, writeOnly: true, description: 明确清除密码，与新密码互斥}
     SetupStatus:
       type: object
       required: [initialized, database, tokenRequired, webSetupAllowed]

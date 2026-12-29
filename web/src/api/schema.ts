@@ -22,6 +22,41 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/site": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 获取公开站点外观和注册状态 */
+        get: operations["GetSite"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/settings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 管理员读取系统设置，邮件密码仅返回是否已保存 */
+        get: operations["GetAdminSettings"];
+        put?: never;
+        /** 管理员按当前修订号保存完整设置并记录操作原因 */
+        post: operations["UpdateAdminSettings"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/plans": {
         parameters: {
             query?: never;
@@ -204,6 +239,75 @@ export interface paths {
         put?: never;
         /** 核验密码后签发下载地址，同时撤销旧地址 */
         post: operations["IssueLink"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/panels": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 列出已登记主控及上次手动检查结果，不连接远端 */
+        get: operations["AdminPanels"];
+        put?: never;
+        /** 登记主控，首次必须提供完整地址和令牌 */
+        post: operations["CreatePanel"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/panels/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 修改本地配置，启用或停用主控检查 */
+        post: operations["UpdatePanel"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/panels/{id}/check": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 手动读取远端服务状态，检查是否成功以 checkStatus 为准 */
+        post: operations["CheckPanel"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/panels/{id}/remove": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 仅移除本地主控记录，不修改远端 */
+        post: operations["RemovePanel"];
         delete?: never;
         options?: never;
         head?: never;
@@ -419,6 +523,94 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        Panel: {
+            id: string;
+            name: string;
+            /** @description 仅包含 HTTPS 源站，不含管理路径 */
+            origin: string;
+            hasBasePath: boolean;
+            enabled: boolean;
+            revision: number;
+            /** @enum {string} */
+            checkStatus: "unchecked" | "online" | "denied" | "timeout" | "tls" | "blocked" | "unreachable" | "invalid" | "key_error";
+            /** @description UTC 检查时间，尚未检查时为空字符串 */
+            checkedAt: string;
+            latencyMs: number;
+            snapshot?: components["schemas"]["PanelSnapshot"];
+        };
+        /** @description 最近一次成功检查的状态，缺失数值为 -1 */
+        PanelSnapshot: {
+            panelVersion: string;
+            xrayVersion: string;
+            /** @enum {string} */
+            xrayState: "running" | "stopped" | "error" | "unknown";
+            /** Format: int64 */
+            uptimeSeconds: number;
+            /** Format: double */
+            cpuPercent: number;
+            /** Format: double */
+            memoryPercent: number;
+        };
+        PanelInput: {
+            name: string;
+            /** @description 创建必填，编辑时留空保留现有完整地址 */
+            baseUrl?: string;
+            /** @description 创建或重填地址时必填，16 至 512 个可见 ASCII 字符 */
+            token?: string;
+            enabled: boolean;
+            /** @description 新建传 0，修改使用最新修订号 */
+            revision: number;
+            reason: string;
+        };
+        PanelCheck: {
+            revision: number;
+        };
+        PanelRemoval: {
+            revision: number;
+            reason: string;
+        };
+        SiteSettings: {
+            siteName: string;
+            /** @description HTTPS 地址或以 / 开头的站内路径，留空使用默认图标 */
+            logoUrl: string;
+            registrationEnabled: boolean;
+        };
+        AdminSettings: components["schemas"]["SiteSettings"] & {
+            revision: number;
+            smtp: components["schemas"]["SMTPSettings"];
+        };
+        /** @enum {string} */
+        SMTPMode: "starttls" | "tls";
+        SMTPSettings: {
+            enabled: boolean;
+            host: string;
+            port: number;
+            tlsMode: components["schemas"]["SMTPMode"];
+            username: string;
+            fromAddress: string;
+            hasPassword: boolean;
+        };
+        UpdateSettingsRequest: {
+            siteName: string;
+            logoUrl: string;
+            registrationEnabled: boolean;
+            revision: number;
+            reason: string;
+            smtp: components["schemas"]["SMTPUpdate"];
+        };
+        /** @description 更换 SMTP 主机、端口、加密方式或用户名时，须同时替换或清除已保存的密码。 */
+        SMTPUpdate: {
+            enabled: boolean;
+            host: string;
+            port: number;
+            tlsMode: components["schemas"]["SMTPMode"];
+            username: string;
+            fromAddress: string;
+            /** @description 省略或留空时保留原密码 */
+            password?: string;
+            /** @description 明确清除密码，与新密码互斥 */
+            clearPassword?: boolean;
+        };
         SetupStatus: {
             /** @description 安装已完成，禁止重复创建首位管理员 */
             initialized: boolean;
@@ -600,6 +792,24 @@ export interface components {
                 "application/json": components["schemas"]["AdminPlan"];
             };
         };
+        /** @description 主控公开给管理员的元数据及检查结果 */
+        PanelResponse: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": components["schemas"]["Panel"];
+            };
+        };
+        /** @description 当前系统设置 */
+        SettingsResponse: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": components["schemas"]["AdminSettings"];
+            };
+        };
         /** @description 请求失败，按错误码显示提示 */
         ApiError: {
             headers: {
@@ -614,6 +824,11 @@ export interface components {
         ResourceID: string;
     };
     requestBodies: {
+        PanelWrite: {
+            content: {
+                "application/json": components["schemas"]["PanelInput"];
+            };
+        };
         Reason: {
             content: {
                 "application/json": components["schemas"]["Reason"];
@@ -671,6 +886,66 @@ export interface operations {
             403: components["responses"]["ApiError"];
             409: components["responses"]["ApiError"];
             429: components["responses"]["ApiError"];
+            default: components["responses"]["ApiError"];
+        };
+    };
+    GetSite: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 仅返回站点名称、Logo 地址和注册开关 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SiteSettings"];
+                };
+            };
+            default: components["responses"]["ApiError"];
+        };
+    };
+    GetAdminSettings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: components["responses"]["SettingsResponse"];
+            default: components["responses"]["ApiError"];
+        };
+    };
+    UpdateAdminSettings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateSettingsRequest"];
+            };
+        };
+        responses: {
+            200: components["responses"]["SettingsResponse"];
+            /** @description 设置已被其他管理员修改，请重新载入后再编辑 */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
             default: components["responses"]["ApiError"];
         };
     };
@@ -946,6 +1221,101 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["DownloadLink"];
+                };
+            };
+            default: components["responses"]["ApiError"];
+        };
+    };
+    AdminPanels: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 面板列表，不返回管理路径或令牌 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Panel"][];
+                };
+            };
+            default: components["responses"]["ApiError"];
+        };
+    };
+    CreatePanel: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: components["requestBodies"]["PanelWrite"];
+        responses: {
+            200: components["responses"]["PanelResponse"];
+            default: components["responses"]["ApiError"];
+        };
+    };
+    UpdatePanel: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ResourceID"];
+            };
+            cookie?: never;
+        };
+        requestBody: components["requestBodies"]["PanelWrite"];
+        responses: {
+            200: components["responses"]["PanelResponse"];
+            default: components["responses"]["ApiError"];
+        };
+    };
+    CheckPanel: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ResourceID"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PanelCheck"];
+            };
+        };
+        responses: {
+            200: components["responses"]["PanelResponse"];
+            default: components["responses"]["ApiError"];
+        };
+    };
+    RemovePanel: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ResourceID"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PanelRemoval"];
+            };
+        };
+        responses: {
+            /** @description 已移除本地记录 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Message"];
                 };
             };
             default: components["responses"]["ApiError"];

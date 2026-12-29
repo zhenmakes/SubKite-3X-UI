@@ -109,7 +109,7 @@ func run(ctx context.Context, args []string) error {
 	}
 	setup := httpapi.SetupConfig{Token: cfg.SetupToken, PublicURL: cfg.PublicURL, LocalProxy: cfg.LocalProxy}
 	server := &http.Server{
-		Handler:           httpapi.New(pool, accounts, orders, setup),
+		Handler:           httpapi.New(pool, accounts, orders, key, setup),
 		ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 12 * time.Second,
 		WriteTimeout: 25 * time.Second, IdleTimeout: time.Minute,
 	}

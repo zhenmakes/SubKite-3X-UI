@@ -41,7 +41,7 @@ func TestSQLiteLifecycle(t *testing.T) {
 	service, err := commerce.New(pool, demopanel.Panel{Pool: pool}, key, true)
 	require.NoError(t, err)
 	startWorker(t, service)
-	server := httptest.NewServer(httpapi.New(pool, auth.New(pool, false), service))
+	server := httptest.NewServer(httpapi.New(pool, auth.New(pool, false), service, key))
 	defer server.Close()
 	t.Setenv("SUBKITE_TEST_URL", server.URL)
 	t.Setenv("SUBKITE_TEST_ADMIN_EMAIL", email)

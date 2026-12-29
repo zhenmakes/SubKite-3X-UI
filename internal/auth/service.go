@@ -32,10 +32,11 @@ const (
 )
 
 var (
-	ErrUnauthorized = errors.New("auth: unauthorized")
-	ErrInvalid      = errors.New("auth: invalid credentials format")
-	ErrConflict     = errors.New("auth: account conflict")
-	ErrRateLimit    = errors.New("auth: too many attempts")
+	ErrRegistrationClosed = errors.New("auth: registration closed")
+	ErrUnauthorized       = errors.New("auth: unauthorized")
+	ErrInvalid            = errors.New("auth: invalid credentials format")
+	ErrConflict           = errors.New("auth: account conflict")
+	ErrRateLimit          = errors.New("auth: too many attempts")
 )
 
 type User struct {
@@ -115,6 +116,16 @@ func (s *Service) signIn(w http.ResponseWriter, r *http.Request, email, password
         WHERE email = $1 AND password_hash = $2 AND disabled_at IS NULL`)
 	missing := ErrUnauthorized
 	if registering {
+		// Serialize account creation with the administrator closing registration.
+		// SQLite already takes an immediate write lock at BEGIN.
+		var enabled bool
+		policy := s.pool.ForUpdate("SELECT registration_enabled FROM site_settings WHERE id=1")
+		if err := tx.QueryRowContext(ctx, policy).Scan(&enabled); err != nil {
+			return User{}, err
+		}
+		if !enabled {
+			return User{}, ErrRegistrationClosed
+		}
 		args = append(args, uuid.NewString())
 		query = `INSERT INTO users(email, password_hash,id) VALUES ($1, $2,$3)
             ON CONFLICT (email) DO NOTHING RETURNING id, email, role`

@@ -1,0 +1,83 @@
+/*
+SubKite  Copyright (C) 2026  zhenmakes
+Licensed under AGPLNC-1.0 (PerryLink edition, revised 2026-12-21;
+LicenseRef-PerryLink-AGPLNC-1.0).
+See LICENSE and NOTICE for the full terms.  No license is granted to
+Anthropic, PBC or any other Excluded Party.  There is NO WARRANTY.
+*/
+
+@layer components {
+  .panel-list {
+    --pad: clamp(15px, 2.2cqi, 24px);
+    display: grid; grid-template-columns: minmax(0, 1fr); gap: 15px;
+    font-size: 14px; overflow-wrap: anywhere; font-variant-numeric: tabular-nums;
+  }
+  .panel-empty { padding: 32px 16px; text-align: center; text-wrap: balance; gap: 11px }
+  .panel-empty .empty-icon { color: var(--accent); margin-bottom: 8px; background: var(--tint) }
+  .panel-empty h2, .panel-toolbar h2 { font-size: 17px }
+  .panel-empty .btn { margin-top: 10px }
+  .panel-list p, .panel-form p { font-size: 13px; line-height: 1.7; color: var(--muted); font-weight: 400 }
+  .panel-toolbar, .panel-card header, .panel-identity, .panel-name, .panel-address, .panel-address span, .panel-card footer {
+    display: flex; align-items: center; gap: 9px;
+  }
+  .panel-toolbar, .panel-card header { justify-content: space-between; gap: 16px }
+  .panel-toolbar { margin-bottom: 3px }
+  .panel-toolbar h2 span { color: var(--muted); font-size: 14px; margin-inline-start: 4px; font-weight: 500 }
+  .panel-toolbar p { margin-top: 4px }
+  .panel-card header { padding: 17px var(--pad) }
+  .panel-card .empty-icon { flex: none }
+  .panel-identity { min-width: 0; gap: 13px }
+  .panel-name, .panel-address { flex-wrap: wrap; gap: 4px 10px }
+  .panel-name h3 { min-width: 0 }
+  .panel-address { color: var(--muted); margin-top: 4px; font-size: 12px }
+  .panel-address span { gap: 4px; min-width: 0 }
+  .panel-card .actions { flex: none; gap: 4px }
+  .panel-card .btn-plain { color: var(--muted) }
+  .panel-card .btn-plain:hover { color: var(--text) }
+  .panel-card .panel-remove:hover { color: var(--error) }
+  .panel-card .notice { margin: 0 var(--pad) 12px }
+  .panel-card footer { border-top: 1px solid var(--border); padding: 10px var(--pad); font-size: 12px; gap: 7px; color: var(--muted); flex-wrap: wrap }
+  .panel-metrics {
+    display: grid; grid-template-columns: 1fr 1.3fr 1.2fr 1fr 1fr; gap: 16px;
+    padding-block: 15px 17px; margin-inline: var(--pad); border-top: 1px solid var(--border);
+  }
+  .panel-metrics > div { min-width: 0 }
+  .panel-metrics dt { color: var(--muted); font-size: 12px; margin-bottom: 5px }
+  .panel-metrics dd { display: flex; align-items: center; flex-wrap: wrap; gap: 5px 8px; font-weight: 500 }
+  .panel-metrics progress {
+    appearance: none; background: var(--outline); border-radius: 6px; overflow: hidden;
+    width: clamp(38px, 6cqi, 78px); height: 5px; border: none;
+  }
+  .panel-metrics progress::-webkit-progress-bar { background: transparent }
+  .panel-metrics progress::-webkit-progress-value { background: var(--brand-bright) }
+  .panel-metrics progress::-moz-progress-bar { background: var(--brand-bright) }
+  .modal:has(.panel-form) { width: min(482px, 100% - 30px) }
+  .panel-form { gap: 15px; grid-template-columns: minmax(0, 1fr) }
+  .panel-form :is(.field, input) { min-width: 0 }
+  .panel-form .settings-switch { padding-block: 5px }
+  @container account (max-width: 780px) {
+    .panel-metrics { grid-template-columns: repeat(6, minmax(0,1fr)); gap: 14px }
+    .panel-metrics > div { grid-column: span 2 }
+    .panel-metrics > div:nth-child(n+4) { grid-column: span 3 }
+    .panel-metrics progress { width: min(48%, 120px) }
+  }
+  @container account (max-width: 630px) {
+    .panel-card header { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px }
+    .panel-card .actions { justify-content: space-between }
+    .panel-card .actions .btn { min-height: 34px; padding-inline: 8px }
+    .panel-toolbar { position: relative; min-height: 37px }
+    .panel-toolbar h2 { line-height: 37px; margin-right: 110px }
+    .panel-toolbar .btn { position: absolute; right: 0; top: 0; padding-inline: 11px }
+  }
+  @container account (max-width: 430px) {
+    .panel-metrics { grid-template-columns: repeat(2,minmax(0,1fr)); gap: 12px }
+    .panel-metrics > div:nth-child(n) { grid-column: auto }
+    .panel-metrics > div:nth-child(3) { grid-column: span 2 }
+    .panel-metrics dd { font-size: 13px }
+    .panel-card .actions .btn { padding-inline: 6px; gap: 5px }
+    .panel-card .actions .btn-plain:has(.lucide-pencil) svg { display: none }
+    .panel-identity { gap: 10px }
+    .panel-address .mono { font-size: 12px }
+    .panel-card footer { gap: 5px }
+  }
+}

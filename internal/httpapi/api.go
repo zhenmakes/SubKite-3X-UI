@@ -21,23 +21,29 @@ import (
 	"github.com/go-chi/chi/v5"
 
 	"subkite.local/subscriptions/db"
+	"subkite.local/subscriptions/internal/adapters/xui"
 	"subkite.local/subscriptions/internal/auth"
 	"subkite.local/subscriptions/internal/commerce"
 	"subkite.local/subscriptions/internal/contract"
+	"subkite.local/subscriptions/internal/panels"
 	"subkite.local/subscriptions/internal/store"
 )
 
 type API struct {
-	pool   *db.DB
-	q      *store.Queries
-	auth   *auth.Service
-	orders *commerce.Service
-	setup  SetupConfig
+	pool      *db.DB
+	q         *store.Queries
+	auth      *auth.Service
+	orders    *commerce.Service
+	setup     SetupConfig
+	appSecret []byte
+	panels    *panels.Service
 }
 type userKey struct{}
 
-func New(pool *db.DB, accounts *auth.Service, orders *commerce.Service, setup ...SetupConfig) http.Handler {
-	a := &API{pool: pool, q: store.New(pool), auth: accounts, orders: orders}
+func New(pool *db.DB, accounts *auth.Service, orders *commerce.Service, appSecret []byte, setup ...SetupConfig) http.Handler {
+	a := &API{pool: pool, q: store.New(pool), auth: accounts, orders: orders, appSecret: appSecret,
+		panels: panels.New(pool, appSecret, xui.Client{}),
+	}
 	if len(setup) > 0 {
 		a.setup = setup[0]
 	}
@@ -79,7 +85,7 @@ func (a *API) protect(next http.Handler) http.Handler {
 				return
 			}
 		}
-		if strings.HasPrefix(path, "/api/") && path != "/api/plans" && path != "/api/setup" && !strings.HasPrefix(path, "/api/auth/") {
+		if strings.HasPrefix(path, "/api/") && path != "/api/plans" && path != "/api/site" && path != "/api/setup" && !strings.HasPrefix(path, "/api/auth/") {
 			user, err := a.auth.Current(r)
 			if err != nil {
 				fail(w, err)
@@ -112,6 +118,8 @@ func problem(w http.ResponseWriter, status int, code, msg string) {
 }
 func fail(w http.ResponseWriter, err error) {
 	switch {
+	case errors.Is(err, auth.ErrRegistrationClosed):
+		problem(w, 403, "registration_closed", "本站已关闭注册，已有账号仍可登录")
 	case errors.Is(err, auth.ErrInvalid):
 		problem(w, 400, "invalid", "检查邮箱格式及密码长度，密码至少 8 个字符，最多 72 字节")
 	case errors.Is(err, auth.ErrUnauthorized):

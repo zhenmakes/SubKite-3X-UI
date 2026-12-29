@@ -11,6 +11,87 @@ import (
 	"github.com/oapi-codegen/runtime"
 )
 
+// Defines values for PanelCheckStatus.
+const (
+	PanelBlocked     PanelCheckStatus = "blocked"
+	PanelDenied      PanelCheckStatus = "denied"
+	PanelInvalid     PanelCheckStatus = "invalid"
+	PanelKeyError    PanelCheckStatus = "key_error"
+	PanelOnline      PanelCheckStatus = "online"
+	PanelTLS         PanelCheckStatus = "tls"
+	PanelTimeout     PanelCheckStatus = "timeout"
+	PanelUnchecked   PanelCheckStatus = "unchecked"
+	PanelUnreachable PanelCheckStatus = "unreachable"
+)
+
+// Valid indicates whether the value is a known member of the PanelCheckStatus enum.
+func (e PanelCheckStatus) Valid() bool {
+	switch e {
+	case PanelBlocked:
+		return true
+	case PanelDenied:
+		return true
+	case PanelInvalid:
+		return true
+	case PanelKeyError:
+		return true
+	case PanelOnline:
+		return true
+	case PanelTLS:
+		return true
+	case PanelTimeout:
+		return true
+	case PanelUnchecked:
+		return true
+	case PanelUnreachable:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for PanelSnapshotXrayState.
+const (
+	XrayError   PanelSnapshotXrayState = "error"
+	XrayRunning PanelSnapshotXrayState = "running"
+	XrayStopped PanelSnapshotXrayState = "stopped"
+	XrayUnknown PanelSnapshotXrayState = "unknown"
+)
+
+// Valid indicates whether the value is a known member of the PanelSnapshotXrayState enum.
+func (e PanelSnapshotXrayState) Valid() bool {
+	switch e {
+	case XrayError:
+		return true
+	case XrayRunning:
+		return true
+	case XrayStopped:
+		return true
+	case XrayUnknown:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for SMTPMode.
+const (
+	Starttls SMTPMode = "starttls"
+	TLS      SMTPMode = "tls"
+)
+
+// Valid indicates whether the value is a known member of the SMTPMode enum.
+func (e SMTPMode) Valid() bool {
+	switch e {
+	case Starttls:
+		return true
+	case TLS:
+		return true
+	default:
+		return false
+	}
+}
+
 // AdminOverview defines model for AdminOverview.
 type AdminOverview struct {
 	ActivePlans int `json:"activePlans"`
@@ -55,6 +136,16 @@ type AdminPlan struct {
 
 	// TopupMinor 单份流量包售价，使用套餐币种
 	TopupMinor string `json:"topupMinor"`
+}
+
+// AdminSettings defines model for AdminSettings.
+type AdminSettings struct {
+	// LogoURL HTTPS 地址或以 / 开头的站内路径，留空使用默认图标
+	LogoURL             string       `json:"logoUrl"`
+	RegistrationEnabled bool         `json:"registrationEnabled"`
+	Revision            int          `json:"revision"`
+	SiteName            string       `json:"siteName"`
+	SMTP                SMTPSettings `json:"smtp"`
 }
 
 // AdminUser defines model for AdminUser.
@@ -141,6 +232,68 @@ type Order struct {
 	// SubscriptionID 订单尚未关联订阅时为空字符串
 	SubscriptionID string `json:"subscriptionId"`
 }
+
+// Panel defines model for Panel.
+type Panel struct {
+	CheckStatus PanelCheckStatus `json:"checkStatus"`
+
+	// CheckedAt UTC 检查时间，尚未检查时为空字符串
+	CheckedAt   string `json:"checkedAt"`
+	Enabled     bool   `json:"enabled"`
+	HasBasePath bool   `json:"hasBasePath"`
+	ID          string `json:"id"`
+	LatencyMs   int    `json:"latencyMs"`
+	Name        string `json:"name"`
+
+	// Origin 仅包含 HTTPS 源站，不含管理路径
+	Origin   string `json:"origin"`
+	Revision int    `json:"revision"`
+
+	// Snapshot 最近一次成功检查的状态，缺失数值为 -1
+	Snapshot *PanelSnapshot `json:"snapshot,omitempty"`
+}
+
+// PanelCheckStatus defines model for Panel.CheckStatus.
+type PanelCheckStatus string
+
+// PanelCheck defines model for PanelCheck.
+type PanelCheck struct {
+	Revision int `json:"revision"`
+}
+
+// PanelInput defines model for PanelInput.
+type PanelInput struct {
+	// BaseURL 创建必填，编辑时留空保留现有完整地址
+	BaseURL *string `json:"baseUrl,omitempty"`
+	Enabled *bool   `json:"enabled"`
+	Name    string  `json:"name"`
+	Reason  string  `json:"reason"`
+
+	// Revision 新建传 0，修改使用最新修订号
+	Revision *int `json:"revision"`
+
+	// Token 创建或重填地址时必填，16 至 512 个可见 ASCII 字符
+	Token *string `json:"token,omitempty"`
+}
+
+// PanelRemoval defines model for PanelRemoval.
+type PanelRemoval struct {
+	Reason   string `json:"reason"`
+	Revision int    `json:"revision"`
+}
+
+// PanelSnapshot 最近一次成功检查的状态，缺失数值为 -1
+type PanelSnapshot struct {
+	CPUPercent    float64                `json:"cpuPercent"`
+	MemoryPercent float64                `json:"memoryPercent"`
+	PanelVersion  string                 `json:"panelVersion"`
+	UptimeSeconds int64                  `json:"uptimeSeconds"`
+	XrayState     PanelSnapshotXrayState `json:"xrayState"`
+	XrayVersion   string                 `json:"xrayVersion"`
+}
+
+// PanelSnapshotXrayState defines model for PanelSnapshot.XrayState.
+type PanelSnapshotXrayState string
 
 // Plan defines model for Plan.
 type Plan struct {
@@ -230,6 +383,35 @@ type Reason struct {
 	Reason string `json:"reason"`
 }
 
+// SMTPMode defines model for SMTPMode.
+type SMTPMode string
+
+// SMTPSettings defines model for SMTPSettings.
+type SMTPSettings struct {
+	Enabled     bool     `json:"enabled"`
+	FromAddress string   `json:"fromAddress"`
+	HasPassword bool     `json:"hasPassword"`
+	Host        string   `json:"host"`
+	Port        int      `json:"port"`
+	TLSMode     SMTPMode `json:"tlsMode"`
+	Username    string   `json:"username"`
+}
+
+// SMTPUpdate 更换 SMTP 主机、端口、加密方式或用户名时，须同时替换或清除已保存的密码。
+type SMTPUpdate struct {
+	// ClearPassword 明确清除密码，与新密码互斥
+	ClearPassword *bool   `json:"clearPassword,omitempty"`
+	Enabled       *bool   `json:"enabled"`
+	FromAddress   *string `json:"fromAddress"`
+	Host          *string `json:"host"`
+
+	// Password 省略或留空时保留原密码
+	Password *string  `json:"password,omitempty"`
+	Port     int      `json:"port"`
+	TLSMode  SMTPMode `json:"tlsMode"`
+	Username *string  `json:"username"`
+}
+
 // SetupRequest defines model for SetupRequest.
 type SetupRequest struct {
 	// Email 单一邮箱地址，最多 254 个 UTF-8 字节
@@ -257,6 +439,14 @@ type SetupStatus struct {
 	WebSetupAllowed bool `json:"webSetupAllowed"`
 }
 
+// SiteSettings defines model for SiteSettings.
+type SiteSettings struct {
+	// LogoURL HTTPS 地址或以 / 开头的站内路径，留空使用默认图标
+	LogoURL             string `json:"logoUrl"`
+	RegistrationEnabled bool   `json:"registrationEnabled"`
+	SiteName            string `json:"siteName"`
+}
+
 // Subscription defines model for Subscription.
 type Subscription struct {
 	ExpiresAt string `json:"expiresAt"`
@@ -276,6 +466,18 @@ type Subscription struct {
 	Version int `json:"version"`
 }
 
+// UpdateSettingsRequest defines model for UpdateSettingsRequest.
+type UpdateSettingsRequest struct {
+	LogoURL             *string `json:"logoUrl"`
+	Reason              string  `json:"reason"`
+	RegistrationEnabled *bool   `json:"registrationEnabled"`
+	Revision            int     `json:"revision"`
+	SiteName            string  `json:"siteName"`
+
+	// SMTP 更换 SMTP 主机、端口、加密方式或用户名时，须同时替换或清除已保存的密码。
+	SMTP SMTPUpdate `json:"smtp"`
+}
+
 // User defines model for User.
 type User struct {
 	Email string `json:"email"`
@@ -291,20 +493,44 @@ type ResourceID = string
 // APIError defines model for ApiError.
 type APIError = Error
 
+// PanelResponse defines model for PanelResponse.
+type PanelResponse = Panel
+
 // PlanSaved defines model for PlanSaved.
 type PlanSaved = AdminPlan
+
+// SettingsResponse defines model for SettingsResponse.
+type SettingsResponse = AdminSettings
 
 // StatusChanged defines model for StatusChanged.
 type StatusChanged = Message
 
+// PanelWrite defines model for PanelWrite.
+type PanelWrite = PanelInput
+
 // RetryOrderJSONRequestBody defines body for RetryOrder for application/json ContentType.
 type RetryOrderJSONRequestBody = Reason
+
+// CreatePanelJSONRequestBody defines body for CreatePanel for application/json ContentType.
+type CreatePanelJSONRequestBody = PanelInput
+
+// UpdatePanelJSONRequestBody defines body for UpdatePanel for application/json ContentType.
+type UpdatePanelJSONRequestBody = PanelInput
+
+// CheckPanelJSONRequestBody defines body for CheckPanel for application/json ContentType.
+type CheckPanelJSONRequestBody = PanelCheck
+
+// RemovePanelJSONRequestBody defines body for RemovePanel for application/json ContentType.
+type RemovePanelJSONRequestBody = PanelRemoval
 
 // CreatePlanJSONRequestBody defines body for CreatePlan for application/json ContentType.
 type CreatePlanJSONRequestBody = PlanInput
 
 // UpdatePlanJSONRequestBody defines body for UpdatePlan for application/json ContentType.
 type UpdatePlanJSONRequestBody = PlanUpdate
+
+// UpdateAdminSettingsJSONRequestBody defines body for UpdateAdminSettings for application/json ContentType.
+type UpdateAdminSettingsJSONRequestBody = UpdateSettingsRequest
 
 // PauseSubscriptionJSONRequestBody defines body for PauseSubscription for application/json ContentType.
 type PauseSubscriptionJSONRequestBody = Reason
@@ -347,6 +573,21 @@ type ServerInterface interface {
 	// AdminOverview 查询运营总览及当前数据库类型
 	// (GET /api/admin/overview)
 	AdminOverview(w http.ResponseWriter, r *http.Request)
+	// AdminPanels 列出已登记主控及上次手动检查结果，不连接远端
+	// (GET /api/admin/panels)
+	AdminPanels(w http.ResponseWriter, r *http.Request)
+	// CreatePanel 登记主控，首次必须提供完整地址和令牌
+	// (POST /api/admin/panels)
+	CreatePanel(w http.ResponseWriter, r *http.Request)
+	// UpdatePanel 修改本地配置，启用或停用主控检查
+	// (POST /api/admin/panels/{id})
+	UpdatePanel(w http.ResponseWriter, r *http.Request, id ResourceID)
+	// CheckPanel 手动读取远端服务状态，检查是否成功以 checkStatus 为准
+	// (POST /api/admin/panels/{id}/check)
+	CheckPanel(w http.ResponseWriter, r *http.Request, id ResourceID)
+	// RemovePanel 仅移除本地主控记录，不修改远端
+	// (POST /api/admin/panels/{id}/remove)
+	RemovePanel(w http.ResponseWriter, r *http.Request, id ResourceID)
 	// AdminPlans 查询全部套餐，含已下架套餐
 	// (GET /api/admin/plans)
 	AdminPlans(w http.ResponseWriter, r *http.Request)
@@ -356,6 +597,12 @@ type ServerInterface interface {
 	// UpdatePlan 编辑套餐及上架状态，保留既有订单的成交条件
 	// (POST /api/admin/plans/{id})
 	UpdatePlan(w http.ResponseWriter, r *http.Request, id ResourceID)
+	// GetAdminSettings 管理员读取系统设置，邮件密码仅返回是否已保存
+	// (GET /api/admin/settings)
+	GetAdminSettings(w http.ResponseWriter, r *http.Request)
+	// UpdateAdminSettings 管理员按当前修订号保存完整设置并记录操作原因
+	// (POST /api/admin/settings)
+	UpdateAdminSettings(w http.ResponseWriter, r *http.Request)
 	// AdminSubscriptions 管理员查询订阅
 	// (GET /api/admin/subscriptions)
 	AdminSubscriptions(w http.ResponseWriter, r *http.Request)
@@ -410,6 +657,9 @@ type ServerInterface interface {
 	// CompleteSetup 首次安装时创建管理员并建立会话
 	// (POST /api/setup)
 	CompleteSetup(w http.ResponseWriter, r *http.Request)
+	// GetSite 获取公开站点外观和注册状态
+	// (GET /api/site)
+	GetSite(w http.ResponseWriter, r *http.Request)
 	// ListSubscriptions 读取本人的订阅及用量
 	// (GET /api/subscriptions)
 	ListSubscriptions(w http.ResponseWriter, r *http.Request)
@@ -445,6 +695,36 @@ func (_ Unimplemented) AdminOverview(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
+// AdminPanels 列出已登记主控及上次手动检查结果，不连接远端
+// (GET /api/admin/panels)
+func (_ Unimplemented) AdminPanels(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// CreatePanel 登记主控，首次必须提供完整地址和令牌
+// (POST /api/admin/panels)
+func (_ Unimplemented) CreatePanel(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// UpdatePanel 修改本地配置，启用或停用主控检查
+// (POST /api/admin/panels/{id})
+func (_ Unimplemented) UpdatePanel(w http.ResponseWriter, r *http.Request, id ResourceID) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// CheckPanel 手动读取远端服务状态，检查是否成功以 checkStatus 为准
+// (POST /api/admin/panels/{id}/check)
+func (_ Unimplemented) CheckPanel(w http.ResponseWriter, r *http.Request, id ResourceID) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// RemovePanel 仅移除本地主控记录，不修改远端
+// (POST /api/admin/panels/{id}/remove)
+func (_ Unimplemented) RemovePanel(w http.ResponseWriter, r *http.Request, id ResourceID) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
 // AdminPlans 查询全部套餐，含已下架套餐
 // (GET /api/admin/plans)
 func (_ Unimplemented) AdminPlans(w http.ResponseWriter, r *http.Request) {
@@ -460,6 +740,18 @@ func (_ Unimplemented) CreatePlan(w http.ResponseWriter, r *http.Request) {
 // UpdatePlan 编辑套餐及上架状态，保留既有订单的成交条件
 // (POST /api/admin/plans/{id})
 func (_ Unimplemented) UpdatePlan(w http.ResponseWriter, r *http.Request, id ResourceID) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// GetAdminSettings 管理员读取系统设置，邮件密码仅返回是否已保存
+// (GET /api/admin/settings)
+func (_ Unimplemented) GetAdminSettings(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// UpdateAdminSettings 管理员按当前修订号保存完整设置并记录操作原因
+// (POST /api/admin/settings)
+func (_ Unimplemented) UpdateAdminSettings(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -571,6 +863,12 @@ func (_ Unimplemented) CompleteSetup(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
+// GetSite 获取公开站点外观和注册状态
+// (GET /api/site)
+func (_ Unimplemented) GetSite(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
 // ListSubscriptions 读取本人的订阅及用量
 // (GET /api/subscriptions)
 func (_ Unimplemented) ListSubscriptions(w http.ResponseWriter, r *http.Request) {
@@ -660,6 +958,112 @@ func (siw *ServerInterfaceWrapper) AdminOverview(w http.ResponseWriter, r *http.
 	handler.ServeHTTP(w, r)
 }
 
+// AdminPanels operation middleware
+func (siw *ServerInterfaceWrapper) AdminPanels(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.AdminPanels(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// CreatePanel operation middleware
+func (siw *ServerInterfaceWrapper) CreatePanel(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.CreatePanel(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// UpdatePanel operation middleware
+func (siw *ServerInterfaceWrapper) UpdatePanel(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id ResourceID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", chi.URLParam(r, "id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.UpdatePanel(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// CheckPanel operation middleware
+func (siw *ServerInterfaceWrapper) CheckPanel(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id ResourceID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", chi.URLParam(r, "id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.CheckPanel(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// RemovePanel operation middleware
+func (siw *ServerInterfaceWrapper) RemovePanel(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id ResourceID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", chi.URLParam(r, "id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.RemovePanel(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // AdminPlans operation middleware
 func (siw *ServerInterfaceWrapper) AdminPlans(w http.ResponseWriter, r *http.Request) {
 
@@ -705,6 +1109,34 @@ func (siw *ServerInterfaceWrapper) UpdatePlan(w http.ResponseWriter, r *http.Req
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.UpdatePlan(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetAdminSettings operation middleware
+func (siw *ServerInterfaceWrapper) GetAdminSettings(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetAdminSettings(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// UpdateAdminSettings operation middleware
+func (siw *ServerInterfaceWrapper) UpdateAdminSettings(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.UpdateAdminSettings(w, r)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -1050,6 +1482,20 @@ func (siw *ServerInterfaceWrapper) CompleteSetup(w http.ResponseWriter, r *http.
 	handler.ServeHTTP(w, r)
 }
 
+// GetSite operation middleware
+func (siw *ServerInterfaceWrapper) GetSite(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetSite(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // ListSubscriptions operation middleware
 func (siw *ServerInterfaceWrapper) ListSubscriptions(w http.ResponseWriter, r *http.Request) {
 
@@ -1211,6 +1657,15 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 		r.Post(options.BaseURL+"/api/setup", wrapper.CompleteSetup)
 	})
 	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/api/site", wrapper.GetSite)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/api/admin/settings", wrapper.GetAdminSettings)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/api/admin/settings", wrapper.UpdateAdminSettings)
+	})
+	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/api/plans", wrapper.ListPlans)
 	})
 	r.Group(func(r chi.Router) {
@@ -1245,6 +1700,21 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 	})
 	r.Group(func(r chi.Router) {
 		r.Post(options.BaseURL+"/api/subscriptions/{id}/link", wrapper.IssueLink)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/api/admin/panels", wrapper.AdminPanels)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/api/admin/panels", wrapper.CreatePanel)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/api/admin/panels/{id}", wrapper.UpdatePanel)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/api/admin/panels/{id}/check", wrapper.CheckPanel)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/api/admin/panels/{id}/remove", wrapper.RemovePanel)
 	})
 	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/api/admin/overview", wrapper.AdminOverview)

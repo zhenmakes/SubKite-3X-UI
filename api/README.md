@@ -25,5 +25,42 @@ go test -mod=readonly ./internal/contract
 - 金额与字节数在 JSON 中均为十进制整数字符串。显示时再换算为对应币种或 GiB。
 - 同一购买动作重试时复用 `requestId`，续费与加量需额外提供 `subscriptionId`。支付接口仅用于本地模拟。前端下单携带公开套餐的 `revision` 作为 `planRevision`。套餐变更时返回 409，请获取最新价格后重新确认。
 - 订阅地址仅在签发时返回。重新签发会撤销旧地址，不要将地址或密码写入日志和持久化缓存。
-- 管理端 `/api/admin/` 的总览、账号、套餐、订单、订阅和审计接口仅限管理员。用户禁用、恢复以及套餐变更必须给出原因。更新套餐时需携带当前 `revision`，防止覆盖其他管理员的操作。
+- 管理端 `/api/admin/` 下的接口仅限管理员。用户禁用、恢复以及套餐变更必须给出原因。更新套餐时需携带当前 `revision`，防止覆盖其他管理员的操作。
 - Go 处理函数负责解析请求体，并检查身份、权限、数据归属及业务规则。出错时使用相应 HTTP 状态码和 `Error` 结构。
+
+## 系统设置
+
+| 接口 | 可见范围与行为 |
+| --- | --- |
+| `GET /api/site` | 无需登录，仅返回 `siteName`、`logoUrl` 和 `registrationEnabled`。关闭注册时，`POST /api/auth/register` 返回 `403 registration_closed`，已有账号仍可登录 |
+| `GET /api/admin/settings` | 管理员读取当前设置及 `revision`。邮件密码仅通过 `smtp.hasPassword` 标识是否已设置 |
+| `POST /api/admin/settings` | 管理员提交完整设置、当前 `revision` 和 2 至 300 字的操作原因 `reason`。成功后返回更新后的设置并记录审计日志。收到 `409 settings_conflict` 时应重新读取配置并核对差异，避免直接重试覆盖他人变更 |
+
+提交时省略只读的 `smtp.hasPassword`。保持原密码时省略 `smtp.password`，更换密码时提交新值，清除时传 `smtp.clearPassword=true`。如已保存密码，更改 `host`、`port`、`tlsMode` 或 `username` 时须同时更换或清除密码。不要将密码放入操作原因、日志或前端缓存。
+
+SMTP 模式支持 `starttls` 和 `tls`。保存只校验配置，不执行连接测试或发信。
+
+## 面板管理
+
+以下接口均要求管理员会话。地址和令牌仅在写入时提交。返回的 `Panel` 以 `origin` 表示 HTTPS 源站，`hasBasePath` 表示是否配置了管理路径。客户端不得把完整地址或令牌写入日志、持久化缓存、显示名称或操作原因。
+
+| 接口 | 请求与结果 |
+| --- | --- |
+| `GET /api/admin/panels` | 返回本地记录及最近一次检查结果。读取列表不会触发远端请求 |
+| `POST /api/admin/panels` | 提交唯一的 `name`、完整的 `baseUrl`、`token`、`enabled`、`revision: 0` 和 `reason`，创建一条本地记录 |
+| `POST /api/admin/panels/{id}` | 提交 `name`、`enabled`、当前 `revision` 和 `reason`。省略或留空 `baseUrl`、`token` 可保留原值。可单独轮换令牌，提交新地址时必须同时提交令牌 |
+| `POST /api/admin/panels/{id}/check` | 提交当前 `revision`。仅对已启用的记录执行只读检查，返回更新后的 `Panel` |
+| `POST /api/admin/panels/{id}/remove` | 提交当前 `revision` 和 `reason`，删除本地记录，不操作远端服务 |
+
+名称限 1 至 48 字，操作原因限 2 至 300 字。每次记录检查结果都会更新修订号，包括检查失败的情况。后续操作请使用响应中的新 `revision`。遇到修订冲突时，重新读取列表并核对差异。
+
+**检查结果**　HTTP 200 表示已取得检查结果。请读取 `checkStatus` 判断是否成功。`online` 表示主控返回了有效状态，仍需单独查看 `snapshot.xrayState`。线路连通性和订阅交付情况不在检查范围内。`checkedAt` 使用 UTC，`latencyMs` 表示本次检查耗时。快照中缺失的数值用 `-1` 表示。
+
+| `checkStatus` | 含义 |
+| --- | --- |
+| `unchecked` | 尚未检查或配置已变更 |
+| `denied` | 认证或权限检查失败 |
+| `timeout`、`unreachable` | 请求超时或主控不可达 |
+| `tls`、`blocked` | TLS 校验失败或目标地址受限 |
+| `invalid` | 未取得有效的主控状态 |
+| `key_error` | 无法读取加密配置，检查原应用密钥或重新填写完整地址与令牌 |

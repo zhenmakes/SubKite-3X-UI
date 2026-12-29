@@ -1,0 +1,208 @@
+// SubKite  Copyright (C) 2026  zhenmakes
+// Licensed under AGPLNC-1.0 (PerryLink edition, revised 2026-12-21;
+// LicenseRef-PerryLink-AGPLNC-1.0).
+// See LICENSE and NOTICE for the full terms.  No license is granted to
+// Anthropic, PBC or any other Excluded Party.  There is NO WARRANTY.
+
+// Package xui reads the 3X-UI server status endpoint without changing panel data.
+package xui
+
+import (
+	"context"
+	"crypto/tls"
+	"crypto/x509"
+	"encoding/json"
+	"errors"
+	"io"
+	"net"
+	"net/http"
+	"net/netip"
+	"regexp"
+	"strings"
+	"time"
+)
+
+// Client's zero value uses the system resolver, dialer and trusted roots.
+// Tests substitute a local TLS server behind a synthetic public DNS answer.
+type Client struct {
+	lookup func(context.Context, string, string) ([]netip.Addr, error)
+	dial   func(context.Context, string, string) (net.Conn, error)
+	roots  *x509.CertPool
+}
+
+type Snapshot struct {
+	PanelVersion  string
+	XrayVersion   string
+	XrayState     string
+	UptimeSeconds int64   // -1 when unavailable
+	CPUPercent    float64 // -1 when unavailable
+	MemoryPercent float64 // -1 when unavailable
+}
+
+type failure string
+
+func (f failure) Error() string { return string(f) }
+
+const (
+	blocked     failure = "blocked"
+	invalid     failure = "invalid"
+	denied      failure = "denied"
+	unreachable failure = "unreachable"
+	timeout     failure = "timeout"
+	tlsFailure  failure = "tls"
+	maxBody             = 256 << 10
+)
+
+// ErrorCode exposes only fixed labels. Even errors from net/http can contain
+// the secret base path, a redirect target or upstream response data.
+func ErrorCode(err error) string {
+	if err == nil {
+		return ""
+	}
+	var f failure
+	if errors.As(err, &f) {
+		return string(f)
+	}
+	return string(invalid)
+}
+
+func networkError(ctx context.Context, err error) failure {
+	var ne net.Error
+	var cert *tls.CertificateVerificationError
+	var record tls.RecordHeaderError
+	switch {
+	case errors.Is(err, timeout):
+		return timeout
+	case errors.Is(err, blocked):
+		return blocked
+	case errors.Is(ctx.Err(), context.DeadlineExceeded) || (errors.As(err, &ne) && ne.Timeout()):
+		return timeout
+	case errors.As(err, &cert) || errors.As(err, &record):
+		return tlsFailure
+	default:
+		return unreachable
+	}
+}
+
+// Status makes one bounded GET. It never consults proxy environment variables,
+// follows a redirect, or reuses a previous connection across DNS checks.
+func (c Client) Status(ctx context.Context, baseURL, token string) (Snapshot, error) {
+	origin, path, err := NormalizeBase(baseURL)
+	if err != nil {
+		return Snapshot{}, err
+	}
+	if len(token) < 16 || len(token) > 512 || strings.IndexFunc(token, func(r rune) bool { return r < 33 || r > 126 }) >= 0 {
+		return Snapshot{}, invalid
+	}
+	ctx, cancel := context.WithTimeout(ctx, 7*time.Second)
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, origin+path+"/panel/api/server/status", nil)
+	if err != nil {
+		return Snapshot{}, invalid
+	}
+	req.Header.Set("Authorization", "Bearer "+token)
+	req.Header.Set("Accept", "application/json")
+	client := http.Client{
+		Transport: &http.Transport{
+			DialContext:            c.dialPublic,
+			TLSClientConfig:        &tls.Config{MinVersion: tls.VersionTLS12, RootCAs: c.roots},
+			TLSHandshakeTimeout:    5 * time.Second,
+			DisableKeepAlives:      true,
+			DisableCompression:     true,
+			MaxResponseHeaderBytes: 32 << 10,
+		},
+		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+	}
+	res, err := client.Do(req)
+	if err != nil {
+		return Snapshot{}, networkError(ctx, err)
+	}
+	defer res.Body.Close()
+	switch res.StatusCode {
+	case http.StatusUnauthorized, http.StatusForbidden:
+		return Snapshot{}, denied
+	case http.StatusOK:
+	default:
+		return Snapshot{}, invalid
+	}
+	data, err := io.ReadAll(io.LimitReader(res.Body, maxBody+1))
+	if err != nil {
+		return Snapshot{}, networkError(ctx, err)
+	}
+	if len(data) > maxBody {
+		return Snapshot{}, invalid
+	}
+	return parseStatus(data, token, path)
+}
+
+// Only read the fields needed for a snapshot. In particular, neither msg nor
+// xray.errorMsg is suitable for persistence or for display to administrators.
+type status struct {
+	PanelVersion string   `json:"panelVersion"`
+	Uptime       *int64   `json:"uptime"`
+	CPU          *float64 `json:"cpu"`
+	Mem          struct {
+		Current *uint64 `json:"current"`
+		Total   uint64  `json:"total"`
+	} `json:"mem"`
+	Xray struct {
+		State   string `json:"state"`
+		Version string `json:"version"`
+	} `json:"xray"`
+	Unavailable []string `json:"unavailableMetrics"`
+}
+
+var versionText = regexp.MustCompile("^[vV]?[0-9]+([.][0-9]+){1,3}([-+][a-zA-Z0-9.+-]+)?$")
+
+func parseStatus(data []byte, token, path string) (Snapshot, error) {
+	var response struct {
+		Success bool    `json:"success"`
+		Obj     *status `json:"obj"`
+	}
+	if json.Unmarshal(data, &response) != nil || !response.Success || response.Obj == nil {
+		return Snapshot{}, invalid
+	}
+	s := response.Obj
+	version := func(v string) string {
+		if len(v) > 64 || !versionText.MatchString(v) || strings.Contains(strings.ToLower(v), strings.ToLower(token)) {
+			return ""
+		}
+		for _, segment := range strings.Split(path, "/") {
+			if len(segment) >= 4 && strings.Contains(strings.ToLower(v), strings.ToLower(segment)) {
+				return ""
+			}
+		}
+		return v
+	}
+	out := Snapshot{PanelVersion: version(s.PanelVersion), XrayVersion: version(s.Xray.Version),
+		XrayState: "unknown", UptimeSeconds: -1, CPUPercent: -1, MemoryPercent: -1}
+	switch s.Xray.State {
+	case "running", "error":
+		out.XrayState = s.Xray.State
+	case "stop", "stopped":
+		out.XrayState = "stopped"
+	}
+	if s.Uptime != nil && *s.Uptime >= 0 {
+		out.UptimeSeconds = *s.Uptime
+	}
+	if s.CPU != nil && *s.CPU >= 0 && *s.CPU <= 100 {
+		out.CPUPercent = *s.CPU
+	}
+	if s.Mem.Total != 0 && s.Mem.Current != nil && *s.Mem.Current <= s.Mem.Total {
+		out.MemoryPercent = float64(*s.Mem.Current) / float64(s.Mem.Total) * 100
+	}
+	if out.PanelVersion == "" && out.XrayState == "unknown" && out.UptimeSeconds < 0 {
+		return Snapshot{}, invalid
+	}
+	for _, name := range s.Unavailable {
+		switch name {
+		case "mem", "memory":
+			out.MemoryPercent = -1
+		case "cpu":
+			out.CPUPercent = -1
+		case "uptime":
+			out.UptimeSeconds = -1
+		}
+	}
+	return out, nil
+}

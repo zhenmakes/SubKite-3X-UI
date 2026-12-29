@@ -1,0 +1,83 @@
+// SubKite  Copyright (C) 2026  zhenmakes
+// Licensed under AGPLNC-1.0 (PerryLink edition, revised 2026-12-21;
+// LicenseRef-PerryLink-AGPLNC-1.0).
+// See LICENSE and NOTICE for the full terms.  No license is granted to
+// Anthropic, PBC or any other Excluded Party.  There is NO WARRANTY.
+
+package httpapi
+
+import (
+	"database/sql"
+	"errors"
+	"net/http"
+
+	"subkite.local/subscriptions/internal/contract"
+	"subkite.local/subscriptions/internal/settings"
+	"subkite.local/subscriptions/internal/store"
+)
+
+func (a *API) GetSite(w http.ResponseWriter, r *http.Request) {
+	site, err := a.q.PublicSite(r.Context())
+	respond(w, contract.SiteSettings{
+		SiteName: site.SiteName, LogoURL: site.LogoUrl, RegistrationEnabled: site.RegistrationEnabled,
+	}, err)
+}
+
+// Explicitly select response fields. A credential never goes back to a browser.
+func settingsView(s store.SiteSetting) contract.AdminSettings {
+	return contract.AdminSettings{
+		Revision: int(s.Revision), SiteName: s.SiteName, LogoURL: s.LogoUrl, RegistrationEnabled: s.RegistrationEnabled,
+		SMTP: contract.SMTPSettings{
+			Enabled: s.SmtpEnabled, Host: s.SmtpHost, Port: int(s.SmtpPort), TLSMode: contract.SMTPMode(s.SmtpTlsMode),
+			Username: s.SmtpUsername, FromAddress: s.SmtpFromAddress, HasPassword: len(s.SmtpPassword) > 0,
+		},
+	}
+}
+
+func (a *API) GetAdminSettings(w http.ResponseWriter, r *http.Request) {
+	current, err := a.q.SystemSettings(r.Context())
+	respond(w, settingsView(current), err)
+}
+
+func (a *API) UpdateAdminSettings(w http.ResponseWriter, r *http.Request) {
+	var body contract.UpdateSettingsRequest
+	if !readJSON(w, r, &body) {
+		return
+	}
+	why := adminReason(w, body.Reason)
+	if why == "" {
+		return
+	}
+
+	ctx := r.Context()
+	var saved store.SiteSetting
+	err := a.pool.InTx(ctx, func(tx *sql.Tx) error {
+		q := a.q.WithTx(tx)
+		old, err := q.SystemSettings(ctx)
+		if err != nil {
+			return err
+		}
+		update, err := settings.Prepare(body, old, a.appSecret)
+		if err != nil {
+			return err
+		}
+		// The revision condition also catches a competing commit after the read.
+		saved, err = q.SaveSettings(ctx, update)
+		if errors.Is(err, sql.ErrNoRows) {
+			return settings.ErrConflict
+		}
+		if err != nil {
+			return err
+		}
+		return adminLog(r, tx, "site", "settings.updated", why)
+	})
+	var invalid settings.Invalid
+	switch {
+	case errors.Is(err, settings.ErrConflict):
+		problem(w, 409, "settings_conflict", "设置已被其他管理员修改，请重新加载后再编辑")
+	case errors.As(err, &invalid):
+		problem(w, 400, "invalid_settings", invalid.Error())
+	default:
+		respond(w, settingsView(saved), err)
+	}
+}

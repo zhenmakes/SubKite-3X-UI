@@ -16,6 +16,7 @@ COPY api/ api/
 RUN CGO_ENABLED=0 go build -mod=readonly -trimpath -buildvcs=false -o /out/subkite ./cmd/subkite
 
 FROM alpine:3.23 AS app
+COPY --from=go-build /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/ca-certificates.crt
 WORKDIR /app
 COPY --from=go-build /out/subkite ./subkite
 COPY LICENSE NOTICE ./

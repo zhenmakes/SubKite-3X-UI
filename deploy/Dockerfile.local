@@ -7,6 +7,7 @@
 # Targets for Linux/amd64 machines without access to the public image registry.
 # Run deploy/build-local.ps1 to prepare the minimal, isolated build context.
 FROM scratch AS app
+COPY --chmod=0444 ca-certificates.crt /etc/ssl/certs/ca-certificates.crt
 COPY --chmod=0555 subkite /app/subkite
 COPY LICENSE NOTICE /app/
 USER 65532:65532

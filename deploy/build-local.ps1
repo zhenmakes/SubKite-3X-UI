@@ -17,6 +17,9 @@ try {
     $options = @{SQLite=$SQLite; Postgres=$Postgres; LocalBuild=$true}
     New-Item -ItemType Directory -Force -Path .local/images | Out-Null
     Copy-Item -LiteralPath LICENSE,NOTICE -Destination .local/images
+    # The scratch image has no OS trust store. Use only Node's bundled public roots.
+    node -e "const roots = require('node:tls').rootCertificates; if (!roots.length) process.exit(1); require('node:fs').writeFileSync('.local/images/ca-certificates.crt', roots.join('\n')+'\n')"
+    if ($LASTEXITCODE -ne 0) {throw 'Public CA bundle creation failed'}
     $archive = '.local/caddy-linux-amd64.tgz'
     $digest = '5b8cb7faf8726a2028ad96a66e54e6e81e8f361bc6175e5d22bbd997cc5177fb'
     if (!(Test-Path -LiteralPath $archive)) {

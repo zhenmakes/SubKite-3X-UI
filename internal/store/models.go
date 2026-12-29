@@ -8,6 +8,20 @@ import (
 	"database/sql"
 )
 
+type ManagedPanel struct {
+	ID          string
+	Name        string
+	Origin      string
+	HasBasePath bool
+	Credentials []byte
+	Enabled     bool
+	Revision    int32
+	CheckStatus string
+	CheckedAt   string
+	LatencyMs   int32
+	Snapshot    string
+}
+
 type Order struct {
 	ID             string
 	OwnerID        string
@@ -40,6 +54,21 @@ type Plan struct {
 	TopupBytes int64
 	Active     bool
 	Revision   int32
+}
+
+type SiteSetting struct {
+	ID                  int32
+	Revision            int32
+	SiteName            string
+	LogoUrl             string
+	RegistrationEnabled bool
+	SmtpEnabled         bool
+	SmtpHost            string
+	SmtpPort            int32
+	SmtpTlsMode         string
+	SmtpUsername        string
+	SmtpFromAddress     string
+	SmtpPassword        []byte
 }
 
 type Subscription struct {

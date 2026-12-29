@@ -13,6 +13,8 @@ SubKite 是一套自托管的订阅管理系统。用户可以选购套餐、查
 | 用户中心 | 邮箱注册与登录、订单查询、订阅额度与有效期、下载链接签发与重置 |
 | 套餐与订单 | 多套餐选购、续费、流量加购、取消待付款订单、模拟支付 |
 | 运营后台 | 运营总览、用户禁用与恢复、套餐编辑与上下架、订阅暂停与恢复、审计查询 |
+| 系统设置 | 站点名称与 Logo、自助注册开关、SMTP 配置校验与保存（暂不发送邮件） |
+| 面板管理 | 登记多个 3X-UI 主控，手动检查连接，查看最近一次检查时间和状态快照 |
 | 交付管理 | 异步执行、进度跟踪、失败重试与人工补单 |
 
 下单时，系统保存当时的价格、期限和额度。套餐调整不影响已生成的订单。付款确认和交付任务在同一笔数据库事务中提交。重复的付款通知或交付重试不会重复增加订阅权益。
@@ -40,7 +42,9 @@ docker compose ps
 
 1. 等待应用就绪，在运行 Docker 的电脑上打开 [http://localhost:8080/](http://localhost:8080/)。
 2. 按安装向导创建首位管理员。完成后系统会自动登录。已有管理员的数据库会跳过向导。
-3. 在运营后台管理套餐。可另行注册普通测试账号，体验购买、模拟支付与订阅交付。
+3. 在运营后台管理套餐。默认开放自助注册，可另行注册普通测试账号，体验购买、模拟支付与订阅交付。
+4. 管理员可在[系统设置](deploy/README.md#系统设置)中调整站点信息和注册开关，无需修改 `.env`。
+5. 如有获授权的 3X-UI 测试主控，可在[面板管理](deploy/README.md#面板管理)中登记。只有手动检查才会向主控发送只读请求。模拟购买和交付无需配置主控。
 
 所有部署方式共用 [compose.yaml](compose.yaml)。如需调整访问地址、时区或数据库，参考 [.env.example](.env.example) 配置可选的 `.env`。请勿提交实际环境配置、凭据或数据库文件。
 
@@ -48,6 +52,7 @@ docker compose ps
 
 ## 开发与贡献
 
+- [更新日志](CHANGELOG.md)记录影响用户和部署的重要变更。
 - [项目需求](docs/01-项目需求.md)和[架构设计](docs/02-概要设计.md)说明功能范围与模块职责。
 - [交易与订阅设计](docs/03-交易与订阅设计.md)说明订单、付款与交付的状态变化。
 - [OpenAPI 规范](api/openapi.yaml)定义前后端共用的接口。
@@ -76,6 +81,8 @@ SubKite is a self-hosted subscription management system. Customers can choose pl
 | Customer portal | Email registration and sign-in, order history, subscription allowances and expiration dates, download link issuance and rotation |
 | Plans and orders | Plan selection, renewals, data top-ups, cancellation of unpaid orders, simulated checkout |
 | Administration | Dashboard, account suspension and reactivation, plan editing and publication, subscription controls, audit log |
+| System settings | Site name and logo, self-registration controls, SMTP configuration and validation (email delivery is not yet available) |
+| Panel management | Register multiple 3X-UI panels, check connections manually, and view the latest check time and status snapshot |
 | Fulfillment | Background processing, progress tracking, automatic retries, and manual recovery |
 
 Each order records the price, term, and allowance at checkout. Later plan changes leave existing orders intact. Payment confirmation and the fulfillment job commit in one database transaction. Duplicate payment notifications and retries do not grant the same entitlement twice.
@@ -103,7 +110,9 @@ docker compose ps
 
 1. Wait for the application to become healthy, then open [http://localhost:8080/](http://localhost:8080/) on the Docker host.
 2. Create the first administrator in the setup wizard. The wizard signs you in automatically. Databases with an existing administrator skip this step.
-3. Manage plans in the dashboard. Register a separate test account to try checkout, simulated payments, and fulfillment.
+3. Manage plans in the dashboard. Self-registration is enabled by default. Create a separate test account to try checkout, simulated payments, and fulfillment.
+4. Administrators can change the site name, logo, and registration policy in [System settings](deploy/README.md#系统设置) without editing `.env`.
+5. If you have permission to use a 3X-UI test panel, add it in [Panel management](deploy/README.md#面板管理). Only a manual check sends a read-only request to the panel. Simulated checkout and fulfillment work without a panel.
 
 All deployment options use [compose.yaml](compose.yaml). To customize the site address, time zone, or database, use [.env.example](.env.example) as a template for an optional `.env` file. Keep environment files, credentials, and databases out of version control.
 
@@ -111,6 +120,7 @@ All deployment options use [compose.yaml](compose.yaml). To customize the site a
 
 ### Development and contributions
 
+- The [changelog](CHANGELOG.md) tracks important changes for users and operators.
 - [Requirements](docs/01-项目需求.md) and [architecture](docs/02-概要设计.md) describe the scope and responsibilities of each module.
 - [Order and subscription design](docs/03-交易与订阅设计.md) covers payment and fulfillment state transitions.
 - The [OpenAPI specification](api/openapi.yaml) defines the shared API contract.

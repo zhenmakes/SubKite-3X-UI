@@ -1,0 +1,70 @@
+/*
+SubKite  Copyright (C) 2026  zhenmakes
+Licensed under AGPLNC-1.0 (PerryLink edition, revised 2026-12-21;
+LicenseRef-PerryLink-AGPLNC-1.0).
+See LICENSE and NOTICE for the full terms.  No license is granted to
+Anthropic, PBC or any other Excluded Party.  There is NO WARRANTY.
+*/
+
+@layer components {
+  .settings {
+    --pad: clamp(16px, 2cqi, 24px);
+    display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px;
+  }
+  .settings-grid { display: grid; grid-template-columns: minmax(0, .85fr) minmax(0, 1.15fr); gap: 18px; min-width: 0 }
+  .settings-grid header {
+    display: flex; align-items: center; gap: 9px; min-height: 56px;
+    padding-inline: var(--pad); border-bottom: 1px solid var(--border);
+  }
+  .settings-grid header svg { color: var(--muted) }
+  .settings-grid h2 { font-size: 15px }
+  .settings-body { padding: var(--pad); display: grid; gap: 16px; grid-template-columns: minmax(0, 1fr) }
+  .settings p, .clear-password { color: var(--muted); font-weight: 400; font-size: 13px; line-height: 1.6 }
+  .settings-brand { display: flex; align-items: center; gap: 12px }
+  .settings-brand img { width: 34px; height: 34px; object-fit: contain; flex: none }
+  .settings-switch {
+    display: flex; align-items: center; justify-content: space-between; font-size: 14px;
+    font-weight: 500; cursor: pointer; gap: 10px;
+  }
+  .settings-switch input {
+    appearance: none; cursor: pointer; width: 32px; height: 18px; border: none;
+    border-radius: 20px; padding: 3px; background: var(--outline);
+  }
+  .settings-switch input:checked { background: var(--brand) }
+  .settings-switch input::after {
+    display: block; content: ""; width: 12px; height: 12px; border-radius: 50%;
+    box-shadow: 0 1px 3px #15162d33; background: white; transition: transform .16s;
+  }
+  .settings-switch input:checked::after { transform: translateX(14px) }
+  .settings-switch input:focus-visible, .clear-password input:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px }
+  .settings header .settings-switch { margin-left: auto; font-size: 13px }
+  .registration-option { border-top: 1px solid var(--border); margin-top: 6px; padding-top: 20px }
+  .registration-option p { margin-top: 6px }
+  .settings-pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; gap: 14px }
+  .settings-pair.server-address { grid-template-columns: minmax(0, 1fr) minmax(88px, 26%) }
+  .settings :is(.field, input, select) { min-width: 0 }
+  .settings select {
+    width: 100%; padding-inline: 10px; color: var(--text); height: 39px;
+    border: 1px solid var(--outline); border-radius: 8px; background: var(--bg); font-weight: 400;
+  }
+  .settings input:not([type=checkbox]) { height: 39px; padding-block: 7px }
+  .clear-password { display: flex; align-items: center; gap: 7px; cursor: pointer }
+  .clear-password input { width: 15px; height: 15px; accent-color: var(--brand) }
+  .settings-actions { display: flex; align-items: start; justify-content: space-between; flex-wrap: wrap; gap: 16px; padding: 4px 1px }
+  .settings-actions .field { flex: 1 1 320px; max-width: 640px }
+  .settings-actions .actions { margin: 28px 0 0 auto }
+  .settings-actions .ready { display: inline-flex; gap: 4px; align-items: center; font-size: 13px; margin-right: 5px }
+  @container account (max-width: 760px) {
+    .settings-grid { grid-template-columns: minmax(0, 1fr); gap: 14px }
+    .settings-actions .field { flex-basis: 100%; max-width: none }
+    .settings-actions .actions { margin-top: 0 }
+  }
+  @container account (max-width: 455px) {
+    .settings-pair { grid-template-columns: minmax(0, 1fr) }
+    .settings-pair.server-address { grid-template-columns: minmax(0, 1fr) 72px; gap: 10px }
+    .settings-grid header { min-height: 50px; gap: 7px }
+    .settings-actions .actions { justify-content: flex-end; width: 100% }
+    .settings-actions .ready { margin-right: auto }
+    .settings-actions .btn { padding-inline: 10px }
+  }
+}

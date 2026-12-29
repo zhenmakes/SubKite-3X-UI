@@ -74,6 +74,10 @@ VALUES ($1,'legacy@example.test','disabled','admin',CURRENT_TIMESTAMP)`, id)
  FROM installation WHERE id=1`, id).Scan(&initialized, &preserved))
 			require.True(t, initialized)
 			require.True(t, preserved)
+			var defaults bool
+			require.NoError(t, pool.QueryRowContext(ctx, `SELECT site_name='SubKite' AND registration_enabled AND NOT smtp_enabled
+                AND smtp_password IS NULL AND revision=1 FROM site_settings WHERE id=1`).Scan(&defaults))
+			require.True(t, defaults)
 		}
 	})
 }

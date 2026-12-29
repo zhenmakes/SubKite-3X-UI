@@ -11,7 +11,7 @@ import {
   ArrowLeftRight, ArrowRight, ArrowUpRight, CalendarClock, ChevronDown, CirclePlus,
   Download, MapPin, MonitorSmartphone, MousePointerClick, Repeat2, ShoppingBag,
 } from 'lucide-react'
-import { usePlans, useSession, type Plan } from './api/client'
+import { usePlans, useSession, useSite, type Plan } from './api/client'
 import { formatGB, money } from './domain'
 import { show } from './overlay'
 import { Button, Failure, Loader, Notice } from './ui'
@@ -112,8 +112,9 @@ export function PlansPage() {
 }
 
 export function GuidePage() {
+  const {data: site} = useSite()
   const steps = [
-    {icon: <ShoppingBag/>, label: '选购套餐', info: '注册或登录后，核对套餐、期限与金额并提交订单。模拟支付只在本地演示，不会产生实际扣款。'},
+    {icon: <ShoppingBag/>, label: '选购套餐', info: (site?.registrationEnabled ? '注册或登录' : '登录') + '后，核对套餐、期限与金额并提交订单。模拟支付只在本地演示，不会产生实际扣款。'},
     {icon: <CalendarClock/>, label: '等待交付', info: '在订单记录中查看进度。双线均确认后再前往我的订阅，使用登录密码获取一次性展示的订阅链接。'},
     {icon: <MonitorSmartphone/>, label: '导入与选线', info: '在 Clash Verge 的订阅页粘贴链接并导入。在代理页打开 PROXY 策略组，手动选择日本或美国。两个模拟选项均使用直连，不提供真实代理。'},
   ]

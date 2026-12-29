@@ -13,7 +13,10 @@ Anthropic, PBC or any other Excluded Party.  There is NO WARRANTY.
   .site-header { border-bottom: 1px solid var(--border); background: var(--bg); z-index: 10 }
   .topbar { min-height: 72px; display: flex; align-items: center; gap: clamp(38px, 6vw, 88px) }
   .logo { display: inline-flex; align-items: center; gap: 9px; font-size: 23px; letter-spacing: -.8px; font-weight: 670; white-space: nowrap }
-  .logo img { flex: none }
+  .logo img { flex: none; object-fit: contain }
+  .topbar .logo { min-width: 0; max-width: 300px }
+  .topbar .logo span { overflow: hidden; text-overflow: ellipsis }
+  .session { flex-shrink: 0 }
   .topbar nav { align-self: stretch; display: flex; align-items: stretch; gap: clamp(24px, 3vw, 46px) }
   .topbar nav a {
     font-size: 15px; font-weight: 480; white-space: nowrap; line-height: 22px;
@@ -51,7 +54,7 @@ Anthropic, PBC or any other Excluded Party.  There is NO WARRANTY.
       background: var(--panel); border: none; border-right: 1px solid var(--border);
     }
     .workspace .topbar { width: 100%; min-height: 100%; flex-direction: column; gap: 30px; padding: 24px 13px 16px; align-items: start }
-    .workspace .logo { margin-left: 11px; font-size: 21px }
+    .workspace .logo { max-width: calc(100% - 11px); margin-left: 11px; font-size: 21px }
     .workspace .logo img { width: 31px; height: 31px }
     .workspace .topbar nav { flex-direction: column; gap: 3px }
     .workspace .topbar nav a { font-size: 14px; padding: 9px 13px; border-radius: 7px }
@@ -78,6 +81,7 @@ Anthropic, PBC or any other Excluded Party.  There is NO WARRANTY.
   }
   @media(max-width: 740px) {
     .container-wrap { width: calc(100% - 32px) }
+    .topbar .logo { max-width: calc(100% - 165px) }
     .topbar { flex-wrap: wrap; padding-top: 12px; gap: 6px }
     .topbar nav { order: 3; width: 100%; justify-content: space-between; height: 45px; gap: 0 }
     .topbar nav a { font-size: clamp(13px, 3.6vw, 15px) }

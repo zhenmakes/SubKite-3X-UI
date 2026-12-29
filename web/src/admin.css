@@ -99,14 +99,16 @@ Anthropic, PBC or any other Excluded Party.  There is NO WARRANTY.
     .audit-log .records .record-title { padding: 0 }
     .audit-log .records tbody td:last-child { align-items: baseline }
   }
-  @container account (max-width: 620px) {
+  @container account (max-width: 840px) {
     .admin-tabs {
-      display: grid; grid-template-columns: repeat(3, minmax(0,1fr)); gap: 3px; padding: 4px;
+      display: grid; grid-template-columns: repeat(4, minmax(0,1fr)); gap: 3px; padding: 4px;
       margin-bottom: 14px; border-radius: 9px; border: 1px solid var(--border); background: var(--panel);
     }
     .admin-tabs button { min-height: 36px; border-radius: 6px }
     .admin-tabs button[aria-pressed=true] { color: var(--accent); background: var(--tint) }
     .admin-tabs button[aria-pressed=true]::after { display: none }
+  }
+  @container account (max-width: 620px) {
     .metrics { grid-template-columns: repeat(2, minmax(0, 1fr)) }
     .metrics button:nth-child(3) { border-left: 0 }
     .metrics button:nth-child(n+3) { border-top: 1px solid var(--border) }
@@ -114,6 +116,7 @@ Anthropic, PBC or any other Excluded Party.  There is NO WARRANTY.
     .overview, .overview-grid { gap: 12px }
   }
   @container account (max-width: 425px) {
+    .admin-tabs button svg { display: none }
     .table-tools:has(.btn) span { position: absolute; width: 1px; clip-path: inset(50%); overflow: hidden }
     .recent-events li { grid-template-columns: minmax(0,1fr) auto; gap: 3px 12px }
     .recent-events li span + span { grid-row: 2; grid-column: span 2 }

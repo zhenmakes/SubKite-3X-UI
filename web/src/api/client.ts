@@ -11,6 +11,9 @@ import { isDelivering } from '../domain'
 
 type Model = components['schemas']
 export type SetupStatus = Model['SetupStatus']
+export type SiteSettings = Model['SiteSettings']
+export type AdminSettings = Model['AdminSettings']
+export type UpdateSettingsRequest = Model['UpdateSettingsRequest']
 export type User = Model['User']
 export type Order = Model['Order']
 export type Subscription = Model['Subscription']
@@ -18,6 +21,9 @@ export type Plan = Model['Plan']
 export type Line = Model['Line']
 export type AdminUser = Model['AdminUser']
 export type AdminPlan = Model['AdminPlan']
+export type Panel = Model['Panel']
+export type PanelInput = Model['PanelInput']
+export type PanelSnapshot = Model['PanelSnapshot']
 export type AuditEntry = Model['AuditEntry']
 
 const api = createClient<paths>({
@@ -39,15 +45,18 @@ async function unwrap<T>(call: Promise<Result<T>>): Promise<NonNullable<T>> {
     else void setSession(null)
   }
   if (result.data == null) {
-    const message = (result.error as {message?: string} | undefined)?.message
-    throw new Error(message || '操作未完成，请稍后重试。')
+    const problem = result.error as Model['Error'] | undefined
+    if (problem?.code === 'settings_conflict') throw new SettingsConflict(problem.message)
+    if (problem?.code === 'panel_conflict') throw new PanelConflict(problem.message)
+    if (problem?.code === 'registration_closed') void query.invalidateQueries({queryKey: ['site']})
+    throw new Error(problem?.message || '操作未完成，请稍后重试。')
   }
   return result.data
 }
 
 export async function setSession(user: User | null) {
   await query.cancelQueries()
-  query.removeQueries({ predicate: q => !['setup', 'me', 'plans'].includes(String(q.queryKey[0])) })
+  query.removeQueries({ predicate: q => !['setup', 'me', 'plans', 'site'].includes(String(q.queryKey[0])) })
   query.setQueryData(['me'], user)
 }
 
@@ -57,6 +66,13 @@ export function useSetup() {
     queryFn: ({signal}) => unwrap(api.GET('/api/setup', {signal})),
     staleTime: Infinity,
     networkMode: 'always',
+  })
+}
+
+export function useSite() {
+  return useQuery({
+    queryKey: ['site'],
+    queryFn: ({signal}) => unwrap(api.GET('/api/site', {signal})),
   })
 }
 
@@ -138,6 +154,26 @@ export function useAdminPlans(user: User) {
   })
 }
 
+export function useAdminPanels(user: User) {
+  return useQuery({
+    queryKey: ['admin', user.id, 'panels'],
+    queryFn: ({signal}) => unwrap(api.GET('/api/admin/panels', {signal})),
+    staleTime: 0,
+    gcTime: 0,
+    refetchOnWindowFocus: false,
+  })
+}
+
+export function useAdminSettings(user: User) {
+  return useQuery({
+    queryKey: ['admin', user.id, 'settings'],
+    queryFn: ({signal}) => unwrap(api.GET('/api/admin/settings', {signal})),
+    staleTime: 0,
+    gcTime: 0,
+    refetchOnWindowFocus: false,
+  })
+}
+
 export function useAudit(user: User) {
   return useQuery({
     queryKey: ['admin', user.id, 'audit'],
@@ -146,7 +182,18 @@ export function useAudit(user: User) {
   })
 }
 
+export class SettingsConflict extends Error {}
+export class PanelConflict extends Error {}
+
 export const operations = {
+  createPanel: (body: PanelInput) => unwrap(api.POST('/api/admin/panels', {body})),
+  updatePanel: (id: string, body: PanelInput) =>
+    unwrap(api.POST('/api/admin/panels/{id}', {params: {path: {id}}, body})),
+  checkPanel: (id: string, revision: number) =>
+    unwrap(api.POST('/api/admin/panels/{id}/check', {params: {path: {id}}, body: {revision}})),
+  removePanel: (id: string, revision: number, reason: string) =>
+    unwrap(api.POST('/api/admin/panels/{id}/remove', {params: {path: {id}}, body: {revision, reason}})),
+  updateSettings: (body: UpdateSettingsRequest) => unwrap(api.POST('/api/admin/settings', {body})),
   setup: (body: Model['SetupRequest']) => unwrap(api.POST('/api/setup', {body}).then(result => {
     // Another installation or a deployment change may have closed the wizard.
     if (result.error?.code === 'setup_complete' || result.error?.code === 'setup_forbidden') {

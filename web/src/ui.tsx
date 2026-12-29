@@ -77,6 +77,13 @@ export function Loader() {
   </div>
 }
 
+export function SiteLogo({url}: {url?: string}) {
+  return <img key={url} src={url || '/mark.svg'} width={36} height={36} alt="" referrerPolicy="no-referrer"
+    onError={({currentTarget}) => {
+      if (currentTarget.getAttribute('src') !== '/mark.svg') currentTarget.src = '/mark.svg'
+    }}/>
+}
+
 export function Legal() {
   return <div className="legal">
     <span>SubKite © 2026 zhenmakes</span>
