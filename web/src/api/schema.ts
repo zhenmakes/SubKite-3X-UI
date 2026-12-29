@@ -245,6 +245,58 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/admin/lines": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 查询线路、面板映射与引用套餐数 */
+        get: operations["AdminLines"];
+        put?: never;
+        /** 添加模拟线路，可选关联已登记的面板和入站 */
+        post: operations["CreateLine"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/lines/{code}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 修改线路并同步更新关联套餐的修订号 */
+        post: operations["UpdateLine"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/lines/{code}/remove": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 移除没有套餐引用的线路，保留历史订单及订阅快照 */
+        post: operations["RemoveLine"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/admin/panels": {
         parameters: {
             query?: never;
@@ -392,7 +444,7 @@ export interface paths {
         /** 查询全部套餐，含已下架套餐 */
         get: operations["AdminPlans"];
         put?: never;
-        /** 新建人民币计价的双线套餐 */
+        /** 新建人民币计价的套餐 */
         post: operations["CreatePlan"];
         delete?: never;
         options?: never;
@@ -523,6 +575,35 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        AdminLine: {
+            code: string;
+            name: string;
+            enabled: boolean;
+            panelId: string;
+            panelName: string;
+            inboundId: number;
+            revision: number;
+            planCount: number;
+            activePlanCount: number;
+        };
+        LineInput: {
+            /** @description 创建后不可更改，不可使用 ALL、DIRECT、PROXY 或 REJECT */
+            code: string;
+            name: string;
+            enabled: boolean;
+            /** @description 未映射时传空字符串 */
+            panelId: string;
+            /** @description 未映射时传 0 */
+            inboundId: number;
+            revision: number;
+            reason: string;
+        };
+        LineRemoval: {
+            revision: number;
+            reason: string;
+        };
+        /** @description 按显示顺序排列的线路代码。旧客户端省略时新套餐使用初始双线路，编辑保留既有选择。 */
+        LineCodes: string[];
         Panel: {
             id: string;
             name: string;
@@ -650,9 +731,11 @@ export interface components {
             subscriptions: number;
         };
         AdminPlan: components["schemas"]["Plan"] & {
+            lineCodes: components["schemas"]["LineCodes"];
             active: boolean;
         };
         PlanInput: {
+            lineCodes?: components["schemas"]["LineCodes"];
             name: string;
             days: number;
             priceMinor: components["schemas"]["PriceMinor"];
@@ -792,6 +875,15 @@ export interface components {
                 "application/json": components["schemas"]["AdminPlan"];
             };
         };
+        /** @description 线路已保存 */
+        LineResponse: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": components["schemas"]["AdminLine"];
+            };
+        };
         /** @description 主控公开给管理员的元数据及检查结果 */
         PanelResponse: {
             headers: {
@@ -821,9 +913,15 @@ export interface components {
         };
     };
     parameters: {
+        LineCode: string;
         ResourceID: string;
     };
     requestBodies: {
+        LineWrite: {
+            content: {
+                "application/json": components["schemas"]["LineInput"];
+            };
+        };
         PanelWrite: {
             content: {
                 "application/json": components["schemas"]["PanelInput"];
@@ -1221,6 +1319,82 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["DownloadLink"];
+                };
+            };
+            default: components["responses"]["ApiError"];
+        };
+    };
+    AdminLines: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 线路列表 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminLine"][];
+                };
+            };
+            default: components["responses"]["ApiError"];
+        };
+    };
+    CreateLine: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: components["requestBodies"]["LineWrite"];
+        responses: {
+            200: components["responses"]["LineResponse"];
+            default: components["responses"]["ApiError"];
+        };
+    };
+    UpdateLine: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                code: components["parameters"]["LineCode"];
+            };
+            cookie?: never;
+        };
+        requestBody: components["requestBodies"]["LineWrite"];
+        responses: {
+            200: components["responses"]["LineResponse"];
+            default: components["responses"]["ApiError"];
+        };
+    };
+    RemoveLine: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                code: components["parameters"]["LineCode"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LineRemoval"];
+            };
+        };
+        responses: {
+            /** @description 已移除本地记录 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Message"];
                 };
             };
             default: components["responses"]["ApiError"];

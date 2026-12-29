@@ -7,7 +7,7 @@
 import { useState, type ReactNode } from 'react'
 import type { ColumnDef } from '@tanstack/react-table'
 import {
-  Activity, ArrowUpRight, Boxes, ChartPie, Database, Layers3, ListChecks, ReceiptText, Server, Settings2, Users, Wallet,
+  Activity, ArrowUpRight, Boxes, ChartPie, Database, Layers3, ListChecks, ReceiptText, Route, Server, Settings2, Users, Wallet,
 } from 'lucide-react'
 import {
   useAudit, useOrders, useOverview, type AuditEntry, type Order, type User,
@@ -16,6 +16,7 @@ import { dateTime, money } from './domain'
 import { Records, RecordItem } from './records'
 import { Failure, Loader, Notice } from './ui'
 import { ManagePlans, ManageUsers } from './management'
+import { ManageLines } from './lines'
 import { ManagePanels } from './panels'
 import { Settings } from './settings'
 import './admin.css'
@@ -26,6 +27,7 @@ const tabs = [
   ['plans', '套餐管理', Boxes],
   ['orders', '全部订单', ReceiptText],
   ['subscriptions', '订阅管理', Layers3],
+  ['lines', '线路管理', Route],
   ['panels', '面板管理', Server],
   ['audit', '审计日志', Activity],
   ['settings', '系统设置', Settings2],
@@ -46,6 +48,7 @@ export function Admin({user, orders, subscriptions}: {user: User; orders: ReactN
     {tab === 'plans' && <ManagePlans user={user}/>}
     {tab === 'orders' && orders}
     {tab === 'subscriptions' && subscriptions}
+    {tab === 'lines' && <ManageLines user={user}/>}
     {tab === 'panels' && <ManagePanels key={user.id} user={user}/>}
     {tab === 'audit' && <AuditLog user={user}/>}
     {tab === 'settings' && <Settings user={user}/>}
@@ -129,6 +132,7 @@ function OrderBreakdown({user}: {user: User}) {
 }
 
 const actionNames: Record<string, string> = {
+  'line.created': '新建线路', 'line.updated': '修改线路', 'line.removed': '移除线路',
   'panel.created': '添加面板', 'panel.updated': '修改面板', 'panel.removed': '移除面板', 'panel.checked': '测试面板连接',
   'settings.updated': '修改系统设置',
   'admin.created': '创建管理员',

@@ -7,12 +7,15 @@
 package httpapi
 
 import (
+	"context"
 	"database/sql"
 	"errors"
 	"fmt"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
+	"subkite.local/subscriptions/internal/lines"
 	"unicode"
 	"unicode/utf8"
 
@@ -33,18 +36,113 @@ func scanPlan(row interface{ Scan(...any) error }) (store.Plan, error) {
 	return p, err
 }
 
-func adminPlanDTO(p store.Plan) contract.AdminPlan {
+func adminPlanDTO(p store.Plan, codes, names []string) contract.AdminPlan {
 	return contract.AdminPlan{ID: p.ID, Name: p.Name, PriceMinor: decimal(p.PriceMinor), Currency: p.Currency,
 		Days: int(p.Days), QuotaBytes: decimal(p.QuotaBytes), TopupMinor: decimal(p.TopupMinor),
 		TopupBytes: decimal(p.TopupBytes), Active: p.Active, Revision: decimal(int64(p.Revision)),
-		Lines: []string{"日本", "美国"}}
+		Lines: names, LineCodes: codes}
+}
+
+// Read prices, revisions and ordered line labels from a single statement.
+// A catalog edit cannot mix labels from one version with prices from another.
+func (a *API) catalog(ctx context.Context, admin bool) ([]contract.AdminPlan, error) {
+	query := `SELECT p.id,p.name,p.price_minor,p.currency,p.days,p.quota_bytes,p.topup_minor,p.topup_bytes,
+   p.active,p.revision,l.code,l.name FROM plans p
+   JOIN plan_lines pl ON pl.plan_id=p.id JOIN service_lines l ON pl.line_code=l.code`
+	if !admin {
+		query += ` WHERE p.active AND NOT EXISTS (SELECT 1 FROM plan_lines link
+      JOIN service_lines item ON link.line_code=item.code WHERE link.plan_id=p.id AND NOT item.enabled)`
+	}
+	rows, err := a.pool.QueryContext(ctx, query+" ORDER BY p.active DESC,p.price_minor,p.id,pl.position")
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := make([]contract.AdminPlan, 0)
+	for rows.Next() {
+		var p store.Plan
+		var code, name string
+		if err := rows.Scan(&p.ID, &p.Name, &p.PriceMinor, &p.Currency, &p.Days, &p.QuotaBytes, &p.TopupMinor, &p.TopupBytes,
+			&p.Active, &p.Revision, &code, &name); err != nil {
+			return nil, err
+		}
+		if len(out) == 0 || out[len(out)-1].ID != p.ID {
+			out = append(out, adminPlanDTO(p, nil, nil))
+		}
+		target := &out[len(out)-1]
+		target.LineCodes = append(target.LineCodes, code)
+		target.Lines = append(target.Lines, name)
+	}
+	return out, rows.Err()
 }
 
 func (a *API) AdminPlans(w http.ResponseWriter, r *http.Request) {
-	adminList(w, r, a.pool.DB, "SELECT "+planColumns+" FROM plans ORDER BY active DESC,price_minor,id", func(rows *sql.Rows) (contract.AdminPlan, error) {
-		p, err := scanPlan(rows)
-		return adminPlanDTO(p), err
-	})
+	plans, err := a.catalog(r.Context(), true)
+	respond(w, plans, err)
+}
+
+func validSelection(codes []string) bool {
+	if len(codes) < 1 || len(codes) > lines.Max {
+		return false
+	}
+	seen := make(map[string]bool, len(codes))
+	for _, code := range codes {
+		if !lines.ValidCode(code) || seen[code] {
+			return false
+		}
+		seen[code] = true
+	}
+	return true
+}
+
+func planCodes(ctx context.Context, tx *sql.Tx, id string) ([]string, error) {
+	rows, err := tx.QueryContext(ctx, "SELECT line_code FROM plan_lines WHERE plan_id=$1 ORDER BY position", id)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []string
+	for rows.Next() {
+		var code string
+		if err := rows.Scan(&code); err != nil {
+			return nil, err
+		}
+		out = append(out, code)
+	}
+	return out, rows.Err()
+}
+
+func resolveSelection(ctx context.Context, tx *sql.Tx, codes, previous []string, active bool) ([]string, error) {
+	if len(codes) == 0 {
+		return nil, errLineUnavailable
+	}
+	names := make([]string, len(codes))
+	for i, code := range codes {
+		var enabled bool
+		err := tx.QueryRowContext(ctx, "SELECT name,enabled FROM service_lines WHERE code=$1", code).Scan(&names[i], &enabled)
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil, errLineUnavailable
+		}
+		if err != nil {
+			return nil, err
+		}
+		if !enabled && (active || !slices.Contains(previous, code)) {
+			return nil, errLineUnavailable
+		}
+	}
+	return names, nil
+}
+
+func replaceSelection(ctx context.Context, tx *sql.Tx, planID string, codes []string) error {
+	if _, err := tx.ExecContext(ctx, "DELETE FROM plan_lines WHERE plan_id=$1", planID); err != nil {
+		return err
+	}
+	for i, code := range codes {
+		if _, err := tx.ExecContext(ctx, "INSERT INTO plan_lines(plan_id,line_code,position) VALUES ($1,$2,$3)", planID, code, i+1); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func positiveDecimal(raw string, max int64) int64 {
@@ -93,7 +191,7 @@ func (a *API) UpdatePlan(w http.ResponseWriter, r *http.Request, id string) {
 		return
 	}
 	a.savePlan(w, r, id, body.Revision, contract.PlanInput{
-		Active: body.Active, Days: body.Days, Name: body.Name, PriceMinor: body.PriceMinor,
+		LineCodes: body.LineCodes, Active: body.Active, Days: body.Days, Name: body.Name, PriceMinor: body.PriceMinor,
 		QuotaBytes: body.QuotaBytes, Reason: body.Reason, TopupBytes: body.TopupBytes, TopupMinor: body.TopupMinor,
 	})
 }
@@ -117,58 +215,91 @@ func (a *API) savePlan(w http.ResponseWriter, r *http.Request, id, revision stri
 		problem(w, 400, "invalid", msg)
 		return
 	}
+	if input.LineCodes != nil && !validSelection(*input.LineCodes) {
+		problem(w, 400, "invalid", "请选择 1 至 16 条不重复的线路")
+		return
+	}
 	ctx := r.Context()
+	var saved contract.AdminPlan
 	err := a.pool.InTx(ctx, func(tx *sql.Tx) error {
-		if id == "" {
-			plan.ID = uuid.NewString()
-			plan.Revision = 1
-			_, err := tx.ExecContext(ctx, `INSERT INTO plans (`+planColumns+`)
-                VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`, plan.ID, plan.Name, plan.PriceMinor, plan.Currency,
-				plan.Days, plan.QuotaBytes, plan.TopupMinor, plan.TopupBytes, plan.Active, plan.Revision)
+		if err := a.lockCatalog(ctx, tx); err != nil {
+			return err
+		}
+		var prev store.Plan
+		var old []string
+		var err error
+		if id != "" {
+			prev, err = scanPlan(tx.QueryRowContext(ctx, "SELECT "+planColumns+" FROM plans WHERE id=$1", id))
 			if err != nil {
 				return err
 			}
-			return adminLog(r, tx, plan.ID, "plan.created", why+" · "+planSummary(plan))
-		}
-
-		// All pending orders already have their own price and entitlement snapshot.
-		// Use a compare-and-swap so two operators cannot overwrite each other's edits.
-		prev, err := scanPlan(tx.QueryRowContext(ctx, "SELECT "+planColumns+" FROM plans WHERE id=$1", id))
-		if err != nil {
-			return err
-		}
-		if decimal(int64(prev.Revision)) != revision || prev.Currency != plan.Currency {
-			return commerce.ErrConflict
-		}
-		plan.ID, plan.Revision = id, prev.Revision
-		if plan == prev {
-			return nil
-		}
-		action := "plan.updated"
-		before := prev
-		before.Active = plan.Active
-		if before == plan {
-			action = "plan.unpublished"
-			if plan.Active {
-				action = "plan.published"
+			if decimal(int64(prev.Revision)) != revision || prev.Currency != plan.Currency {
+				return commerce.ErrConflict
+			}
+			old, err = planCodes(ctx, tx, id)
+			if err != nil {
+				return err
 			}
 		}
-		err = tx.QueryRowContext(ctx, `UPDATE plans SET name=$1,price_minor=$2,days=$3,
-            quota_bytes=$4,topup_minor=$5,topup_bytes=$6,active=$7,revision=revision+1
-            WHERE id=$8 AND revision=$9 RETURNING revision`, plan.Name, plan.PriceMinor, plan.Days,
-			plan.QuotaBytes, plan.TopupMinor, plan.TopupBytes, plan.Active, id, prev.Revision).Scan(&plan.Revision)
-		if errors.Is(err, sql.ErrNoRows) {
-			return commerce.ErrConflict
+		codes := old
+		if input.LineCodes != nil {
+			codes = *input.LineCodes
+		} else if id == "" {
+			// Preserve the initial selection for clients predating line management.
+			codes = []string{"JP", "US"}
+		}
+		names, err := resolveSelection(ctx, tx, codes, old, plan.Active)
+		if err != nil {
+			return err
+		}
+		action := "plan.created"
+		detail := why + " · "
+		if id == "" {
+			plan.ID, plan.Revision = uuid.NewString(), 1
+			_, err = tx.ExecContext(ctx, `INSERT INTO plans (`+planColumns+`)
+      VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`, plan.ID, plan.Name, plan.PriceMinor, plan.Currency,
+				plan.Days, plan.QuotaBytes, plan.TopupMinor, plan.TopupBytes, plan.Active, plan.Revision)
+		} else {
+			plan.ID, plan.Revision = id, prev.Revision
+			if plan == prev && slices.Equal(codes, old) {
+				saved = adminPlanDTO(plan, codes, names)
+				return nil
+			}
+			action = "plan.updated"
+			before := prev
+			before.Active = plan.Active
+			if before == plan && slices.Equal(codes, old) {
+				action = "plan.unpublished"
+				if plan.Active {
+					action = "plan.published"
+				}
+			}
+			err = tx.QueryRowContext(ctx, `UPDATE plans SET name=$1,price_minor=$2,days=$3,
+     quota_bytes=$4,topup_minor=$5,topup_bytes=$6,active=$7,revision=revision+1
+     WHERE id=$8 AND revision=$9 RETURNING revision`, plan.Name, plan.PriceMinor, plan.Days,
+				plan.QuotaBytes, plan.TopupMinor, plan.TopupBytes, plan.Active, id, prev.Revision).Scan(&plan.Revision)
+			if errors.Is(err, sql.ErrNoRows) {
+				return commerce.ErrConflict
+			}
+			detail += planSummary(prev) + " [" + strings.Join(old, ",") + "] → "
 		}
 		if err != nil {
 			return err
 		}
-		detail := why + " · " + planSummary(prev) + " → " + planSummary(plan)
-		return adminLog(r, tx, id, action, detail)
+		if !slices.Equal(codes, old) {
+			if err = replaceSelection(ctx, tx, plan.ID, codes); err != nil {
+				return err
+			}
+		}
+		saved = adminPlanDTO(plan, codes, names)
+		return adminLog(r, tx, plan.ID, action, detail+planSummary(plan)+" ["+strings.Join(codes, ",")+"]")
 	})
-	if errors.Is(err, commerce.ErrConflict) {
+	switch {
+	case errors.Is(err, commerce.ErrConflict):
 		problem(w, 409, "conflict", "套餐已发生变化，请刷新后重新编辑")
-		return
+	case errors.Is(err, errLineUnavailable):
+		problem(w, 409, "line_unavailable", "线路已被移除或停用，请重新选择")
+	default:
+		respond(w, saved, err)
 	}
-	respond(w, adminPlanDTO(plan), err)
 }

@@ -21,6 +21,8 @@ export type Plan = Model['Plan']
 export type Line = Model['Line']
 export type AdminUser = Model['AdminUser']
 export type AdminPlan = Model['AdminPlan']
+export type AdminLine = Model['AdminLine']
+export type LineInput = Model['LineInput']
 export type Panel = Model['Panel']
 export type PanelInput = Model['PanelInput']
 export type PanelSnapshot = Model['PanelSnapshot']
@@ -48,6 +50,7 @@ async function unwrap<T>(call: Promise<Result<T>>): Promise<NonNullable<T>> {
     const problem = result.error as Model['Error'] | undefined
     if (problem?.code === 'settings_conflict') throw new SettingsConflict(problem.message)
     if (problem?.code === 'panel_conflict') throw new PanelConflict(problem.message)
+    if (problem?.code === 'line_conflict') throw new LineConflict(problem.message)
     if (problem?.code === 'registration_closed') void query.invalidateQueries({queryKey: ['site']})
     throw new Error(problem?.message || '操作未完成，请稍后重试。')
   }
@@ -154,8 +157,18 @@ export function useAdminPlans(user: User) {
   })
 }
 
-export function useAdminPanels(user: User) {
+export function useAdminLines(user: User) {
   return useQuery({
+    queryKey: ['admin', user.id, 'lines'],
+    queryFn: ({signal}) => unwrap(api.GET('/api/admin/lines', {signal})),
+    staleTime: 0,
+    gcTime: 0,
+  })
+}
+
+export function useAdminPanels(user: User, enabled = true) {
+  return useQuery({
+    enabled,
     queryKey: ['admin', user.id, 'panels'],
     queryFn: ({signal}) => unwrap(api.GET('/api/admin/panels', {signal})),
     staleTime: 0,
@@ -184,8 +197,14 @@ export function useAudit(user: User) {
 
 export class SettingsConflict extends Error {}
 export class PanelConflict extends Error {}
+export class LineConflict extends Error {}
 
 export const operations = {
+  createLine: (body: LineInput) => unwrap(api.POST('/api/admin/lines', {body})),
+  updateLine: (code: string, body: LineInput) =>
+    unwrap(api.POST('/api/admin/lines/{code}', {params: {path: {code}}, body})),
+  removeLine: (code: string, revision: number, reason: string) =>
+    unwrap(api.POST('/api/admin/lines/{code}/remove', {params: {path: {code}}, body: {revision, reason}})),
   createPanel: (body: PanelInput) => unwrap(api.POST('/api/admin/panels', {body})),
   updatePanel: (id: string, body: PanelInput) =>
     unwrap(api.POST('/api/admin/panels/{id}', {params: {path: {id}}, body})),

@@ -9,7 +9,7 @@ import { planDefaults, planInput } from './plan-input'
 
 const values = {
   name: ' 周末套餐 ', days: '14', priceMinor: '23.70', quotaBytes: '80',
-  topupMinor: '0.01', topupBytes: '9', active: true, reason: '新建测试套餐',
+  topupMinor: '0.01', topupBytes: '9', active: true, lineCodes: ['WEST', 'EAST'], reason: '新建测试套餐',
 }
 
 describe('管理后台套餐校验', () => {
@@ -28,6 +28,7 @@ describe('管理后台套餐校验', () => {
       {name: '  '}, {days: '0'}, {days: '3661'}, {priceMinor: '0.00'}, {priceMinor: '0.001'},
       {topupMinor: '1e2'}, {priceMinor: '1000000'}, {quotaBytes: '半'}, {quotaBytes: '2.5'},
       {topupBytes: '0'}, {topupBytes: '1048577'}, {reason: ' X '},
+      {lineCodes: []}, {lineCodes: ['A1', 'A1']}, {lineCodes: Array.from({length: 17}, (_, i) => 'L' + i)},
     ]) expect(planInput.safeParse({...values, ...override}).success).toBe(false)
   })
 })

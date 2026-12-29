@@ -15,9 +15,10 @@ SubKite 是一套自托管的订阅管理系统。用户可以选购套餐、查
 | 运营后台 | 运营总览、用户禁用与恢复、套餐编辑与上下架、订阅暂停与恢复、审计查询 |
 | 系统设置 | 站点名称与 Logo、自助注册开关、SMTP 配置校验与保存（暂不发送邮件） |
 | 面板管理 | 登记多个 3X-UI 主控，手动检查连接，查看最近一次检查时间和状态快照 |
-| 交付管理 | 异步执行、进度跟踪、失败重试与人工补单 |
+| 线路管理 | 维护模拟线路，可选登记主控与入站。每个套餐可选择 1 至 16 条线路并调整顺序 |
+| 交付管理 | 逐条跟踪交付进度、失败重试与人工补单 |
 
-下单时，系统保存当时的价格、期限和额度。套餐调整不影响已生成的订单。付款确认和交付任务在同一笔数据库事务中提交。重复的付款通知或交付重试不会重复增加订阅权益。
+新购订单保存下单时的价格、期限、额度和线路顺序。即使运营人员后来调整了套餐，已有订单仍按原约定交付，续费和加购流量也沿用原订阅的线路。付款确认和交付任务在同一笔数据库事务中提交。重复的付款通知或交付重试不会重复增加订阅权益。
 
 ## 部署方式
 
@@ -29,7 +30,7 @@ SubKite 使用 Go 提供 API 和后台任务，使用 React 与 TypeScript 构�
 | 内置 PostgreSQL | 由 Compose 一同管理数据库 | `app`、`web`、`postgres` |
 | 外部 PostgreSQL | 连接已有的专用数据库 | `app`、`web` |
 
-应用在启动时检查并应用业务表和任务队列的迁移。迁移失败时，应用会停止启动。升级前请备份数据。切换数据库模式不会自动转移已有数据。
+应用在启动时检查并应用业务表和任务队列的迁移。迁移失败时，应用会停止启动。升级前请备份数据库并保留原应用密钥。如需回退到仅支持固定线路的版本，请恢复升级前的备份。切换数据库模式不会自动转移已有数据。
 
 ## 快速开始
 
@@ -42,7 +43,7 @@ docker compose ps
 
 1. 等待应用就绪，在运行 Docker 的电脑上打开 [http://localhost:8080/](http://localhost:8080/)。
 2. 按安装向导创建首位管理员。完成后系统会自动登录。已有管理员的数据库会跳过向导。
-3. 在运营后台管理套餐。默认开放自助注册，可另行注册普通测试账号，体验购买、模拟支付与订阅交付。
+3. 使用预置套餐，或在[线路管理](deploy/README.md#线路管理)中新建模拟线路，再到「套餐管理」中选线并上架。默认开放自助注册，可另行注册普通测试账号，体验购买、模拟支付与订阅交付。
 4. 管理员可在[系统设置](deploy/README.md#系统设置)中调整站点信息和注册开关，无需修改 `.env`。
 5. 如有获授权的 3X-UI 测试主控，可在[面板管理](deploy/README.md#面板管理)中登记。只有手动检查才会向主控发送只读请求。模拟购买和交付无需配置主控。
 
@@ -83,9 +84,10 @@ SubKite is a self-hosted subscription management system. Customers can choose pl
 | Administration | Dashboard, account suspension and reactivation, plan editing and publication, subscription controls, audit log |
 | System settings | Site name and logo, self-registration controls, SMTP configuration and validation (email delivery is not yet available) |
 | Panel management | Register multiple 3X-UI panels, check connections manually, and view the latest check time and status snapshot |
-| Fulfillment | Background processing, progress tracking, automatic retries, and manual recovery |
+| Line management | Manage simulated lines, optionally record panel and inbound mappings, and select and order 1 to 16 lines per plan |
+| Fulfillment | Track progress for each line, retry failed tasks automatically, and recover orders manually |
 
-Each order records the price, term, and allowance at checkout. Later plan changes leave existing orders intact. Payment confirmation and the fulfillment job commit in one database transaction. Duplicate payment notifications and retries do not grant the same entitlement twice.
+Each new purchase records the price, term, allowance, and ordered list of lines at checkout. Later plan changes leave existing orders intact. Renewals and top-ups keep the original subscription’s lines. Payment confirmation and the fulfillment job commit in one database transaction. Duplicate payment notifications and retries do not grant the same entitlement twice.
 
 ### Deployment
 
@@ -97,7 +99,7 @@ Go runs the API and background jobs. React and TypeScript power the web interfac
 | Bundled PostgreSQL | Manage the database with the application in Compose | `app`, `web`, `postgres` |
 | External PostgreSQL | Connect to an existing dedicated database | `app`, `web` |
 
-The application checks and applies schema and job queue migrations at startup. A migration failure stops startup. Back up your data before upgrading. Switching database engines does not transfer existing records.
+The application checks and applies schema and job queue migrations at startup. A migration failure stops startup. Back up the database and retain the original application key before upgrading. To return to a version that only supports fixed lines, restore the pre-upgrade backup. Switching database engines does not transfer existing records.
 
 ### Quick start
 
@@ -110,7 +112,7 @@ docker compose ps
 
 1. Wait for the application to become healthy, then open [http://localhost:8080/](http://localhost:8080/) on the Docker host.
 2. Create the first administrator in the setup wizard. The wizard signs you in automatically. Databases with an existing administrator skip this step.
-3. Manage plans in the dashboard. Self-registration is enabled by default. Create a separate test account to try checkout, simulated payments, and fulfillment.
+3. Use the sample plan or add simulated lines in [Line management](deploy/README.md#线路管理), then select them in the plan editor and publish the plan. Self-registration is enabled by default. Create a separate test account to try checkout, simulated payments, and fulfillment.
 4. Administrators can change the site name, logo, and registration policy in [System settings](deploy/README.md#系统设置) without editing `.env`.
 5. If you have permission to use a 3X-UI test panel, add it in [Panel management](deploy/README.md#面板管理). Only a manual check sends a read-only request to the panel. Simulated checkout and fulfillment work without a panel.
 

@@ -48,6 +48,7 @@ var (
 	ErrDuplicate = errors.New("duplicate panel name")
 	ErrKey       = errors.New("panel key unavailable")
 	ErrDisabled  = errors.New("panel disabled")
+	ErrInUse     = errors.New("panel referenced by service lines")
 	ErrBusy      = errors.New("panel check in progress")
 )
 
@@ -159,6 +160,22 @@ func (s *Service) Remove(ctx context.Context, actor, id string, in contract.Pane
 		return Invalid("请检查修订号")
 	}
 	return s.pool.InTx(ctx, func(tx *sql.Tx) error {
+		// Line assignment takes the same panel lock before writing the mapping.
+		var revision int
+		err := tx.QueryRowContext(ctx, s.pool.ForUpdate("SELECT revision FROM managed_panels WHERE id=$1"), id).Scan(&revision)
+		if errors.Is(err, sql.ErrNoRows) || (err == nil && revision != in.Revision) {
+			return ErrConflict
+		}
+		if err != nil {
+			return err
+		}
+		var inUse bool
+		if err = tx.QueryRowContext(ctx, "SELECT EXISTS (SELECT 1 FROM service_lines WHERE panel_id=$1)", id).Scan(&inUse); err != nil {
+			return err
+		}
+		if inUse {
+			return ErrInUse
+		}
 		n, err := store.New(tx).RemovePanel(ctx, store.RemovePanelParams{ID: id, Revision: int32(in.Revision)})
 		if err != nil {
 			return err

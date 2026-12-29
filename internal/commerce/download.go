@@ -14,8 +14,22 @@ import (
 	"encoding/base64"
 	"time"
 
+	"subkite.local/subscriptions/internal/lines"
 	"subkite.local/subscriptions/internal/store"
 )
+
+func readyLines(snapshot string) ([]lines.Item, error) {
+	items, err := lines.Decode(snapshot)
+	if err != nil {
+		return nil, ErrUnavailable
+	}
+	for _, item := range items {
+		if item.Status != "ready" {
+			return nil, ErrUnavailable
+		}
+	}
+	return items, nil
+}
 
 // Issue always rotates the previous URL. Only the digest is persisted.
 func (s *Service) Issue(ctx context.Context, owner, id string) (string, error) {
@@ -32,6 +46,9 @@ func (s *Service) Issue(ctx context.Context, owner, id string) (string, error) {
 		}
 		if SubscriptionStatus(sub, time.Now()) != "active" {
 			return ErrDisabled
+		}
+		if _, e = readyLines(sub.LineSnapshot); e != nil {
+			return e
 		}
 		if _, e = tx.ExecContext(ctx, "UPDATE subscriptions SET link_hash=$2 WHERE id=$1", id, hash[:]); e != nil {
 			return e
@@ -57,14 +74,21 @@ func (s *Service) Download(ctx context.Context, token string) (store.Subscriptio
 	if SubscriptionStatus(sub, time.Now()) != "active" {
 		return sub, sql.ErrNoRows
 	}
-	var count int
-	err = s.pool.QueryRowContext(ctx, `SELECT count(*) FROM demo_bindings WHERE subscriber=$1 AND version=$2
-   AND quota_bytes=$3 AND expires_at=$4`, sub.ID, sub.Version, sub.QuotaBytes, sub.ExpiresAt).Scan(&count)
+	items, err := readyLines(sub.LineSnapshot)
 	if err != nil {
 		return sub, err
 	}
-	if count != 2 {
+	applied, err := s.panel.Check(ctx, lineTargets(sub, items))
+	if err != nil {
+		return sub, err
+	}
+	if len(applied) != len(items) {
 		return sub, ErrUnavailable
+	}
+	for _, item := range items {
+		if !applied[item.Code] {
+			return sub, ErrUnavailable
+		}
 	}
 	return sub, nil
 }

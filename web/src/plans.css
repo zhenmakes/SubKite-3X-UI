@@ -61,7 +61,14 @@ Anthropic, PBC or any other Excluded Party.  There is NO WARRANTY.
   .specs { margin: 24px 0; border-top: 1px solid var(--border) }
   .specs>div { display: flex; align-items: center; gap: 13px; padding: 11px 1px; color: var(--muted); font-size: 15px; border-bottom: 1px solid var(--border) }
   .specs svg { width: 18px; height: 18px }
-  .specs strong { margin-left: auto; font-weight: 560; color: var(--text) }
+  .specs span { white-space: nowrap }
+  .specs strong, .specs details {
+    margin-left: auto; font-weight: 560; color: var(--text); text-align: right; overflow-wrap: anywhere;
+  }
+  .specs summary { display: flex; justify-content: end; gap: 5px; align-items: center; color: var(--accent) }
+  .specs details[open] svg { transform: rotate(180deg) }
+  .specs details ol { margin-top: 7px; font-size: 13px; line-height: 1.8 }
+  .specs > div:has(details[open]) { align-items: start }
   .btn.buy { width: 100%; gap: 12px; min-height: 49px; font-size: 16px; border-radius: 9px; box-shadow: 0 4px 24px #6355ee1c, inset 0 1px #ffffff2e }
   .buy svg { transition: transform .2s }
   .buy:enabled:hover svg { transform: translateX(3px) }

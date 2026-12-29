@@ -21,6 +21,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"subkite.local/subscriptions/db"
+	"subkite.local/subscriptions/internal/lines"
 	"subkite.local/subscriptions/internal/store"
 	"subkite.local/subscriptions/internal/testdb"
 )
@@ -38,17 +39,40 @@ func TestLimits(t *testing.T) {
 }
 
 type panelRecorder struct {
-	offline string
-	bound   map[string]Target
+	offline  string
+	bound    map[string]Target
+	calls    []Target
+	onEnsure func(Target) error
 }
 
 func (p *panelRecorder) Ensure(_ context.Context, target Target) error {
+	p.calls = append(p.calls, target)
 	if target.Line == p.offline {
 		return ErrUnavailable
+	}
+	if p.onEnsure != nil {
+		if err := p.onEnsure(target); err != nil {
+			return err
+		}
 	}
 	p.bound[target.Line] = target
 	return nil
 }
+
+func (p *panelRecorder) Check(_ context.Context, targets []Target) (map[string]bool, error) {
+	applied := make(map[string]bool, len(p.bound))
+	for line := range p.bound {
+		applied[line] = false
+	}
+	for _, target := range targets {
+		if b, ok := p.bound[target.Line]; ok {
+			b.Expires, target.Expires = b.Expires.UTC(), target.Expires.UTC()
+			applied[target.Line] = target == b
+		}
+	}
+	return applied, nil
+}
+
 func setup(t *testing.T, pool *db.DB) (*Service, string, *panelRecorder) {
 	t.Helper()
 	user := uuid.NewString()
@@ -127,8 +151,12 @@ func checkPartialRecoveryAndReplay(t *testing.T, pool *db.DB) {
 	sub, e := q.FindSubscription(ctx, o.SubscriptionID.String)
 	require.NoError(t, e)
 	require.False(t, sub.ExpiresAt.Valid)
-	require.Equal(t, "ready", sub.Jp)
-	require.Equal(t, "failed", sub.Us)
+	items, e := lines.Decode(sub.LineSnapshot)
+	require.NoError(t, e)
+	require.Equal(t, []lines.Item{
+		{Code: "JP", Name: "日本", Status: "ready"},
+		{Code: "US", Name: "美国", Status: "failed"},
+	}, items)
 	_, e = s.Issue(ctx, u, sub.ID)
 	require.ErrorIs(t, e, ErrDisabled)
 	p.offline = ""
@@ -140,6 +168,9 @@ func checkPartialRecoveryAndReplay(t *testing.T, pool *db.DB) {
 	require.Len(t, p.bound, 1)
 	job.Attempt = 2
 	require.NoError(t, s.deliver(ctx, job))
+	require.Len(t, p.calls, 5)
+	require.Equal(t, "US", p.calls[2].Line)
+	require.True(t, p.calls[2].Expires.IsZero())
 	expiry := p.bound["US"].Expires
 	require.False(t, expiry.IsZero())
 	require.NoError(t, s.deliver(ctx, job))

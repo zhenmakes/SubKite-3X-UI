@@ -5,7 +5,7 @@
 // Anthropic, PBC or any other Excluded Party.  There is NO WARRANTY.
 
 import { z } from 'zod'
-import type { AdminPlan } from './api/client'
+import type { AdminLine, AdminPlan } from './api/client'
 import { money } from './domain'
 
 const gib = 1073741824n
@@ -25,6 +25,8 @@ export const reasonInput = z.string().trim().refine(value => {
   return length >= 2 && length <= 300
 }, '请填写 2 至 300 字的操作原因')
 
+export const maxPlanLines = 16
+
 export const planInput = z.object({
   name: z.string().trim().refine(name => !!name && Array.from(name).length <= 48, '请输入 1 至 48 字的套餐名称'),
   days: z.string().trim().refine(value => /^[1-9]\d{0,3}$/.test(value) && Number(value) <= 3660,
@@ -34,10 +36,14 @@ export const planInput = z.object({
   topupMinor: amount,
   topupBytes: quota,
   active: z.boolean(),
+  lineCodes: z.array(z.string().min(1)).min(1, '请至少选择一条线路').max(maxPlanLines, '最多可选 16 条线路')
+    .refine(codes => new Set(codes).size === codes.length, '不能重复选择线路'),
   reason: reasonInput,
 })
 
-export function planDefaults(plan?: AdminPlan): z.input<typeof planInput> {
+export function planDefaults(plan?: AdminPlan, lines: AdminLine[] = []): z.input<typeof planInput> {
+  const enabled = lines.filter(line => line.enabled).map(line => line.code)
+  const defaults = ['JP', 'US'].filter(code => enabled.includes(code))
   return {
     name: plan?.name ?? '',
     days: String(plan?.days ?? 30),
@@ -46,6 +52,11 @@ export function planDefaults(plan?: AdminPlan): z.input<typeof planInput> {
     topupMinor: plan ? money(plan.topupMinor, 'CNY').slice(1) : '',
     topupBytes: plan ? String(BigInt(plan.topupBytes) / gib) : '',
     active: plan?.active ?? false,
+    lineCodes: plan ? plan.lineCodes : defaults.length ? defaults : enabled.slice(0, 1),
     reason: '',
   }
+}
+
+export function canPublish(codes: string[], lines: AdminLine[]) {
+  return codes.length > 0 && codes.every(code => lines.some(line => line.code === code && line.enabled))
 }

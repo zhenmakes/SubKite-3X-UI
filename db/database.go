@@ -158,5 +158,5 @@ func IsUniqueViolation(err error) bool {
 	var pg *pgconn.PgError
 	var sq *sqlite.Error
 	return errors.As(err, &pg) && pg.Code == "23505" ||
-		errors.As(err, &sq) && sq.Code() == sqlite3.SQLITE_CONSTRAINT_UNIQUE
+		errors.As(err, &sq) && (sq.Code() == sqlite3.SQLITE_CONSTRAINT_UNIQUE || sq.Code() == sqlite3.SQLITE_CONSTRAINT_PRIMARYKEY)
 }

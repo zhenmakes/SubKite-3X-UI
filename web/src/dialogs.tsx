@@ -94,12 +94,12 @@ function Confirm({kind, subscription, plan}: PurchaseIntent) {
     <Details rows={[
       ['购买项目', `${plan.name} · ${kindText[kind]}`],
       ...(subscription ? [['目标订阅', subscription.id] as [string, string]] : []),
-      ['线路', plan.lines.join('、')],
+      ['线路', subscription ? subscription.lines?.map(line => line.name).join('、') || '保留原线路' : plan.lines.join('、')],
       ['有效期', topup ? '保持不变' : `${subscription ? '延长 ' : ''}${plan.days} 天`],
       ['共享流量', `${subscription ? '增加 ' : ''}${formatGB(topup ? plan.topupBytes : plan.quotaBytes)}`],
       ['应付金额', <b className="amount" key="price">{money(topup ? plan.topupMinor : plan.priceMinor, plan.currency)}</b>],
     ]}/>
-    {subscription && <Notice>保留已用流量及订阅地址。{topup ? '加购流量不延长有效期。' : '续费从原到期时间起算。'}</Notice>}
+    {subscription && <Notice>原有线路、已用流量及订阅地址保持不变。{topup ? '加购流量不延长有效期。' : '续费从原到期时间起算。'}</Notice>}
     {buy.error && <Failure error={buy.error}/>}
     <Button className="w-full mt-5" size="lg" loading={buy.isPending} onClick={() => buy.mutate()}>提交订单 <ArrowRight size={17}/></Button>
   </Modal>
@@ -108,7 +108,7 @@ function Confirm({kind, subscription, plan}: PurchaseIntent) {
 const paymentHelp: Record<string, string> = {
   pending: '测试环境仅模拟付款，不会实际扣款。',
   paid: '已收到模拟付款，正在安排交付。请勿重复付款。',
-  processing: '正在处理两条线路，可以关闭窗口，稍后在订单记录中查看。',
+  processing: '正在核对订单中的线路，可以关闭窗口，稍后在订单记录中查看。',
   partial: '部分线路尚未就绪，系统将继续核对。请勿重复付款。',
   review: '订单需进一步核对，请勿重复下单。',
   delivered: '已完成模拟交付，可以在我的订阅中查看。',
@@ -175,7 +175,7 @@ function Download({sub}: {sub: Subscription}) {
   return <Modal title={action.data ? '订阅链接已生成' : text} close={hide} busy={action.isPending}
     description={`${sub.planName} · ${sub.id}`}>
     {action.data ? <>
-      <Notice>链接只在本次显示，请立即复制并妥善保管。日本和美国均为模拟选项，实际流量直连，不提供真实代理。</Notice>
+      <Notice>链接只在本次显示，请立即复制并妥善保管。所有线路均为模拟选项，实际流量直连，不提供真实代理。</Notice>
       <input className="mono mt-4" readOnly aria-label="订阅链接" value={action.data} onFocus={e => e.currentTarget.select()}/>
       {copyFailed && <Notice warn>无法访问剪贴板，请选中链接后手动复制。</Notice>}
       <Button className="w-full mt-4" size="lg" onClick={() => copy(action.data)}>

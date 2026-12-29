@@ -92,6 +92,19 @@ func (e SMTPMode) Valid() bool {
 	}
 }
 
+// AdminLine defines model for AdminLine.
+type AdminLine struct {
+	ActivePlanCount int    `json:"activePlanCount"`
+	Code            string `json:"code"`
+	Enabled         bool   `json:"enabled"`
+	InboundID       int    `json:"inboundId"`
+	Name            string `json:"name"`
+	PanelID         string `json:"panelId"`
+	PanelName       string `json:"panelName"`
+	PlanCount       int    `json:"planCount"`
+	Revision        int    `json:"revision"`
+}
+
 // AdminOverview defines model for AdminOverview.
 type AdminOverview struct {
 	ActivePlans int `json:"activePlans"`
@@ -119,14 +132,17 @@ type AdminOverview struct {
 
 // AdminPlan defines model for AdminPlan.
 type AdminPlan struct {
-	Active     bool     `json:"active"`
-	Currency   string   `json:"currency"`
-	Days       int      `json:"days"`
-	ID         string   `json:"id"`
-	Lines      []string `json:"lines"`
-	Name       string   `json:"name"`
-	PriceMinor string   `json:"priceMinor"`
-	QuotaBytes string   `json:"quotaBytes"`
+	Active   bool   `json:"active"`
+	Currency string `json:"currency"`
+	Days     int    `json:"days"`
+	ID       string `json:"id"`
+
+	// LineCodes 按显示顺序排列的线路代码。旧客户端省略时新套餐使用初始双线路，编辑保留既有选择。
+	LineCodes  LineCodes `json:"lineCodes"`
+	Lines      []string  `json:"lines"`
+	Name       string    `json:"name"`
+	PriceMinor string    `json:"priceMinor"`
+	QuotaBytes string    `json:"quotaBytes"`
 
 	// Revision 再次编辑或下单时原样提交，防止价格变更后仍按旧信息操作
 	Revision string `json:"revision"`
@@ -201,6 +217,31 @@ type Line struct {
 	Code   string `json:"code"`
 	Name   string `json:"name"`
 	Status string `json:"status"`
+}
+
+// LineCodes 按显示顺序排列的线路代码。旧客户端省略时新套餐使用初始双线路，编辑保留既有选择。
+type LineCodes = []string
+
+// LineInput defines model for LineInput.
+type LineInput struct {
+	// Code 创建后不可更改，不可使用 ALL、DIRECT、PROXY 或 REJECT
+	Code    string `json:"code"`
+	Enabled *bool  `json:"enabled"`
+
+	// InboundID 未映射时传 0
+	InboundID *int   `json:"inboundId"`
+	Name      string `json:"name"`
+
+	// PanelID 未映射时传空字符串
+	PanelID  *string `json:"panelId"`
+	Reason   string  `json:"reason"`
+	Revision *int    `json:"revision"`
+}
+
+// LineRemoval defines model for LineRemoval.
+type LineRemoval struct {
+	Reason   string `json:"reason"`
+	Revision int    `json:"revision"`
 }
 
 // LinkRequest defines model for LinkRequest.
@@ -317,9 +358,12 @@ type Plan struct {
 
 // PlanInput defines model for PlanInput.
 type PlanInput struct {
-	Active *bool  `json:"active"`
-	Days   int    `json:"days"`
-	Name   string `json:"name"`
+	Active *bool `json:"active"`
+	Days   int   `json:"days"`
+
+	// LineCodes 按显示顺序排列的线路代码。旧客户端省略时新套餐使用初始双线路，编辑保留既有选择。
+	LineCodes *LineCodes `json:"lineCodes,omitempty"`
+	Name      string     `json:"name"`
 
 	// PriceMinor 正整数，单位为人民币分
 	PriceMinor PriceMinor `json:"priceMinor"`
@@ -337,9 +381,12 @@ type PlanInput struct {
 
 // PlanUpdate defines model for PlanUpdate.
 type PlanUpdate struct {
-	Active *bool  `json:"active"`
-	Days   int    `json:"days"`
-	Name   string `json:"name"`
+	Active *bool `json:"active"`
+	Days   int   `json:"days"`
+
+	// LineCodes 按显示顺序排列的线路代码。旧客户端省略时新套餐使用初始双线路，编辑保留既有选择。
+	LineCodes *LineCodes `json:"lineCodes,omitempty"`
+	Name      string     `json:"name"`
 
 	// PriceMinor 正整数，单位为人民币分
 	PriceMinor PriceMinor `json:"priceMinor"`
@@ -487,11 +534,17 @@ type User struct {
 	Role string `json:"role"`
 }
 
+// LineCode defines model for LineCode.
+type LineCode = string
+
 // ResourceID defines model for ResourceID.
 type ResourceID = string
 
 // APIError defines model for ApiError.
 type APIError = Error
+
+// LineResponse defines model for LineResponse.
+type LineResponse = AdminLine
 
 // PanelResponse defines model for PanelResponse.
 type PanelResponse = Panel
@@ -505,8 +558,20 @@ type SettingsResponse = AdminSettings
 // StatusChanged defines model for StatusChanged.
 type StatusChanged = Message
 
+// LineWrite defines model for LineWrite.
+type LineWrite = LineInput
+
 // PanelWrite defines model for PanelWrite.
 type PanelWrite = PanelInput
+
+// CreateLineJSONRequestBody defines body for CreateLine for application/json ContentType.
+type CreateLineJSONRequestBody = LineInput
+
+// UpdateLineJSONRequestBody defines body for UpdateLine for application/json ContentType.
+type UpdateLineJSONRequestBody = LineInput
+
+// RemoveLineJSONRequestBody defines body for RemoveLine for application/json ContentType.
+type RemoveLineJSONRequestBody = LineRemoval
 
 // RetryOrderJSONRequestBody defines body for RetryOrder for application/json ContentType.
 type RetryOrderJSONRequestBody = Reason
@@ -564,6 +629,18 @@ type ServerInterface interface {
 	// AdminAudit 查看最近 100 条审计记录
 	// (GET /api/admin/audit)
 	AdminAudit(w http.ResponseWriter, r *http.Request)
+	// AdminLines 查询线路、面板映射与引用套餐数
+	// (GET /api/admin/lines)
+	AdminLines(w http.ResponseWriter, r *http.Request)
+	// CreateLine 添加模拟线路，可选关联已登记的面板和入站
+	// (POST /api/admin/lines)
+	CreateLine(w http.ResponseWriter, r *http.Request)
+	// UpdateLine 修改线路并同步更新关联套餐的修订号
+	// (POST /api/admin/lines/{code})
+	UpdateLine(w http.ResponseWriter, r *http.Request, code LineCode)
+	// RemoveLine 移除没有套餐引用的线路，保留历史订单及订阅快照
+	// (POST /api/admin/lines/{code}/remove)
+	RemoveLine(w http.ResponseWriter, r *http.Request, code LineCode)
 	// AdminOrders 管理员查询订单
 	// (GET /api/admin/orders)
 	AdminOrders(w http.ResponseWriter, r *http.Request)
@@ -591,7 +668,7 @@ type ServerInterface interface {
 	// AdminPlans 查询全部套餐，含已下架套餐
 	// (GET /api/admin/plans)
 	AdminPlans(w http.ResponseWriter, r *http.Request)
-	// CreatePlan 新建人民币计价的双线套餐
+	// CreatePlan 新建人民币计价的套餐
 	// (POST /api/admin/plans)
 	CreatePlan(w http.ResponseWriter, r *http.Request)
 	// UpdatePlan 编辑套餐及上架状态，保留既有订单的成交条件
@@ -677,6 +754,30 @@ func (_ Unimplemented) AdminAudit(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
+// AdminLines 查询线路、面板映射与引用套餐数
+// (GET /api/admin/lines)
+func (_ Unimplemented) AdminLines(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// CreateLine 添加模拟线路，可选关联已登记的面板和入站
+// (POST /api/admin/lines)
+func (_ Unimplemented) CreateLine(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// UpdateLine 修改线路并同步更新关联套餐的修订号
+// (POST /api/admin/lines/{code})
+func (_ Unimplemented) UpdateLine(w http.ResponseWriter, r *http.Request, code LineCode) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// RemoveLine 移除没有套餐引用的线路，保留历史订单及订阅快照
+// (POST /api/admin/lines/{code}/remove)
+func (_ Unimplemented) RemoveLine(w http.ResponseWriter, r *http.Request, code LineCode) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
 // AdminOrders 管理员查询订单
 // (GET /api/admin/orders)
 func (_ Unimplemented) AdminOrders(w http.ResponseWriter, r *http.Request) {
@@ -731,7 +832,7 @@ func (_ Unimplemented) AdminPlans(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
-// CreatePlan 新建人民币计价的双线套餐
+// CreatePlan 新建人民币计价的套餐
 // (POST /api/admin/plans)
 func (_ Unimplemented) CreatePlan(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNotImplemented)
@@ -895,6 +996,86 @@ func (siw *ServerInterfaceWrapper) AdminAudit(w http.ResponseWriter, r *http.Req
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.AdminAudit(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// AdminLines operation middleware
+func (siw *ServerInterfaceWrapper) AdminLines(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.AdminLines(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// CreateLine operation middleware
+func (siw *ServerInterfaceWrapper) CreateLine(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.CreateLine(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// UpdateLine operation middleware
+func (siw *ServerInterfaceWrapper) UpdateLine(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "code" -------------
+	var code LineCode
+
+	err = runtime.BindStyledParameterWithOptions("simple", "code", chi.URLParam(r, "code"), &code, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "code", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.UpdateLine(w, r, code)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// RemoveLine operation middleware
+func (siw *ServerInterfaceWrapper) RemoveLine(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "code" -------------
+	var code LineCode
+
+	err = runtime.BindStyledParameterWithOptions("simple", "code", chi.URLParam(r, "code"), &code, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "code", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.RemoveLine(w, r, code)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -1700,6 +1881,18 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 	})
 	r.Group(func(r chi.Router) {
 		r.Post(options.BaseURL+"/api/subscriptions/{id}/link", wrapper.IssueLink)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/api/admin/lines", wrapper.AdminLines)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/api/admin/lines", wrapper.CreateLine)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/api/admin/lines/{code}", wrapper.UpdateLine)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/api/admin/lines/{code}/remove", wrapper.RemoveLine)
 	})
 	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/api/admin/panels", wrapper.AdminPanels)

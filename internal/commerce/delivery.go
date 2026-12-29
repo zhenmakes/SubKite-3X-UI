@@ -9,12 +9,13 @@ package commerce
 import (
 	"context"
 	"database/sql"
-	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/riverqueue/river"
 
+	"subkite.local/subscriptions/internal/lines"
 	"subkite.local/subscriptions/internal/store"
 )
 
@@ -22,12 +23,28 @@ import (
 // A zero expiry means a disabled, pre-provisioned line.
 type Panel interface {
 	Ensure(context.Context, Target) error
+	// Check reports every bound code for one subscription and whether
+	// its current binding matches the requested target exactly.
+	Check(context.Context, []Target) (map[string]bool, error)
 }
 type Target struct {
 	Subscriber, Line string
+	PanelID          string
+	InboundID        int
 	Version          int32
 	Quota            int64
 	Expires          time.Time
+}
+
+func lineTargets(sub store.Subscription, items []lines.Item) []Target {
+	targets := make([]Target, len(items))
+	for i, item := range items {
+		targets[i] = Target{
+			Subscriber: sub.ID, Line: item.Code, PanelID: item.PanelID, InboundID: item.InboundID,
+			Version: sub.Version, Quota: sub.QuotaBytes, Expires: sub.ExpiresAt.Time,
+		}
+	}
+	return targets
 }
 
 type Deliver struct {
@@ -55,6 +72,7 @@ type delivery struct {
 	order   store.Order
 	sub     store.Subscription
 	attempt int
+	version int32
 }
 
 func (s *Service) lockDelivery(ctx context.Context, tx *sql.Tx, id string) (d delivery, err error) {
@@ -68,22 +86,37 @@ func (s *Service) lockDelivery(ctx context.Context, tx *sql.Tx, id string) (d de
 	if d.sub, err = q.LockSubscription(ctx, d.order.SubscriptionID.String); err != nil {
 		return
 	}
-	err = tx.QueryRowContext(ctx, s.pool.ForUpdate("SELECT attempt FROM delivery_tasks WHERE order_id=$1"), id).Scan(&d.attempt)
+	err = tx.QueryRowContext(ctx, s.pool.ForUpdate(`SELECT t.attempt,e.version
+	  FROM delivery_tasks t JOIN entitlements e ON e.order_id=t.order_id
+	  WHERE t.order_id=$1 AND e.subscription_id=$2`), id, d.sub.ID).Scan(&d.attempt, &d.version)
 	return
 }
 func (d delivery) current(a Deliver) bool {
-	return (d.order.Status == "processing" || d.order.Status == "partial") && d.attempt == a.Attempt && d.sub.Version == a.Version
+	return (d.order.Status == "processing" || d.order.Status == "partial") &&
+		d.attempt == a.Attempt && d.version == a.Version && d.sub.Version == a.Version &&
+		d.sub.DeliveredVersion < d.sub.Version
 }
 
-func (s *Service) ensureLines(ctx context.Context, sub store.Subscription) (string, string) {
-	apply := func(code string) string {
-		err := s.panel.Ensure(ctx, Target{sub.ID, code, sub.Version, sub.QuotaBytes, sub.ExpiresAt.Time})
-		if err != nil {
-			return "failed"
-		}
-		return "ready"
+func (s *Service) ensureLines(ctx context.Context, sub store.Subscription, items []lines.Item) (bool, error) {
+	// A crash can leave an applied target without a recorded success, or
+	// a previous phase's "ready" next to a still disabled binding.
+	targets := lineTargets(sub, items)
+	applied, err := s.panel.Check(ctx, targets)
+	if err != nil {
+		return false, err
 	}
-	return apply("JP"), apply("US")
+	ready := true
+	for i, target := range targets {
+		if !applied[target.Line] {
+			if err := s.panel.Ensure(ctx, target); err != nil {
+				items[i].Status = "failed"
+				ready = false
+				continue
+			}
+		}
+		items[i].Status = "ready"
+	}
+	return ready, nil
 }
 
 func (s *Service) deliver(ctx context.Context, a Deliver) error {
@@ -100,71 +133,90 @@ func (s *Service) deliver(ctx context.Context, a Deliver) error {
 	if d.sub.Paused {
 		return river.JobSnooze(time.Minute)
 	}
-	jp, us := s.ensureLines(ctx, d.sub)
-	// Start a new term once, after both disabled lines have been prepared.
-	if jp == "ready" && us == "ready" && !d.sub.ExpiresAt.Valid {
-		var activate bool
-		err = s.pool.InTx(ctx, func(tx *sql.Tx) error {
-			next, e := s.lockDelivery(ctx, tx, a.Order)
-			if e != nil || !next.current(a) || next.sub.Paused {
-				return e
-			}
-			if !next.sub.ExpiresAt.Valid {
-				e = tx.QueryRowContext(ctx, `UPDATE subscriptions SET expires_at=$1
-             WHERE id=$2 RETURNING expires_at`, time.Now().UTC().AddDate(0, 0, int(next.order.Days)).Truncate(time.Microsecond), next.sub.ID).Scan(&next.sub.ExpiresAt)
-				if e != nil {
-					return e
-				}
-				if _, e = tx.ExecContext(ctx, "UPDATE entitlements SET expires_at=$2 WHERE order_id=$1", a.Order, next.sub.ExpiresAt); e != nil {
-					return e
-				}
-			}
-			d = next
-			activate = true
-			return nil
-		})
+	items, err := lines.Decode(d.order.LineSnapshot)
+	if err != nil {
+		return ErrUnavailable
+	}
+	for {
+		ready, err := s.ensureLines(ctx, d.sub, items)
 		if err != nil {
 			return err
 		}
-		if !activate {
-			return river.JobSnooze(time.Minute)
+		activate := false
+		err = s.pool.InTx(ctx, func(tx *sql.Tx) error {
+			current, e := s.lockDelivery(ctx, tx, a.Order)
+			// A duplicate worker can already have advanced from disabled
+			// preparation to activation within the very same attempt.
+			if e != nil || !current.current(a) || current.sub.ExpiresAt.Valid != d.sub.ExpiresAt.Valid {
+				return e
+			}
+			if current.sub.Paused {
+				return river.JobSnooze(time.Minute)
+			}
+			if !ready || current.sub.ExpiresAt.Valid {
+				return s.finishDelivery(ctx, tx, current, items, ready)
+			}
+			// Prepared lines are still disabled. Reset every line to pending
+			// atomically with the start of the term so a crash is resumable.
+			activate = true
+			d = current
+			snapshot, e := pendingSnapshot(items)
+			if e != nil {
+				return e
+			}
+			expiry := time.Now().UTC().AddDate(0, 0, int(d.order.Days)).Truncate(time.Microsecond)
+			d.sub.ExpiresAt = sql.NullTime{Time: expiry, Valid: true}
+			if _, e = tx.ExecContext(ctx, "UPDATE entitlements SET expires_at=$2 WHERE order_id=$1", a.Order, expiry); e != nil {
+				return e
+			}
+			return d.saveProgress(ctx, tx, snapshot, "processing")
+		})
+		if err != nil || !activate {
+			return err
 		}
-		jp, us = s.ensureLines(ctx, d.sub)
 	}
-	return s.pool.InTx(ctx, func(tx *sql.Tx) error {
-		current, e := s.lockDelivery(ctx, tx, a.Order)
-		if e != nil || !current.current(a) {
-			return e
-		}
-		if current.sub.Paused {
-			return river.JobSnooze(time.Minute)
-		}
-		status := "delivered"
-		var next sql.NullTime
-		if jp != "ready" || us != "ready" {
-			status = "failed"
-			delays := []time.Duration{15 * time.Second, time.Minute, 3 * time.Minute, 8 * time.Minute}
-			if a.Attempt < len(delays) {
-				status = "partial"
-				next = sql.NullTime{Time: current.order.PaidAt.Time.UTC().Add(delays[a.Attempt]), Valid: true}
-				if e = s.enqueue(ctx, tx, a.Order, a.Version, a.Attempt+1, next.Time); e != nil {
-					return e
-				}
+}
+
+func (d delivery) saveProgress(ctx context.Context, tx *sql.Tx, snapshot, status string) error {
+	if _, err := tx.ExecContext(ctx, `UPDATE orders SET line_snapshot=$2,status=$3 WHERE id=$1`, d.order.ID, snapshot, status); err != nil {
+		return err
+	}
+	_, err := tx.ExecContext(ctx, `UPDATE subscriptions SET line_snapshot=$2,expires_at=$3,updated_at=CURRENT_TIMESTAMP,
+	  delivered_version=CASE WHEN $4 THEN version ELSE delivered_version END WHERE id=$1`, d.sub.ID, snapshot, d.sub.ExpiresAt, status == "delivered")
+	return err
+}
+
+func (s *Service) finishDelivery(ctx context.Context, tx *sql.Tx, d delivery, items []lines.Item, ready bool) error {
+	snapshot, err := lines.Encode(items)
+	if err != nil {
+		return err
+	}
+	status := "delivered"
+	var next sql.NullTime
+	if !ready {
+		status = "failed"
+		delays := []time.Duration{15 * time.Second, time.Minute, 3 * time.Minute, 8 * time.Minute}
+		if d.attempt < len(delays) {
+			status = "partial"
+			next = sql.NullTime{Time: d.order.PaidAt.Time.UTC().Add(delays[d.attempt]), Valid: true}
+			if err = s.enqueue(ctx, tx, d.order.ID, d.version, d.attempt+1, next.Time); err != nil {
+				return err
 			}
 		}
-		if _, e = tx.ExecContext(ctx, `UPDATE delivery_tasks SET attempt=attempt+1,next_run=$2,
-    completed_at=CASE WHEN $3 THEN CURRENT_TIMESTAMP END WHERE order_id=$1`, a.Order, next, status == "delivered"); e != nil {
-			return e
-		}
-		if _, e = tx.ExecContext(ctx, `UPDATE orders SET jp=$2,us=$3,status=$4 WHERE id=$1`, a.Order, jp, us, status); e != nil {
-			return e
-		}
-		if _, e = tx.ExecContext(ctx, `UPDATE subscriptions SET jp=$2,us=$3,updated_at=CURRENT_TIMESTAMP,
-      delivered_version=CASE WHEN $4 THEN version ELSE delivered_version END WHERE id=$1`, current.sub.ID, jp, us, status == "delivered"); e != nil {
-			return e
-		}
-		return audit(ctx, tx, "", a.Order, "delivery."+status, fmt.Sprintf("attempt=%d version=%d JP=%s US=%s", a.Attempt, a.Version, jp, us))
-	})
+	}
+	if _, err = tx.ExecContext(ctx, `UPDATE delivery_tasks SET attempt=attempt+1,next_run=$2,
+	  completed_at=CASE WHEN $3 THEN CURRENT_TIMESTAMP END WHERE order_id=$1`, d.order.ID, next, ready); err != nil {
+		return err
+	}
+	if err = d.saveProgress(ctx, tx, snapshot, status); err != nil {
+		return err
+	}
+	var detail strings.Builder
+	fmt.Fprintf(&detail, "attempt=%d version=%d", d.attempt, d.version)
+	for _, item := range items {
+		fmt.Fprintf(&detail, " %s=%s", item.Code, item.Status)
+	}
+	return audit(ctx, tx, "", d.order.ID, "delivery."+status, detail.String())
 }
 
 func (s *Service) Retry(ctx context.Context, actor, id, reason string) (order store.Order, err error) {
@@ -173,7 +225,8 @@ func (s *Service) Retry(ctx context.Context, actor, id, reason string) (order st
 		if e != nil {
 			return e
 		}
-		if (d.order.Status != "partial" && d.order.Status != "failed") || d.sub.Paused || d.sub.DeliveredVersion == d.sub.Version {
+		if (d.order.Status != "partial" && d.order.Status != "failed") || d.sub.Paused ||
+			d.version != d.sub.Version || d.sub.DeliveredVersion == d.sub.Version {
 			return ErrConflict
 		}
 		// Invalidate any existing delayed message without losing its audit trail.
@@ -218,5 +271,3 @@ func (s *Service) Pause(ctx context.Context, actor, id, reason string, paused bo
 	})
 	return
 }
-
-var ErrUnavailable = errors.New("line unavailable")

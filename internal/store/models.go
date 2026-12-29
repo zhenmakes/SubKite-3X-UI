@@ -41,6 +41,7 @@ type Order struct {
 	CreatedAt      sql.NullTime
 	PayBefore      sql.NullTime
 	PaidAt         sql.NullTime
+	LineSnapshot   string
 }
 
 type Plan struct {
@@ -86,4 +87,5 @@ type Subscription struct {
 	Jp               string
 	Us               string
 	UpdatedAt        sql.NullTime
+	LineSnapshot     string
 }

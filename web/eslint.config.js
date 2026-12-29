@@ -11,7 +11,7 @@ import refresh from 'eslint-plugin-react-refresh'
 import ts from 'typescript-eslint'
 
 export default ts.config(
-  { ignores: ['dist', 'node_modules', 'src/api/schema.ts', 'test-results', 'playwright-report'] },
+  { ignores: ['.local', 'dist', 'node_modules', 'src/api/schema.ts', 'test-results', 'playwright-report'] },
   js.configs.recommended,
   ...ts.configs.recommended,
   {

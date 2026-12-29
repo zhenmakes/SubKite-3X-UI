@@ -108,7 +108,7 @@ function Subscriptions({user}: {user: User}) {
   if (subs.isPending) return <Loader/>
   if (!subs.data.length) return <NoRecord name="订阅"/>
   return <div className="subscription-list">
-    <Notice>日本和美国线路仅作演示，流量直连，不提供真实代理。订阅链接仅在生成时显示一次。</Notice>
+    <Notice>所有线路仅作演示，流量直连，不提供真实代理。订阅链接仅在生成时显示一次。</Notice>
     {plans.error && <Failure error={plans.error} retry={plans.refetch}/>}
     {subs.data.map(sub => {
       const plan = plans.data?.find(p => p.id === sub.planId)

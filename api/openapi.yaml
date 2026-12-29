@@ -318,6 +318,65 @@ paths:
                 $ref: '#/components/schemas/DownloadLink'
         default:
           $ref: '#/components/responses/ApiError'
+  /api/admin/lines:
+    get:
+      operationId: AdminLines
+      summary: 查询线路、面板映射与引用套餐数
+      responses:
+        '200':
+          description: 线路列表
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/AdminLine'
+        default:
+          $ref: '#/components/responses/ApiError'
+    post:
+      operationId: CreateLine
+      summary: 添加模拟线路，可选关联已登记的面板和入站
+      requestBody:
+        $ref: '#/components/requestBodies/LineWrite'
+      responses:
+        '200':
+          $ref: '#/components/responses/LineResponse'
+        default:
+          $ref: '#/components/responses/ApiError'
+  /api/admin/lines/{code}:
+    post:
+      operationId: UpdateLine
+      summary: 修改线路并同步更新关联套餐的修订号
+      parameters:
+        - $ref: '#/components/parameters/LineCode'
+      requestBody:
+        $ref: '#/components/requestBodies/LineWrite'
+      responses:
+        '200':
+          $ref: '#/components/responses/LineResponse'
+        default:
+          $ref: '#/components/responses/ApiError'
+  /api/admin/lines/{code}/remove:
+    post:
+      operationId: RemoveLine
+      summary: 移除没有套餐引用的线路，保留历史订单及订阅快照
+      parameters:
+        - $ref: '#/components/parameters/LineCode'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LineRemoval'
+      responses:
+        '200':
+          description: 已移除本地记录
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Message'
+        default:
+          $ref: '#/components/responses/ApiError'
   /api/admin/panels:
     get:
       operationId: AdminPanels
@@ -465,7 +524,7 @@ paths:
           $ref: '#/components/responses/ApiError'
     post:
       operationId: CreatePlan
-      summary: 新建人民币计价的双线套餐
+      summary: 新建人民币计价的套餐
       requestBody:
         required: true
         content:
@@ -618,6 +677,13 @@ paths:
           $ref: '#/components/responses/ApiError'
 components:
   parameters:
+    LineCode:
+      name: code
+      in: path
+      required: true
+      schema:
+        type: string
+        pattern: '^[A-Z][A-Z0-9_-]{1,23}$'
     ResourceID:
       name: id
       in: path
@@ -625,6 +691,12 @@ components:
       schema:
         type: string
   requestBodies:
+    LineWrite:
+      required: true
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/LineInput'
     PanelWrite:
       required: true
       content:
@@ -655,6 +727,12 @@ components:
         application/json:
           schema:
             $ref: '#/components/schemas/AdminPlan'
+    LineResponse:
+      description: 线路已保存
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/AdminLine'
     PanelResponse:
       description: 主控公开给管理员的元数据及检查结果
       content:
@@ -674,6 +752,45 @@ components:
           schema:
             $ref: '#/components/schemas/Error'
   schemas:
+    AdminLine:
+      type: object
+      required: [code, name, enabled, panelId, panelName, inboundId, revision, planCount, activePlanCount]
+      properties:
+        code: {type: string}
+        name: {type: string}
+        enabled: {type: boolean}
+        panelId: {type: string}
+        panelName: {type: string}
+        inboundId: {type: integer}
+        revision: {type: integer}
+        planCount: {type: integer}
+        activePlanCount: {type: integer}
+    LineInput:
+      type: object
+      additionalProperties: false
+      required: [code, name, enabled, panelId, inboundId, revision, reason]
+      properties:
+        code: {type: string, pattern: '^[A-Z][A-Z0-9_-]{1,23}$', description: 创建后不可更改，不可使用 ALL、DIRECT、PROXY 或 REJECT}
+        name: {type: string, minLength: 1, maxLength: 48}
+        enabled: {type: boolean, x-go-type: '*bool'}
+        panelId: {type: string, x-go-type: '*string', description: 未映射时传空字符串}
+        inboundId: {type: integer, minimum: 0, maximum: 2147483647, x-go-type: '*int', description: 未映射时传 0}
+        revision: {type: integer, minimum: 0, x-go-type: '*int'}
+        reason: {type: string, minLength: 2, maxLength: 300}
+    LineRemoval:
+      type: object
+      additionalProperties: false
+      required: [revision, reason]
+      properties:
+        revision: {type: integer, minimum: 1}
+        reason: {type: string, minLength: 2, maxLength: 300}
+    LineCodes:
+      type: array
+      minItems: 1
+      maxItems: 16
+      uniqueItems: true
+      items: {type: string, pattern: '^[A-Z][A-Z0-9_-]{1,23}$'}
+      description: 按显示顺序排列的线路代码。旧客户端省略时新套餐使用初始双线路，编辑保留既有选择。
     Panel:
       type: object
       required: [id, name, origin, hasBasePath, enabled, revision, checkStatus, checkedAt, latencyMs]
@@ -861,14 +978,18 @@ components:
       allOf:
         - $ref: '#/components/schemas/Plan'
         - type: object
-          required: [active]
+          required: [active, lineCodes]
           properties:
+            lineCodes:
+              $ref: '#/components/schemas/LineCodes'
             active:
               type: boolean
     PlanInput:
       type: object
       required: [name, days, priceMinor, quotaBytes, topupMinor, topupBytes, active, reason]
       properties:
+        lineCodes:
+          $ref: '#/components/schemas/LineCodes'
         name:
           type: string
           minLength: 1

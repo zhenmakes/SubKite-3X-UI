@@ -9,7 +9,7 @@ import { ChevronLeft, ChevronRight, Search, SearchX } from 'lucide-react'
 import { flexRender, getCoreRowModel, getFilteredRowModel, getPaginationRowModel, useReactTable, type ColumnDef } from '@tanstack/react-table'
 import { Button } from './ui'
 
-export function Records<T extends {id: string}>({rows, columns, placeholder, label, action}: {
+export function Records<T extends {id: string} | {code: string}>({rows, columns, placeholder, label, action}: {
   rows: T[]; columns: ColumnDef<T>[]; placeholder: string; label: string; action?: ReactNode
 }) {
   const [search, setSearch] = useState('')
@@ -17,7 +17,7 @@ export function Records<T extends {id: string}>({rows, columns, placeholder, lab
   // This table consumes the mutable instance locally and is not memoized.
   // eslint-disable-next-line react-hooks/incompatible-library
   const table = useReactTable({
-    data: rows, columns, getRowId: row => row.id,
+    data: rows, columns, getRowId: row => 'id' in row ? row.id : row.code,
     state: { globalFilter: search }, onGlobalFilterChange: setSearch,
     getCoreRowModel: getCoreRowModel(), getPaginationRowModel: getPaginationRowModel(),
     getFilteredRowModel: getFilteredRowModel(),

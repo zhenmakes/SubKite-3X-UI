@@ -137,9 +137,14 @@ func (s *Service) receive(ctx context.Context, raw []byte, signature string, int
 		}
 		var sub store.Subscription
 		if o.Kind == "purchase" {
-			sub, e = q.CreateSubscription(ctx, store.CreateSubscriptionParams{ID: uuid.NewString(), OwnerID: o.OwnerID, PlanID: o.PlanID, PlanName: o.PlanName, QuotaBytes: o.QuotaBytes})
+			sub, e = q.CreateSubscription(ctx, store.CreateSubscriptionParams{
+				ID: uuid.NewString(), OwnerID: o.OwnerID, PlanID: o.PlanID, PlanName: o.PlanName,
+				QuotaBytes: o.QuotaBytes, LineSnapshot: o.LineSnapshot,
+			})
 		} else {
-			sub, e = q.ApplyIncrease(ctx, store.ApplyIncreaseParams{ID: o.TargetID, IncrementBytes: o.QuotaBytes, NewExpiry: newExpiry})
+			sub, e = q.ApplyIncrease(ctx, store.ApplyIncreaseParams{
+				ID: o.TargetID, IncrementBytes: o.QuotaBytes, NewExpiry: newExpiry, LineSnapshot: o.LineSnapshot,
+			})
 		}
 		if e != nil {
 			return e

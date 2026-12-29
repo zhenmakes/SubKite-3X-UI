@@ -9,7 +9,7 @@ import { Link } from '@tanstack/react-router'
 import { animate } from 'motion/mini'
 import {
   ArrowLeftRight, ArrowRight, ArrowUpRight, CalendarClock, ChevronDown, CirclePlus,
-  Download, MapPin, MonitorSmartphone, MousePointerClick, Repeat2, ShoppingBag,
+  Download, MonitorSmartphone, MousePointerClick, Repeat2, Route, ShoppingBag,
 } from 'lucide-react'
 import { usePlans, useSession, useSite, type Plan } from './api/client'
 import { formatGB, money } from './domain'
@@ -24,11 +24,12 @@ function Package({plan}: {plan: Plan}) {
     else show({view: 'confirm', intent: {kind: 'purchase', plan}})
   }
   const features = [
-    {icon: <MousePointerClick/>, title: '手动选线', detail: '自主选择日美线路，离线时不自动切换。'},
+    {icon: <MousePointerClick/>, title: '模拟线路', detail: '在客户端手动选线，所有选项均为直连。'},
     {icon: <CirclePlus/>, title: '按需加量', detail: `${money(plan.topupMinor, plan.currency)} 增加 ${formatGB(plan.topupBytes)}，原有到期时间不变。`},
     {icon: <Repeat2/>, title: '余量保留', detail: '到期前续费，剩余流量会与新额度合并。'},
   ]
   const price = money(plan.priceMinor, plan.currency).replace(/\.00$/, '')
+  const lineNames = plan.lines.join(' · ')
   return <>
     <article className="plan-card">
       <div className="scenery"><Kite/></div>
@@ -40,7 +41,13 @@ function Package({plan}: {plan: Plan}) {
         </div>
         <div className="specs">
           <div><Download/>共享流量 <strong>{formatGB(plan.quotaBytes)}</strong></div>
-          <div><MapPin/>覆盖地区 <strong>{plan.lines.join(' · ')}</strong></div>
+          <div><Route/><span>套餐线路</span>
+            {lineNames.length <= 18
+              ? <strong>{lineNames}</strong>
+              : <details><summary>共 {plan.lines.length} 条 <ChevronDown size={14}/></summary>
+                <ol>{plan.lines.map(name => <li key={name}>{name}</li>)}</ol>
+              </details>}
+          </div>
           <div><ArrowLeftRight/>选线方式 <strong>手动切换</strong></div>
           <div><MonitorSmartphone/>适用客户端 <strong>Clash Verge</strong></div>
         </div>
@@ -62,10 +69,10 @@ function Package({plan}: {plan: Plan}) {
 
 const faq = [
   ['购买后如何获取订阅链接？', '模拟付款完成后，在「我的订阅」中找到对应套餐，点击「获取订阅链接」并验证登录密码。链接仅在签发时展示，请立即复制保存。'],
-  ['流量如何计算？', '日本和美国两条线路共享同一份流量，累计上传与下载之和。1 GiB 等于 1,073,741,824 字节。有效期内不会按自然月自动重置。'],
-  ['续费和加购流量有什么区别？', '有效期内续费会从原到期时间起顺延，同时增加套餐额度。加购流量只增加可用额度。两者都保留原来的用量及订阅地址。'],
+  ['流量如何计算？', '同一订阅的线路共享流量，累计上传与下载之和。1 GiB 等于 1,073,741,824 字节。有效期内不会按自然月自动重置。'],
+  ['续费和加购流量有什么区别？', '有效期内续费会从原到期时间起顺延，同时增加套餐额度。加购流量只增加可用额度。两者都保留原来的线路、用量及订阅地址。'],
   ['套餐到期后还能使用吗？', '套餐到期后服务停止，需重新购买。若仍在有效期内但已用完流量，可加购流量或续费。'],
-  ['为什么付款后仍显示交付中？', '系统需要分别核对两条线路。你可以关闭支付窗口，稍后在「订单记录」查看进度，无需再次付款。'],
+  ['为什么付款后仍显示交付中？', '系统需要逐条核对线路。你可以关闭支付窗口，稍后在「订单记录」查看进度，无需再次付款。'],
 ]
 
 function FAQ({all = false}: { all?: boolean }) {
@@ -115,8 +122,8 @@ export function GuidePage() {
   const {data: site} = useSite()
   const steps = [
     {icon: <ShoppingBag/>, label: '选购套餐', info: (site?.registrationEnabled ? '注册或登录' : '登录') + '后，核对套餐、期限与金额并提交订单。模拟支付只在本地演示，不会产生实际扣款。'},
-    {icon: <CalendarClock/>, label: '等待交付', info: '在订单记录中查看进度。双线均确认后再前往我的订阅，使用登录密码获取一次性展示的订阅链接。'},
-    {icon: <MonitorSmartphone/>, label: '导入与选线', info: '在 Clash Verge 的订阅页粘贴链接并导入。在代理页打开 PROXY 策略组，手动选择日本或美国。两个模拟选项均使用直连，不提供真实代理。'},
+    {icon: <CalendarClock/>, label: '等待交付', info: '在订单记录中查看进度。所有线路就绪后，前往「我的订阅」，使用登录密码获取一次性展示的订阅链接。'},
+    {icon: <MonitorSmartphone/>, label: '导入与选线', info: '在 Clash Verge 的订阅页粘贴链接并导入。在代理页打开 PROXY 策略组，手动选择线路。所有模拟选项均使用直连，不提供真实代理。'},
   ]
   return <>
     <header className="section-head"><h1>使用指南</h1><Button asChild><Link to="/">选购套餐 <ArrowRight size={16}/></Link></Button></header>

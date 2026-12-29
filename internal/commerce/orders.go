@@ -20,6 +20,7 @@ import (
 	"github.com/riverqueue/river"
 
 	"subkite.local/subscriptions/db"
+	"subkite.local/subscriptions/internal/lines"
 	"subkite.local/subscriptions/internal/store"
 )
 
@@ -29,6 +30,7 @@ var (
 	ErrConflict    = errors.New("state conflict")
 	ErrDisabled    = errors.New("subscription restricted")
 	ErrSignature   = errors.New("invalid payment signature")
+	ErrUnavailable = lines.ErrUnavailable
 )
 
 type Service struct {
@@ -95,6 +97,15 @@ func (p Purchase) validate() error {
 	}
 	return nil
 }
+
+// Reset progress without changing the order or identity of the lines.
+func pendingSnapshot(items []lines.Item) (string, error) {
+	for i := range items {
+		items[i].Status = "pending"
+	}
+	return lines.Encode(items)
+}
+
 func (s *Service) Create(ctx context.Context, p Purchase) (order store.Order, err error) {
 	if err = p.validate(); err != nil {
 		return
@@ -123,7 +134,13 @@ func (s *Service) Create(ctx context.Context, p Purchase) (order store.Order, er
 		if p.Revision != "" && p.Revision != strconv.Itoa(int(plan.Revision)) {
 			return ErrPlanChanged
 		}
-		if p.Kind != "purchase" {
+		var items []lines.Item
+		if p.Kind == "purchase" {
+			items, e = lines.ForPlan(ctx, tx, p.Plan)
+			if e != nil {
+				return e
+			}
+		} else {
 			sub, e := q.LockSubscription(ctx, p.Target)
 			if e != nil {
 				return e
@@ -134,8 +151,22 @@ func (s *Service) Create(ctx context.Context, p Purchase) (order store.Order, er
 			if !canAdd(sub, p.Plan, time.Now()) {
 				return ErrDisabled
 			}
+			// Increases keep the original line identities and bindings, even
+			// when a later revision of the plan sells a different set.
+			items, e = lines.Decode(sub.LineSnapshot)
+			if e != nil {
+				return ErrUnavailable
+			}
 		}
-		in := store.CreateOrderParams{ID: uuid.NewString(), OwnerID: p.Owner, RequestID: p.Request, Kind: p.Kind, TargetID: p.Target, PlanID: plan.ID, PlanName: plan.Name, AmountMinor: plan.PriceMinor, Currency: plan.Currency, Days: plan.Days, QuotaBytes: plan.QuotaBytes}
+		snapshot, e := pendingSnapshot(items)
+		if e != nil {
+			return e
+		}
+		in := store.CreateOrderParams{
+			ID: uuid.NewString(), OwnerID: p.Owner, RequestID: p.Request, Kind: p.Kind, TargetID: p.Target,
+			PlanID: plan.ID, PlanName: plan.Name, AmountMinor: plan.PriceMinor, Currency: plan.Currency,
+			Days: plan.Days, QuotaBytes: plan.QuotaBytes, LineSnapshot: snapshot,
+		}
 		if p.Kind == "topup" {
 			in.AmountMinor = plan.TopupMinor
 			in.QuotaBytes = plan.TopupBytes

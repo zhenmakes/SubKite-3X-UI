@@ -8,7 +8,7 @@ Anthropic, PBC or any other Excluded Party.  There is NO WARRANTY.
 
 @layer components {
   .admin-tabs {
-    display: flex; align-items: stretch; gap: clamp(8px, 2.4cqi, 30px); border-bottom: 1px solid var(--border);
+    display: flex; align-items: stretch; gap: clamp(8px, 11cqi - 82px, 28px); border-bottom: 1px solid var(--border);
     margin: -6px 0 22px;
   }
   .admin-tabs button {
@@ -79,9 +79,60 @@ Anthropic, PBC or any other Excluded Party.  There is NO WARRANTY.
 
   .table-tools:has(.btn) label { flex: 1; max-width: 280px }
   .table-tools:has(.btn) span { margin-right: auto }
+  .line-catalog { display: grid; grid-template-columns: minmax(0, 1fr); gap: 15px }
+  .line-catalog p, .line-form p, .plan-lines p {
+    font-weight: 400; font-size: 13px; line-height: 1.65; color: var(--muted);
+  }
+  .line-catalog .records :is(th, td):first-child { width: 25% }
+  .line-catalog .records .actions { flex-wrap: nowrap; gap: 13px }
+  .line-remove {
+    display: grid; place-items: center; color: var(--muted); width: 30px; height: 30px;
+    border-radius: 6px; margin-inline: -4px;
+  }
+  .line-remove:enabled:hover { color: var(--error); background: var(--raised) }
+  .line-references summary {
+    display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; color: var(--accent);
+  }
+  .line-references[open] summary svg { transform: rotate(180deg) }
+  .line-references ul { display: grid; gap: 4px; margin-top: 6px; font-size: 12px }
+  .modal:has(.line-form) { width: min(485px, 100% - 30px) }
+  .line-form, .plan-form { grid-template-columns: minmax(0, 1fr); gap: 15px }
+  .line-form :is(.field, input, select), .plan-lines { min-width: 0 }
+  .line-form input[readonly] { color: var(--muted); background: var(--raised) }
+  .line-mapping, .line-picker { display: flex; gap: 12px }
+  .line-mapping .field { flex: 1 }
+  .line-mapping .field:first-child { flex: 1.5 }
+  .line-mapping { align-items: start }
+  .line-form select, .line-picker select {
+    width: 100%; padding: 0 10px; height: 43px; background: var(--bg); color: var(--text);
+    border: 1px solid var(--outline); border-radius: 8px; font-weight: 400;
+  }
+
+  .plan-line-summary { font-size: 12px; color: var(--muted); margin-top: 4px }
+  .plan-line-summary span { display: block; color: var(--warn) }
   .modal:has(.plan-form) { width: min(530px, 100% - 30px) }
   .plan-fields { display: grid; align-items: start; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 14px }
   .plan-fields input { min-width: 0 }
+  .plan-lines { font-size: 13px; font-variant-numeric: tabular-nums }
+  .plan-lines legend { font-size: 14px; font-weight: 500 }
+  .plan-lines span { font-size: 12px; color: var(--muted) }
+  .plan-lines legend span { margin-left: 4px }
+  .plan-lines ol:not(:empty) { margin-top: 7px; border: 1px solid var(--border); border-radius: 9px }
+  .plan-lines li { display: flex; align-items: center; padding: 3px 5px; gap: 2px; overflow-wrap: anywhere }
+  .plan-lines li + li { border-top: 1px solid var(--border) }
+  .plan-lines li > div { flex: 1; padding-block: 3px }
+  .plan-lines .line-position { text-align: center; min-width: 25px; margin-right: 3px }
+  .plan-lines button:not(.btn) {
+    display: grid; place-items: center; width: 30px; height: 30px; border-radius: 6px; color: var(--muted);
+  }
+  .plan-lines [aria-disabled=true] { opacity: .36; cursor: default }
+  .plan-lines button:not(.btn, [aria-disabled=true]):hover { color: var(--text); background: var(--hover) }
+  .plan-lines p { margin-top: 7px; font-size: 12px }
+  .plan-lines strong, .plan-lines .line-warning { font-weight: 500; color: var(--warn) }
+  .plan-lines strong { margin-left: 6px }
+  .plan-lines [role=alert] { color: var(--error) }
+  .line-picker { margin-top: 8px; gap: 8px }
+  .line-picker select { min-width: 0; height: 35px; border-radius: 6px }
   .publish-choice {
     display: inline-flex; align-items: center; gap: 7px; margin-right: auto; font-size: 14px; cursor: pointer;
   }
@@ -89,19 +140,25 @@ Anthropic, PBC or any other Excluded Party.  There is NO WARRANTY.
 
   @container account (max-width: 800px) {
     .overview-grid { grid-template-columns: minmax(0, 1fr) }
-    .admin-tabs button { font-size: 13px; padding-inline: 0; gap: 5px }
     .order-ring { width: clamp(108px, 30cqi, 159px) }
   }
   @container account (max-width: 740px) {
+    .line-catalog .records tbody td:first-child { width: auto }
+    .line-catalog .records .actions { gap: 9px }
+    .line-catalog .line-remove { width: 26px; height: 34px }
     .audit-log .records tbody tr { display: grid; grid-template-columns: minmax(0, 1fr); padding: 14px }
     .audit-log .records tbody td:nth-child(n) { grid-column: 1; width: auto; flex-direction: row; justify-content: space-between; padding: 0; text-align: right }
     .audit-log .records tbody td[data-col=item] { text-align: left }
     .audit-log .records .record-title { padding: 0 }
     .audit-log .records tbody td:last-child { align-items: baseline }
   }
-  @container account (max-width: 840px) {
+  @container account (max-width: 835px) {
+    .admin-tabs { justify-content: space-between; gap: 5px }
+    .admin-tabs button { font-size: 13px; padding-inline: 0; gap: 5px }
+  }
+  @container account (max-width: 705px) {
     .admin-tabs {
-      display: grid; grid-template-columns: repeat(4, minmax(0,1fr)); gap: 3px; padding: 4px;
+      display: grid; grid-template-columns: repeat(3, minmax(0,1fr)); gap: 3px; padding: 4px;
       margin-bottom: 14px; border-radius: 9px; border: 1px solid var(--border); background: var(--panel);
     }
     .admin-tabs button { min-height: 36px; border-radius: 6px }
@@ -130,5 +187,16 @@ Anthropic, PBC or any other Excluded Party.  There is NO WARRANTY.
     .plan-fields input { padding-inline: 8px }
     .plan-form .btn { padding-inline: 10px }
     .publish-choice { font-size: 13px }
+  }
+  @media(max-width: 475px) {
+    .line-mapping { flex-direction: column; align-items: stretch }
+    .line-form select, .line-picker select { font-size: 16px }
+    .line-picker select { height: 39px }
+    .plan-lines button:not(.btn) { width: 34px; height: 34px }
+    .plan-lines .mono { display: block }
+  }
+  @media(max-width: 360px) {
+    .line-picker { flex-direction: column }
+    .line-picker .btn { min-height: 36px }
   }
 }

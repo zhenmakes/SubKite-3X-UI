@@ -19,6 +19,7 @@ import (
 
 	"subkite.local/subscriptions/internal/commerce"
 	"subkite.local/subscriptions/internal/contract"
+	"subkite.local/subscriptions/internal/lines"
 	"subkite.local/subscriptions/internal/store"
 )
 
@@ -29,20 +30,27 @@ func date(t time.Time) string {
 	}
 	return t.UTC().Format(time.RFC3339Nano)
 }
-func lines(jp, us string) []contract.Line {
-	return []contract.Line{{Code: "JP", Name: "日本", Status: jp}, {Code: "US", Name: "美国", Status: us}}
+func publicLines(snapshot string) []contract.Line {
+	items, _ := lines.Decode(snapshot)
+	result := make([]contract.Line, 0, len(items))
+	for _, v := range items {
+		result = append(result, contract.Line{Code: v.Code, Name: v.Name, Status: v.Status})
+	}
+	return result
 }
+
 func orderDTO(o store.Order) contract.Order {
-	return contract.Order{ID: o.ID, Kind: o.Kind, Status: commerce.OrderStatus(o, time.Now()), PlanName: o.PlanName, AmountMinor: decimal(o.AmountMinor), Currency: o.Currency, CreatedAt: date(o.CreatedAt.Time), PayBefore: date(o.PayBefore.Time), SubscriptionID: o.SubscriptionID.String, Lines: lines(o.Jp, o.Us)}
+	return contract.Order{ID: o.ID, Kind: o.Kind, Status: commerce.OrderStatus(o, time.Now()), PlanName: o.PlanName, AmountMinor: decimal(o.AmountMinor), Currency: o.Currency, CreatedAt: date(o.CreatedAt.Time), PayBefore: date(o.PayBefore.Time), SubscriptionID: o.SubscriptionID.String, Lines: publicLines(o.LineSnapshot)}
 }
 func subDTO(s store.Subscription) contract.Subscription {
-	return contract.Subscription{ID: s.ID, PlanID: s.PlanID, PlanName: s.PlanName, Status: commerce.SubscriptionStatus(s, time.Now()), TotalBytes: decimal(s.QuotaBytes), UsedBytes: decimal(s.UsedBytes), ExpiresAt: date(s.ExpiresAt.Time), UpdatedAt: date(s.UpdatedAt.Time), Version: int(s.Version), HasLink: len(s.LinkHash) > 0, Lines: lines(s.Jp, s.Us)}
+	return contract.Subscription{ID: s.ID, PlanID: s.PlanID, PlanName: s.PlanName, Status: commerce.SubscriptionStatus(s, time.Now()), TotalBytes: decimal(s.QuotaBytes), UsedBytes: decimal(s.UsedBytes), ExpiresAt: date(s.ExpiresAt.Time), UpdatedAt: date(s.UpdatedAt.Time), Version: int(s.Version), HasLink: len(s.LinkHash) > 0, Lines: publicLines(s.LineSnapshot)}
 }
 func (a *API) ListPlans(w http.ResponseWriter, r *http.Request) {
-	plans, e := a.q.Plans(r.Context())
+	plans, e := a.catalog(r.Context(), false)
 	out := make([]contract.Plan, 0, len(plans))
 	for _, p := range plans {
-		out = append(out, contract.Plan{ID: p.ID, Revision: decimal(int64(p.Revision)), Name: p.Name, Days: int(p.Days), Currency: p.Currency, PriceMinor: decimal(p.PriceMinor), QuotaBytes: decimal(p.QuotaBytes), TopupMinor: decimal(p.TopupMinor), TopupBytes: decimal(p.TopupBytes), Lines: []string{"日本", "美国"}})
+		out = append(out, contract.Plan{ID: p.ID, Revision: p.Revision, Name: p.Name, Days: p.Days, Currency: p.Currency,
+			PriceMinor: p.PriceMinor, QuotaBytes: p.QuotaBytes, TopupMinor: p.TopupMinor, TopupBytes: p.TopupBytes, Lines: p.Lines})
 	}
 	respond(w, out, e)
 }
@@ -159,17 +167,26 @@ func (a *API) IssueLink(w http.ResponseWriter, r *http.Request, id string) {
 
 // The offline sample cannot forward traffic. The labels only exercise the
 // selector and downloading workflow. It contains no upstream or customer data.
-const demoProfile = `# SubKite local demo only. No network proxy is provided.
-# 仅供本地订阅流程验收，两个标签均为直连，不提供实际代理服务。
+func demoProfile(items []lines.Item) string {
+	labels := make([]string, len(items))
+	for i, item := range items {
+		labels[i] = strconv.Quote(item.Name + " · 模拟")
+	}
+	var b strings.Builder
+	b.WriteString(`# SubKite local demo only. No network proxy is provided.
+# 仅供本地订阅流程验收，所有标签均为直连。
 mode: rule
 proxies: []
 proxy-groups:
-  - { name: PROXY, type: select, proxies: ["日本 · 模拟", "美国 · 模拟", DIRECT] }
-  - { name: "日本 · 模拟", type: select, proxies: [DIRECT] }
-  - { name: "美国 · 模拟", type: select, proxies: [DIRECT] }
-rules:
-  - MATCH,PROXY
-`
+  - { name: PROXY, type: select, proxies: [`)
+	b.WriteString(strings.Join(labels, ", "))
+	b.WriteString(", DIRECT] }\n")
+	for _, label := range labels {
+		fmt.Fprintf(&b, "  - { name: %s, type: select, proxies: [DIRECT] }\n", label)
+	}
+	b.WriteString("rules:\n  - MATCH,PROXY\n")
+	return b.String()
+}
 
 func (a *API) download(w http.ResponseWriter, r *http.Request) {
 	sub, e := a.orders.Download(r.Context(), chi.URLParam(r, "token"))
@@ -177,8 +194,13 @@ func (a *API) download(w http.ResponseWriter, r *http.Request) {
 		fail(w, e)
 		return
 	}
+	items, err := lines.Decode(sub.LineSnapshot)
+	if err != nil {
+		fail(w, err)
+		return
+	}
 	w.Header().Set("Content-Type", "application/yaml; charset=utf-8")
 	w.Header().Set("Content-Disposition", `attachment; filename="subkite-demo.yaml"`)
 	w.Header().Set("Subscription-Userinfo", fmt.Sprintf("upload=0; download=%d; total=%d; expire=%d", sub.UsedBytes, sub.QuotaBytes, sub.ExpiresAt.Time.Unix()))
-	_, _ = io.WriteString(w, demoProfile)
+	_, _ = io.WriteString(w, demoProfile(items))
 }
