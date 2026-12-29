@@ -192,6 +192,27 @@ type AuditEntry struct {
 	Subject   string `json:"subject"`
 }
 
+// BrowserSession defines model for BrowserSession.
+type BrowserSession struct {
+	CreatedAt string `json:"createdAt"`
+	Current   bool   `json:"current"`
+
+	// Device 仅包含按浏览器声明归类的系统和浏览器名称
+	Device    string `json:"device"`
+	ExpiresAt string `json:"expiresAt"`
+
+	// ID 独立的会话管理编号，不能作为登录凭据
+	ID string `json:"id"`
+}
+
+// ChangePasswordInput defines model for ChangePasswordInput.
+type ChangePasswordInput struct {
+	CurrentPassword *string `json:"currentPassword,omitempty"`
+
+	// NewPassword 至少 8 个字符，最多 72 个 UTF-8 字节，必须与原密码不同
+	NewPassword *string `json:"newPassword,omitempty"`
+}
+
 // Credentials defines model for Credentials.
 type Credentials struct {
 	// Email 单一邮箱地址，最多 254 个 UTF-8 字节
@@ -489,6 +510,11 @@ type SMTPUpdate struct {
 	Username *string  `json:"username"`
 }
 
+// SessionsRevoked defines model for SessionsRevoked.
+type SessionsRevoked struct {
+	Revoked int `json:"revoked"`
+}
+
 // SetupRequest defines model for SetupRequest.
 type SetupRequest struct {
 	// Email 单一邮箱地址，最多 254 个 UTF-8 字节
@@ -590,6 +616,9 @@ type PanelResponse = Panel
 // PlanSaved defines model for PlanSaved.
 type PlanSaved = AdminPlan
 
+// SessionsRemoved defines model for SessionsRemoved.
+type SessionsRemoved = SessionsRevoked
+
 // SettingsResponse defines model for SettingsResponse.
 type SettingsResponse = AdminSettings
 
@@ -661,6 +690,9 @@ type LoginJSONRequestBody = Credentials
 
 // RegisterJSONRequestBody defines body for Register for application/json ContentType.
 type RegisterJSONRequestBody = Credentials
+
+// ChangePasswordJSONRequestBody defines body for ChangePassword for application/json ContentType.
+type ChangePasswordJSONRequestBody = ChangePasswordInput
 
 // ReadAllNotificationsJSONRequestBody defines body for ReadAllNotifications for application/json ContentType.
 type ReadAllNotificationsJSONRequestBody = ReadAllInput
@@ -760,6 +792,18 @@ type ServerInterface interface {
 	// CurrentUser 读取当前账号
 	// (GET /api/me)
 	CurrentUser(w http.ResponseWriter, r *http.Request)
+	// ChangePassword 修改本人密码，撤销所有旧会话并仅向当前浏览器重新签发 Cookie
+	// (POST /api/me/password)
+	ChangePassword(w http.ResponseWriter, r *http.Request)
+	// ListSessions 列出本人的有效登录会话，当前会话置顶
+	// (GET /api/me/sessions)
+	ListSessions(w http.ResponseWriter, r *http.Request)
+	// RevokeOtherSessions 退出当前会话以外的所有设备
+	// (POST /api/me/sessions/revoke-others)
+	RevokeOtherSessions(w http.ResponseWriter, r *http.Request)
+	// RevokeSession 撤销本人的指定会话，不能用于退出正在使用的会话
+	// (POST /api/me/sessions/{id}/revoke)
+	RevokeSession(w http.ResponseWriter, r *http.Request, id ResourceID)
 	// ListNotifications 按新到旧返回本人最近 20 条通知，支持游标与未读筛选
 	// (GET /api/notifications)
 	ListNotifications(w http.ResponseWriter, r *http.Request, params ListNotificationsParams)
@@ -975,6 +1019,30 @@ func (_ Unimplemented) Register(w http.ResponseWriter, r *http.Request) {
 // CurrentUser 读取当前账号
 // (GET /api/me)
 func (_ Unimplemented) CurrentUser(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// ChangePassword 修改本人密码，撤销所有旧会话并仅向当前浏览器重新签发 Cookie
+// (POST /api/me/password)
+func (_ Unimplemented) ChangePassword(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// ListSessions 列出本人的有效登录会话，当前会话置顶
+// (GET /api/me/sessions)
+func (_ Unimplemented) ListSessions(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// RevokeOtherSessions 退出当前会话以外的所有设备
+// (POST /api/me/sessions/revoke-others)
+func (_ Unimplemented) RevokeOtherSessions(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// RevokeSession 撤销本人的指定会话，不能用于退出正在使用的会话
+// (POST /api/me/sessions/{id}/revoke)
+func (_ Unimplemented) RevokeSession(w http.ResponseWriter, r *http.Request, id ResourceID) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -1601,6 +1669,74 @@ func (siw *ServerInterfaceWrapper) CurrentUser(w http.ResponseWriter, r *http.Re
 	handler.ServeHTTP(w, r)
 }
 
+// ChangePassword operation middleware
+func (siw *ServerInterfaceWrapper) ChangePassword(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ChangePassword(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ListSessions operation middleware
+func (siw *ServerInterfaceWrapper) ListSessions(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListSessions(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// RevokeOtherSessions operation middleware
+func (siw *ServerInterfaceWrapper) RevokeOtherSessions(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.RevokeOtherSessions(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// RevokeSession operation middleware
+func (siw *ServerInterfaceWrapper) RevokeSession(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id ResourceID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", chi.URLParam(r, "id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.RevokeSession(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // ListNotifications operation middleware
 func (siw *ServerInterfaceWrapper) ListNotifications(w http.ResponseWriter, r *http.Request) {
 
@@ -2046,6 +2182,18 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 	})
 	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/api/me", wrapper.CurrentUser)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/api/me/sessions", wrapper.ListSessions)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/api/me/password", wrapper.ChangePassword)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/api/me/sessions/{id}/revoke", wrapper.RevokeSession)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/api/me/sessions/revoke-others", wrapper.RevokeOtherSessions)
 	})
 	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/api/notifications", wrapper.ListNotifications)

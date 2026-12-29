@@ -9,11 +9,14 @@ import { statusText } from './domain'
 type NoticeText = {
   title: string
   detail: string
-  resource: 'order' | 'subscription' | null
+  resource: 'order' | 'subscription' | 'security' | null
   tone: 'normal' | 'attention' | 'success'
 }
 
 const messages: Record<string, NoticeText> = {
+  'account.password': {
+    title: '登录密码已修改', detail: '其他会话已退出。如有疑问，请检查登录设备并联系管理员。', resource: 'security', tone: 'normal',
+  },
   'payment.applied': {
     title: '模拟付款已入账', detail: '系统将按订单交付，请勿重复付款。', resource: 'order', tone: 'normal',
   },

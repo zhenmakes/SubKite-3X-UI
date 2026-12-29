@@ -39,6 +39,16 @@ export function dateTime(value: string) {
   return dateFmt.format(date)
 }
 
+// Refresh just after the first expiry, with a periodic check for remote sign-outs.
+export function sessionRefreshDelay(sessions: {expiresAt: string}[], now: number) {
+  let delay = 60_000
+  for (const session of sessions) {
+    const remaining = Date.parse(session.expiresAt) - now
+    if (remaining > 0) delay = Math.min(delay, remaining + 500)
+  }
+  return Math.max(1000, delay)
+}
+
 export const kindText: Record<string, string> = { purchase: '新购', renew: '续费', topup: '加购流量' }
 export const statusText: Record<string, string> = {
   pending: '待付款', paid: '已支付', processing: '交付中', partial: '交付待重试',

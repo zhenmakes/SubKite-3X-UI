@@ -132,6 +132,7 @@ function OrderBreakdown({user}: {user: User}) {
 }
 
 const actionNames: Record<string, string> = {
+  'account.password': '修改登录密码', 'session.revoke': '退出指定会话', 'session.revoke_others': '退出其他会话',
   'line.created': '新建线路', 'line.updated': '修改线路', 'line.removed': '移除线路',
   'panel.created': '添加面板', 'panel.updated': '修改面板', 'panel.removed': '移除面板', 'panel.checked': '测试面板连接',
   'settings.updated': '修改系统设置',

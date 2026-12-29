@@ -71,8 +71,13 @@ function Header({workspace}: {workspace: boolean}) {
         <div className="session-controls">
           <ThemePicker placement={workspace ? 'sidebar' : 'header'}/>
           {user ? <>
-            <span className="avatar">{user.email.slice(0,1).toUpperCase()}</span>
-            <span className="account-name" title={user.email}>{user.email}</span>
+            <Link to="/security" className="account-shortcut" title="账户安全" aria-label="账户安全">
+              <span className="avatar">{user.email.slice(0,1).toUpperCase()}<ShieldCheck size={14} aria-hidden/></span>
+              <span className="account-identity">
+                <span className="account-name" title={user.email}>{user.email}</span>
+                <span className="account-caption">账户安全</span>
+              </span>
+            </Link>
             <button className="logout" title="退出登录" aria-label="退出登录" disabled={logout.isPending} onClick={() => logout.mutate()}><LogOut size={16}/></button>
           </> : !isPending && <>
             <Button variant="plain" onClick={() => show({view: 'auth', mode: 'login'})}>登录</Button>
@@ -89,7 +94,7 @@ function Header({workspace}: {workspace: boolean}) {
 function Layout() {
   const {data: user} = useSession()
   const path = useRouterState({select: state => state.location.pathname})
-  const workspace = !!user && ['/subscriptions', '/orders', '/admin', '/notifications'].includes(path.replace(/\/$/, ''))
+  const workspace = !!user && ['/subscriptions', '/orders', '/admin', '/notifications', '/security'].includes(path.replace(/\/$/, ''))
   const hasOverlay = useOverlay(s => s.overlay !== null)
   return <div className={workspace ? 'shell workspace' : 'shell'}>
     <Header workspace={workspace}/>
@@ -118,6 +123,7 @@ const router = createRouter({
     createRoute({getParentRoute: () => rootRoute, path: '/subscriptions', component: () => <Account page="subscriptions"/>}),
     createRoute({getParentRoute: () => rootRoute, path: '/orders', component: () => <Account page="orders"/>}),
     createRoute({getParentRoute: () => rootRoute, path: '/notifications', component: () => <Account page="notifications"/>}),
+    createRoute({getParentRoute: () => rootRoute, path: '/security', component: () => <Account page="security"/>}),
     createRoute({getParentRoute: () => rootRoute, path: '/admin', component: () => <Account page="admin"/>}),
     createRoute({getParentRoute: () => rootRoute, path: '/guide', component: GuidePage}),
   ]),

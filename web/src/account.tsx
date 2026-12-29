@@ -13,6 +13,7 @@ import {
 import type { ColumnDef } from '@tanstack/react-table'
 import { Admin } from './admin'
 import { Notifications } from './notifications'
+import { Security } from './security'
 import { Records, RecordItem } from './records'
 import { refresh, useOrders, usePlans, useSession, useSite, useSubscriptions, type User, type Order, type Subscription, type Plan } from './api/client'
 import { accessAllowed, canExtend, dateTime, formatGB, isRetryable, kindText, money, usage } from './domain'
@@ -20,7 +21,7 @@ import { show } from './overlay'
 import { Button, Failure, LineStatus, Loader, Notice, Status, ViewAction } from './ui'
 import './account.css'
 
-type AccountPage = 'orders' | 'subscriptions' | 'admin' | 'notifications'
+type AccountPage = 'orders' | 'subscriptions' | 'admin' | 'notifications' | 'security'
 
 function Empty({ icon: Icon, title, description, children }: {
   icon: LucideIcon; title: string; description: string; children?: ReactNode
@@ -167,7 +168,9 @@ export function Account({page}: {page: AccountPage}) {
   const {data: user, error, isPending, refetch} = useSession()
   if (isPending) return <Loader/>
   if (error) return <Failure error={error} retry={refetch}/>
-  const title = {subscriptions: '我的订阅', orders: '订单记录', admin: '运营管理', notifications: '站内通知'}[page]
+  const title = {
+    subscriptions: '我的订阅', orders: '订单记录', admin: '运营管理', notifications: '站内通知', security: '账户安全',
+  }[page]
   return <div className="account-view">
     <header className="section-head">
       <h1>{title}</h1>
@@ -178,6 +181,7 @@ export function Account({page}: {page: AccountPage}) {
       {page === 'orders' && <Orders user={user} admin={false}/>}
       {page === 'subscriptions' && <Subscriptions user={user}/>}
       {page === 'notifications' && <Notifications user={user} key={user.id}/>}
+      {page === 'security' && <Security user={user} key={user.id}/>}
     </>}
   </div>
 }

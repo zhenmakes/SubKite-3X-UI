@@ -188,6 +188,60 @@ paths:
           $ref: '#/components/responses/ApiError'
         default:
           $ref: '#/components/responses/ApiError'
+  /api/me/sessions:
+    get:
+      operationId: ListSessions
+      summary: 列出本人的有效登录会话，当前会话置顶
+      responses:
+        '200':
+          description: 有效登录会话概览
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/BrowserSession'
+        default:
+          $ref: '#/components/responses/ApiError'
+  /api/me/password:
+    post:
+      operationId: ChangePassword
+      summary: 修改本人密码，撤销所有旧会话并仅向当前浏览器重新签发 Cookie
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ChangePasswordInput'
+      responses:
+        '200':
+          description: 密码及会话已更新
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Message'
+        default:
+          $ref: '#/components/responses/ApiError'
+  /api/me/sessions/{id}/revoke:
+    post:
+      operationId: RevokeSession
+      summary: 撤销本人的指定会话，不能用于退出正在使用的会话
+      parameters:
+        - $ref: '#/components/parameters/ResourceID'
+      responses:
+        '200':
+          $ref: '#/components/responses/SessionsRemoved'
+        default:
+          $ref: '#/components/responses/ApiError'
+  /api/me/sessions/revoke-others:
+    post:
+      operationId: RevokeOtherSessions
+      summary: 退出当前会话以外的所有设备
+      responses:
+        '200':
+          $ref: '#/components/responses/SessionsRemoved'
+        default:
+          $ref: '#/components/responses/ApiError'
   /api/notifications:
     get:
       operationId: ListNotifications
@@ -782,6 +836,12 @@ components:
         application/json:
           schema:
             $ref: '#/components/schemas/Message'
+    SessionsRemoved:
+      description: 实际撤销的有效会话数
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/SessionsRevoked'
     StatusChanged:
       description: 账号状态已更新
       content:
@@ -1213,6 +1273,27 @@ components:
       required: [throughId]
       properties:
         throughId: {type: string, pattern: '^[1-9][0-9]{0,18}$', description: 列表中最新一条通知的 ID}
+    BrowserSession:
+      type: object
+      required: [id, device, createdAt, expiresAt, current]
+      properties:
+        id: {type: string, description: 独立的会话管理编号，不能作为登录凭据}
+        device: {type: string, description: 仅包含按浏览器声明归类的系统和浏览器名称}
+        createdAt: {type: string}
+        expiresAt: {type: string}
+        current: {type: boolean}
+    ChangePasswordInput:
+      type: object
+      additionalProperties: false
+      required: [currentPassword, newPassword]
+      properties:
+        currentPassword: {type: string, format: password, writeOnly: true}
+        newPassword: {type: string, format: password, minLength: 8, writeOnly: true, description: 至少 8 个字符，最多 72 个 UTF-8 字节，必须与原密码不同}
+    SessionsRevoked:
+      type: object
+      required: [revoked]
+      properties:
+        revoked: {type: integer, minimum: 0}
     Order:
       type: object
       required: [id, kind, status, planName, amountMinor, currency, createdAt, payBefore, subscriptionId, lines]

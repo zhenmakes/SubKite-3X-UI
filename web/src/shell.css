@@ -44,8 +44,20 @@ Anthropic, PBC or any other Excluded Party.  There is NO WARRANTY.
   }
   .session .btn { padding-inline: 18px; min-height: 35px; font-size: 14px }
   .session .btn-plain { padding-inline: 12px }
-  .avatar { display: grid; flex: none; place-content: center; width: 30px; height: 30px; border-radius: 50%; background: var(--tint); color: var(--accent); font-weight: 620; font-size: 14px }
-  .account-name { font-size: 13px; max-width: 112px; text-overflow: ellipsis; white-space: nowrap; overflow: hidden }
+  .account-shortcut {
+    display: flex; align-items: center; min-width: 0; gap: 8px; padding: 3px;
+    border-radius: 8px; transition: background-color .16s;
+  }
+  .account-shortcut:hover { background: var(--hover) }
+  .account-shortcut.active { color: var(--accent); background: var(--tint) }
+  .avatar {
+    position: relative; display: grid; flex: none; place-content: center; width: 30px; height: 30px;
+    border-radius: 50%; background: var(--tint); color: var(--accent); font-weight: 620; font-size: 14px;
+  }
+  .avatar svg { position: absolute; right: -3px; bottom: -2px; border-radius: 50%; background: var(--panel) }
+  .account-identity { min-width: 0 }
+  .account-name { display: block; font-size: 13px; max-width: 112px; text-overflow: ellipsis; white-space: nowrap; overflow: hidden }
+  .account-caption { display: none; font-size: 11px; color: var(--muted) }
   .logout { padding: 8px; border-radius: 7px; color: var(--muted) }
   .logout:hover { background: var(--hover); color: var(--text) }
   .logout-error { position: fixed; bottom: 18px; left: 15px; width: min(340px, 100% - 30px); background: var(--panel); border-radius: 9px; box-shadow: var(--shadow) }
@@ -58,7 +70,7 @@ Anthropic, PBC or any other Excluded Party.  There is NO WARRANTY.
     .container-wrap { width: calc(100% - 60px) }
     .topbar { gap: 40px }
     .topbar nav { gap: 23px }
-    .account-name { display: none }
+    .account-identity { display: none }
   }
   @media(min-width: 881px) {
     .workspace { flex-direction: row }
@@ -85,7 +97,10 @@ Anthropic, PBC or any other Excluded Party.  There is NO WARRANTY.
       position: static; margin-left: auto; font-size: 12px; line-height: 20px;
       min-width: 22px; border-radius: 6px; padding-inline: 6px; color: var(--accent); background: var(--tint);
     }
-    .workspace .account-name { display: block; flex: 1; max-width: none }
+    .workspace .account-shortcut { flex: 1 }
+    .workspace .account-identity, .workspace .account-caption { display: block }
+    .workspace .account-name { max-width: none }
+    .workspace .account-shortcut.active .account-caption { color: var(--accent) }
     .workspace .theme-picker { order: 1 }
     .workspace .logout { order: 2 }
     .workspace .page .container-wrap { width: min(1180px, 100% - clamp(44px, 6vw, 84px)) }

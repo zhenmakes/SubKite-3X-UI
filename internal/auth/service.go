@@ -34,6 +34,7 @@ const (
 var (
 	ErrRegistrationClosed = errors.New("auth: registration closed")
 	ErrUnauthorized       = errors.New("auth: unauthorized")
+	ErrWrongPassword      = errors.New("auth: wrong current password")
 	ErrInvalid            = errors.New("auth: invalid credentials format")
 	ErrConflict           = errors.New("auth: account conflict")
 	ErrRateLimit          = errors.New("auth: too many attempts")
@@ -163,8 +164,9 @@ func issueSession(r *http.Request, tx *sql.Tx, userID string) (string, error) {
 		return "", err
 	}
 	token, digest := newToken()
-	_, err := tx.ExecContext(ctx, `INSERT INTO auth_sessions(token_hash, user_id, expires_at)
-        VALUES ($1, $2, $3)`, digest, userID, time.Now().UTC().Add(sessionTTL))
+	// Both databases generate public_id independently of the cookie and its digest.
+	_, err := tx.ExecContext(ctx, `INSERT INTO auth_sessions(token_hash, user_id, expires_at, device)
+        VALUES ($1, $2, $3, $4)`, digest, userID, time.Now().UTC().Add(sessionTTL), deviceLabel(r.UserAgent()))
 	if err != nil {
 		return "", err
 	}
@@ -199,15 +201,19 @@ func (s *Service) Logout(w http.ResponseWriter, r *http.Request) error {
 }
 
 func (s *Service) CheckPassword(ctx context.Context, userID, password string) error {
+	_, err := s.confirmedHash(ctx, userID, password)
+	return err
+}
+
+func (s *Service) confirmedHash(ctx context.Context, userID, password string) (string, error) {
 	if !validPassword(password) {
-		return ErrUnauthorized
+		return "", ErrUnauthorized
 	}
 	if !s.limits.allow("confirm:"+userID, 10, time.Now()) {
-		return ErrRateLimit
+		return "", ErrRateLimit
 	}
-	_, err := verify(ctx, s.pool, `SELECT password_hash FROM users
+	return verify(ctx, s.pool, `SELECT password_hash FROM users
         WHERE id = $1 AND disabled_at IS NULL`, userID, password)
-	return err
 }
 
 func verify(ctx context.Context, pool *db.DB, query, key, password string) (string, error) {

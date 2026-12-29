@@ -7,7 +7,7 @@
 import { useRef, useState } from 'react'
 import { useMutation } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
-import { ArrowRight, Bell, Check, CheckCheck, CircleAlert, CircleCheck, Layers3, ReceiptText } from 'lucide-react'
+import { ArrowRight, Bell, Check, CheckCheck, CircleAlert, CircleCheck, Layers3, ReceiptText, ShieldCheck } from 'lucide-react'
 import { operations, query, useNotifications, type Notification, type User } from './api/client'
 import { dateTime } from './domain'
 import { notificationText } from './notification-text'
@@ -82,7 +82,7 @@ export function Notifications({user}: {user: User}) {
 function NotificationItem({item, busy, read}: {item: Notification; busy: boolean; read: () => void}) {
   const {title, detail, resource, tone} = notificationText(item.kind)
   const Icon = tone === 'attention' ? CircleAlert : tone === 'success' ? CircleCheck
-    : resource === 'order' ? ReceiptText : resource === 'subscription' ? Layers3 : Bell
+    : resource === 'order' ? ReceiptText : resource === 'subscription' ? Layers3 : resource === 'security' ? ShieldCheck : Bell
   return <article className="notification" aria-label={title} data-read={item.read} tabIndex={-1}>
     <div className={'notification-icon ' + tone}><Icon size={17} aria-hidden/></div>
     <div className="notification-content">
@@ -93,6 +93,8 @@ function NotificationItem({item, busy, read}: {item: Notification; busy: boolean
       </header>
       <p><strong>{item.label}</strong> · {detail}</p>
       <div className="actions">
+        {resource === 'security' &&
+          <Link to="/security" className="text-link">查看账户安全 <ArrowRight size={14} aria-hidden/></Link>}
         {resource === 'order' &&
           <button className="text-link" onClick={() => show({view: 'order', id: item.resourceId})}>
             查看订单 <ArrowRight size={14} aria-hidden/>

@@ -22,3 +22,13 @@ export const setupCredentials = credentials.extend({
 }).refine(data => data.password === data.confirmPassword, {
   path: ['confirmPassword'], message: '两次输入的密码不一致',
 })
+
+export const changePassword = z.object({
+  currentPassword: credentials.shape.password,
+  newPassword: credentials.shape.password,
+  confirmPassword: z.string(),
+}).refine(data => data.currentPassword !== data.newPassword, {
+  path: ['newPassword'], message: '新密码不能与当前密码相同',
+}).refine(data => data.newPassword === data.confirmPassword, {
+  path: ['confirmPassword'], message: '两次输入的新密码不一致',
+}).transform(({currentPassword, newPassword}) => ({currentPassword, newPassword}))

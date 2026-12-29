@@ -7,7 +7,7 @@
 import { useInfiniteQuery, useQuery, QueryClient } from '@tanstack/react-query'
 import createClient from 'openapi-fetch'
 import type { paths, components } from './schema'
-import { isDelivering } from '../domain'
+import { isDelivering, sessionRefreshDelay } from '../domain'
 
 type Model = components['schemas']
 export type SetupStatus = Model['SetupStatus']
@@ -15,6 +15,7 @@ export type SiteSettings = Model['SiteSettings']
 export type AdminSettings = Model['AdminSettings']
 export type UpdateSettingsRequest = Model['UpdateSettingsRequest']
 export type User = Model['User']
+export type BrowserSession = Model['BrowserSession']
 export type Notification = Model['Notification']
 export type Order = Model['Order']
 export type Subscription = Model['Subscription']
@@ -49,6 +50,10 @@ async function unwrap<T>(call: Promise<Result<T>>): Promise<NonNullable<T>> {
   }
   if (result.data == null) {
     const problem = result.error as Model['Error'] | undefined
+    if (problem?.code === 'wrong_password') throw new WrongPassword(problem.message)
+    if (result.response.status === 404 && result.response.url.endsWith('/revoke')) {
+      throw new Error('此会话已过期或已退出，请查看最新的登录列表。')
+    }
     if (problem?.code === 'settings_conflict') throw new SettingsConflict(problem.message)
     if (problem?.code === 'panel_conflict') throw new PanelConflict(problem.message)
     if (problem?.code === 'line_conflict') throw new LineConflict(problem.message)
@@ -62,6 +67,16 @@ export async function setSession(user: User | null) {
   await query.cancelQueries()
   query.removeQueries({ predicate: q => !['setup', 'me', 'plans', 'site'].includes(String(q.queryKey[0])) })
   query.setQueryData(['me'], user)
+}
+
+export async function refreshAfterPasswordChange(user: User) {
+  if (query.getQueryData<User>(['me'])?.id !== user.id) return
+  // The server reissued this browser's cookie. Drop stale private data and
+  // refetch mounted views without replacing the signed-in account.
+  await Promise.all([
+    query.resetQueries({predicate: q => q.queryKey[1] === user.id}),
+    query.invalidateQueries({queryKey: ['me']}),
+  ])
 }
 
 export function useSetup() {
@@ -96,6 +111,16 @@ export function usePlans() {
     queryKey: ['plans'],
     queryFn: ({signal}) => unwrap(api.GET('/api/plans', {signal})),
     staleTime: 0,
+  })
+}
+
+export function useBrowserSessions(user: User) {
+  return useQuery({
+    queryKey: ['sessions', user.id],
+    queryFn: ({signal}) => unwrap(api.GET('/api/me/sessions', {signal})),
+    refetchInterval: q => sessionRefreshDelay(q.state.data ?? [], Date.now()),
+    staleTime: 0,
+    gcTime: 0,
   })
 }
 
@@ -155,7 +180,7 @@ export function useSubscriptions(user: User, admin = false) {
 
 export function refresh() {
   return query.invalidateQueries({predicate: q =>
-    ['orders', 'subscriptions', 'order', 'admin', 'plans', 'notifications'].includes(String(q.queryKey[0]))})
+    ['orders', 'subscriptions', 'order', 'admin', 'plans', 'notifications', 'sessions'].includes(String(q.queryKey[0]))})
 }
 
 export function useOverview(user: User) {
@@ -223,8 +248,12 @@ export function useAudit(user: User) {
 export class SettingsConflict extends Error {}
 export class PanelConflict extends Error {}
 export class LineConflict extends Error {}
+export class WrongPassword extends Error {}
 
 export const operations = {
+  changePassword: (body: Model['ChangePasswordInput']) => unwrap(api.POST('/api/me/password', {body})),
+  revokeSession: (id: string) => unwrap(api.POST('/api/me/sessions/{id}/revoke', {params: {path: {id}}})),
+  revokeOtherSessions: () => unwrap(api.POST('/api/me/sessions/revoke-others')),
   readNotification: (id: string) => unwrap(api.POST('/api/notifications/{id}/read', {params: {path: {id}}})),
   readAllNotifications: (throughId: string) => unwrap(api.POST('/api/notifications/read-all', {body: {throughId}})),
   createLine: (body: LineInput) => unwrap(api.POST('/api/admin/lines', {body})),
