@@ -13,7 +13,7 @@ SubKite 是一套自托管的订阅管理系统。用户可以选购套餐、查
 | 用户中心 | 邮箱注册与登录、订单查询、订阅额度与有效期、下载链接签发、重置与撤销 |
 | 账号安全 | 修改密码、查看有效登录会话、退出单台设备或其他所有设备 |
 | 站内通知 | 查看付款、交付、订阅状态和下载链接变更，筛选未读，单条或批量标记已读 |
-| 套餐与订单 | 多套餐选购、续费、流量加购、取消待付款订单、模拟支付、订单进度时间线 |
+| 套餐与订单 | 多套餐并排比较与选购、续费、流量加购、取消待付款订单、模拟支付、订单进度时间线 |
 | 工单中心 | 提交问题、关联本人订单或订阅，查看回复和结单记录。客服与管理员可筛选、回复、关闭工单并查看关联业务进度 |
 | 模拟用量 | 按线路核对累计计数，显示共享额度、可信采集时间和异常提示。额度用尽时停止订阅下载 |
 | 付款核对 | 按订单和状态筛选异常模拟回执，逐笔核对与模拟退回，保留原有订阅权益 |
@@ -76,7 +76,7 @@ SubKite 采用源码可用许可 [AGPLNC-1.0](LICENSE)（PerryLink 版，2026-12
 
 [简体中文](#subkite) · **English**
 
-SubKite is a self-hosted subscription management system. Customers can choose plans, track order timelines, renew subscriptions, and manage access. Operators can manage accounts and plans, track fulfillment, and review changes in the audit log.
+SubKite is a self-hosted subscription management system. Customers can compare plans side by side, track order timelines, renew subscriptions, and manage access. Operators can manage accounts and plans, track fulfillment, and review changes in the audit log.
 
 > **Project status**　This release is intended for development and evaluation. It simulates payments and fulfillment. It does not collect funds or activate external services. Use test data and keep the demo on a trusted network.
 

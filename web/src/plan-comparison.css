@@ -1,0 +1,47 @@
+/*
+SubKite  Copyright (C) 2026  zhenmakes
+Licensed under AGPLNC-1.0 (PerryLink edition, revised 2026-12-21;
+LicenseRef-PerryLink-AGPLNC-1.0).
+See LICENSE and NOTICE for the full terms.  No license is granted to
+Anthropic, PBC or any other Excluded Party.  There is NO WARRANTY.
+*/
+
+@layer components {
+  .compare-bar { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 12px }
+  .compare-bar svg { color: var(--accent) }
+  .modal:has(.plan-comparison) { width: min(590px, 100% - 30px) }
+  .plan-comparison { display: grid; gap: 18px; grid-template-columns: minmax(0, 1fr); font-size: 14px }
+  .plan-comparison label { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 12px }
+  .plan-comparison select {
+    width: 100%; min-width: 0; padding: 8px 10px; border-radius: 8px;
+    text-overflow: ellipsis; background: var(--bg); color: var(--text); border: 1px solid var(--outline);
+  }
+  .plan-comparison table {
+    table-layout: fixed; width: 100%; text-align: center; overflow-wrap: anywhere;
+    font-variant-numeric: tabular-nums; border-collapse: separate; border-spacing: 0;
+  }
+  .plan-comparison :is(th, td) { padding: 11px 8px; border-bottom: 1px solid var(--border); vertical-align: top }
+  .plan-comparison th:first-child { width: 20%; padding-left: 0; text-align: left; font-weight: 500; color: var(--muted) }
+  .plan-comparison thead th { vertical-align: bottom; font-size: 15px; font-weight: 600 }
+  .plan-comparison thead span { display: block; margin-bottom: 4px; font-size: 12px; font-weight: 500; color: var(--muted) }
+  .plan-comparison :is(th, td):nth-child(2) { background: var(--tint) }
+  .plan-comparison thead th:nth-child(2) { border-radius: 10px 10px 0 0 }
+  .plan-comparison thead th:nth-child(2) span { color: var(--accent) }
+  .plan-comparison strong { font-size: 17px; font-weight: 620 }
+  .plan-comparison summary {
+    display: flex; align-items: center; justify-content: center; gap: 4px;
+    color: var(--accent); font-weight: 500;
+  }
+  .plan-comparison details[open] svg { transform: rotate(180deg) }
+  .plan-comparison details ol { margin-top: 8px }
+  .plan-comparison li + li { margin-top: 5px }
+  .plan-comparison .actions { justify-content: flex-end }
+  @media (max-width: 480px) {
+    .plan-comparison { font-size: 13px; gap: 14px }
+    .plan-comparison select { font-size: 16px }
+    .plan-comparison :is(th, td) { padding: 10px 4px }
+    .plan-comparison th:first-child { width: 60px }
+    .plan-comparison thead th, .plan-comparison strong { font-size: 13px }
+    .plan-comparison .actions .btn { flex: 1 1 auto; padding-inline: 8px }
+  }
+}

@@ -16,6 +16,7 @@ import { formatGB, money } from './domain'
 import { show } from './overlay'
 import { Button, Failure, Loader, Notice } from './ui'
 import { Kite } from './kite'
+import { PlanComparison } from './plan-comparison'
 
 function Package({plan, paused}: {plan: Plan; paused: boolean}) {
   const session = useSession()
@@ -108,6 +109,7 @@ export function PlansPage() {
     {plans.isPending ? <Loader/> : plans.error ? <Failure error={plans.error} retry={plans.refetch}/>
       : !selected ? <Notice>暂无可选套餐，请稍后再来。</Notice>
       : <>
+        {plans.data.length > 1 && <PlanComparison plans={plans.data} current={selected} choose={setChoice}/>}
         {plans.data.length > 1 && <div className="plan-picker" role="group" aria-label="选择套餐">
           {plans.data.map(plan => <button key={plan.id} aria-pressed={plan.id === selected.id} onClick={() => setChoice(plan.id)}>
             <strong>{plan.name}</strong>
