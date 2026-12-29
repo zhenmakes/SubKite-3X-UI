@@ -206,6 +206,7 @@ test('购买展示当前套餐线路，续费和加购展示原订阅线路，�
   const sub: Subscription = {
     id: 'sub-1', planId: plan.id, planName: plan.name, version: 2, hasLink: false,
     status: 'active', totalBytes: plan.quotaBytes, usedBytes: '0', updatedAt: '2026-11-18T00:00:00Z',
+    usageAt: '', usageCheckedAt: '', usageReview: false, usageStale: false, usageCounters: [],
     expiresAt: '2035-10-18T00:00:00Z', lines: [{code: 'OLD', name: original, status: 'ready'}],
   }
   const names = Array.from({length: 16}, (_, i) => '当前线路' + (i + 1))

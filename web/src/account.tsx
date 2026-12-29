@@ -4,7 +4,7 @@
 // See LICENSE and NOTICE for the full terms.  No license is granted to
 // Anthropic, PBC or any other Excluded Party.  There is NO WARRANTY.
 
-import { useEffect, type ReactNode } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 import { Link, useRouterState } from '@tanstack/react-router'
 import {
   ArrowRight, CalendarDays, KeyRound, Layers3, LockKeyhole,
@@ -15,6 +15,8 @@ import { Admin } from './admin'
 import { Notifications } from './notifications'
 import { Security } from './security'
 import { Tickets } from './tickets'
+import { canReportUsage } from './usage-input'
+import { UsageReport } from './usage-report'
 import { Records, RecordItem } from './records'
 import { refresh, useOrders, usePlans, useSession, useSite, useSubscriptions, type User, type Order, type Subscription, type Plan } from './api/client'
 import { accessAllowed, canExtend, dateTime, formatGB, isRetryable, kindText, money, usage } from './domain'
@@ -79,12 +81,17 @@ function UsageCard({sub, plan, unavailable}: {sub: Subscription; plan?: Plan; un
           <div style={{width: `${percent}%`}}/>
         </div>
         <div className="meter-labels"><span>已用 {formatGB(sub.usedBytes)} · {percent}%</span><span>共 {formatGB(sub.totalBytes)}</span></div>
+        <p className="usage-sampled">{sub.usageAt ? <>可信采集时间 <time dateTime={sub.usageAt}>{dateTime(sub.usageAt)}</time></>
+          : '模拟用量尚未采集'}</p>
       </section>
       <section className="routes">
-        <div className="flex items-center justify-between gap-2"><h3>已关联线路</h3><small className="subtext">手动选线</small></div>
-        {sub.lines?.length ? <LineStatus lines={sub.lines}/> : <p className="subtext mt-4">等待线路就绪</p>}
+        <div className="flex items-center justify-between gap-2"><h3>已关联线路</h3><small className="subtext">手动选线 · 累计模拟用量</small></div>
+        {sub.lines?.length ? <LineStatus lines={sub.lines} counters={sub.usageCounters}/> : <p className="subtext mt-4">等待线路就绪</p>}
       </section>
     </div>
+    {sub.usageReview && <Notice warn>最近一次核对{sub.usageCheckedAt && '（' + dateTime(sub.usageCheckedAt) + '）'}
+      发现线路计数回退。整批读数未计入用量，当前仍显示最后可信读数。</Notice>}
+    {sub.usageStale && <Notice warn>可信用量已超过 24 小时未更新，请留意后续采集结果。</Notice>}
     {sub.status === 'paused' && <Notice warn>订阅已暂停，暂停期间有效期继续计算。请联系管理员确认状态。</Notice>}
     {unavailable && canExtend(sub.status) && <Notice>该套餐已下架，暂时无法续费或加购流量。</Notice>}
     {sub.status === 'exhausted' && plan && <Notice warn>流量已用尽。有效期内可加购流量或续费。</Notice>}
@@ -149,6 +156,7 @@ function Orders({user, admin}: {user: User; admin: boolean}) {
 }
 
 function AdminSubscriptions({user}: {user: User}) {
+  const [target, setTarget] = useState<Subscription>()
   const subs = useSubscriptions(user, true)
   if (subs.error) return <Failure error={subs.error} retry={subs.refetch}/>
   if (subs.isPending) return <Loader/>
@@ -156,16 +164,27 @@ function AdminSubscriptions({user}: {user: User}) {
   const columns: ColumnDef<Subscription>[] = [
     {header: '套餐 / 订阅号', id: 'item', accessorFn: s => `${s.planName} ${s.id}`,
       cell: ({row}) => <RecordItem name={row.original.planName} id={row.original.id}/>},
-    {header: '已用 / 总量', accessorFn: s => `${formatGB(s.usedBytes)} / ${formatGB(s.totalBytes)}`},
+    {header: '已用 / 总量', accessorFn: s => `${formatGB(s.usedBytes)} / ${formatGB(s.totalBytes)}`,
+      cell: ({row: {original: s}, getValue}) => <div>{String(getValue())}
+        <small className={'usage-sampled' + (s.usageReview || s.usageStale ? ' warning' : '')}>
+          {s.usageReview ? '计数回退，待核对' : s.usageStale ? '超过 24 小时未更新' : s.usageAt ? '采集于 ' + dateTime(s.usageAt) : '未采集'}
+        </small>
+      </div>},
     {header: '到期时间', accessorFn: s => dateTime(s.expiresAt)},
     {header: '状态', accessorKey: 'status', cell: ({row}) => <Status value={row.original.status}/>},
     {header: '操作', id: 'actions', cell: ({row: {original: s}}) =>
-      ['active','paused','exhausted'].includes(s.status) ?
-        <ViewAction onClick={() => show({view: 'review', record: s, action: s.status === 'paused' ? 'resume' : 'pause'})}>
+      ['active','paused','exhausted'].includes(s.status) ? <div className="actions justify-end">
+        {user.role === 'admin' && canReportUsage(s) &&
+          <button className="text-link" onClick={() => setTarget(s)}>录入用量</button>}
+        <button className="text-link" onClick={() => show({view: 'review', record: s, action: s.status === 'paused' ? 'resume' : 'pause'})}>
           {s.status === 'paused' ? '恢复' : '暂停'}
-        </ViewAction> : '—'},
+        </button>
+      </div> : '—'},
   ]
-  return <Records rows={subs.data} columns={columns} placeholder="搜索订阅号或套餐" label="订阅管理"/>
+  return <>
+    <Records rows={subs.data} columns={columns} placeholder="搜索订阅号或套餐" label="订阅管理"/>
+    {target && user.role === 'admin' && <UsageReport sub={target} close={() => setTarget(undefined)}/>}
+  </>
 }
 
 export function Account({page}: {page: AccountPage}) {

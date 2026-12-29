@@ -135,6 +135,7 @@ function OrderBreakdown({user}: {user: User}) {
 }
 
 const actionNames: Record<string, string> = {
+  'usage.accepted': '计入模拟用量', 'usage.regression': '模拟计数回退',
   'ticket.created': '新建工单', 'ticket.replied': '回复工单', 'ticket.closed': '关闭工单',
   'account.password': '修改登录密码', 'session.revoke': '退出指定会话', 'session.revoke_others': '退出其他会话',
   'line.created': '新建线路', 'line.updated': '修改线路', 'line.removed': '移除线路',

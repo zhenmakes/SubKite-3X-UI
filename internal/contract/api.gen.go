@@ -564,6 +564,19 @@ type Subscription struct {
 	Status     string `json:"status"`
 	TotalBytes string `json:"totalBytes"`
 	UpdatedAt  string `json:"updatedAt"`
+
+	// UsageAt 最近一次可信用量的采集时间，未采集时为空
+	UsageAt string `json:"usageAt"`
+
+	// UsageCheckedAt 最近一次核对的样本时间，包含回退的异常样本
+	UsageCheckedAt string         `json:"usageCheckedAt"`
+	UsageCounters  []UsageCounter `json:"usageCounters"`
+
+	// UsageReview 最近一次计数出现回退，仍保留前一次可信值
+	UsageReview bool `json:"usageReview"`
+
+	// UsageStale 最近一次可信用量已超过 24 小时
+	UsageStale bool   `json:"usageStale"`
 	UsedBytes  string `json:"usedBytes"`
 
 	// Version 当前权益目标版本
@@ -673,6 +686,24 @@ type UpdateSettingsRequest struct {
 
 	// SMTP 更换 SMTP 主机、端口、加密方式或用户名时，须同时替换或清除已保存的密码。
 	SMTP SMTPUpdate `json:"smtp"`
+}
+
+// UsageCounter defines model for UsageCounter.
+type UsageCounter struct {
+	// Bytes 该线路自开始模拟采集的累计字节数
+	Bytes string `json:"bytes"`
+	Code  string `json:"code"`
+}
+
+// UsageInput defines model for UsageInput.
+type UsageInput struct {
+	Counters []UsageCounter `json:"counters"`
+
+	// ObservedAt 采集时间，使用带时区的 RFC 3339 字符串
+	ObservedAt string `json:"observedAt"`
+	Reason     string `json:"reason"`
+	RequestID  string `json:"requestId"`
+	Version    int    `json:"version"`
 }
 
 // User defines model for User.
@@ -789,6 +820,9 @@ type PauseSubscriptionJSONRequestBody = Reason
 // ResumeSubscriptionJSONRequestBody defines body for ResumeSubscription for application/json ContentType.
 type ResumeSubscriptionJSONRequestBody = Reason
 
+// ReportUsageJSONRequestBody defines body for ReportUsage for application/json ContentType.
+type ReportUsageJSONRequestBody = UsageInput
+
 // AdminReplyTicketJSONRequestBody defines body for AdminReplyTicket for application/json ContentType.
 type AdminReplyTicketJSONRequestBody = TicketReply
 
@@ -893,6 +927,9 @@ type ServerInterface interface {
 	// ResumeSubscription 管理员解除订阅的管理暂停
 	// (POST /api/admin/subscriptions/{id}/resume)
 	ResumeSubscription(w http.ResponseWriter, r *http.Request, id string)
+	// ReportUsage 管理员提交一组模拟累计流量计数，保留最后可信用量
+	// (POST /api/admin/subscriptions/{id}/usage)
+	ReportUsage(w http.ResponseWriter, r *http.Request, id ResourceID)
 	// AdminListTickets 按更新时间查询管理范围内的工单，每页最多 20 条
 	// (GET /api/admin/tickets)
 	AdminListTickets(w http.ResponseWriter, r *http.Request, params AdminListTicketsParams)
@@ -1126,6 +1163,12 @@ func (_ Unimplemented) PauseSubscription(w http.ResponseWriter, r *http.Request,
 // ResumeSubscription 管理员解除订阅的管理暂停
 // (POST /api/admin/subscriptions/{id}/resume)
 func (_ Unimplemented) ResumeSubscription(w http.ResponseWriter, r *http.Request, id string) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// ReportUsage 管理员提交一组模拟累计流量计数，保留最后可信用量
+// (POST /api/admin/subscriptions/{id}/usage)
+func (_ Unimplemented) ReportUsage(w http.ResponseWriter, r *http.Request, id ResourceID) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -1741,6 +1784,32 @@ func (siw *ServerInterfaceWrapper) ResumeSubscription(w http.ResponseWriter, r *
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.ResumeSubscription(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ReportUsage operation middleware
+func (siw *ServerInterfaceWrapper) ReportUsage(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id ResourceID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", chi.URLParam(r, "id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ReportUsage(w, r, id)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -2779,6 +2848,9 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 	})
 	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/api/admin/subscriptions", wrapper.AdminSubscriptions)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/api/admin/subscriptions/{id}/usage", wrapper.ReportUsage)
 	})
 	r.Group(func(r chi.Router) {
 		r.Post(options.BaseURL+"/api/admin/subscriptions/{id}/pause", wrapper.PauseSubscription)

@@ -1,0 +1,44 @@
+/*
+SubKite  Copyright (C) 2026  zhenmakes
+Licensed under AGPLNC-1.0 (PerryLink edition, revised 2026-12-21;
+LicenseRef-PerryLink-AGPLNC-1.0).
+See LICENSE and NOTICE for the full terms.  No license is granted to
+Anthropic, PBC or any other Excluded Party.  There is NO WARRANTY.
+*/
+
+@layer components {
+  .usage-sampled { display: block; color: var(--muted); font-size: 12px; margin-top: 3px }
+  .usage-sampled.warning { color: var(--warn) }
+  .subscription .usage-sampled { margin-top: 12px }
+  .subscription .routes .line-status > div { display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto }
+  .line-reading { font-variant-numeric: tabular-nums; color: var(--muted); white-space: nowrap }
+  .subscription > .notice + .notice { margin-top: -6px }
+  .modal:has(.usage-report) { width: min(550px, 100% - 30px) }
+  .usage-report, .usage-report .field { grid-template-columns: minmax(0, 1fr) }
+  .usage-report { font-size: 13px; font-variant-numeric: tabular-nums; gap: 14px }
+  .usage-heading, .usage-balance {
+    display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 5px 10px;
+  }
+  .usage-balance {
+    overflow-wrap: anywhere; padding: 11px 13px; border-radius: 9px; background: var(--raised); font-size: 13px;
+  }
+  .usage-balance strong { color: var(--accent); font-weight: 600 }
+  .usage-note { color: var(--muted); font-size: 12px; font-weight: 400; line-height: 1.6; overflow-wrap: anywhere }
+  .usage-report > .usage-note { margin-top: -7px }
+  .usage-fields { display: grid; gap: 12px; grid-template-columns: minmax(0, 1fr) }
+  .usage-fields .field { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 4px 10px; align-items: center }
+  .usage-fields .field > span:first-child { overflow-wrap: anywhere; font-size: 13px }
+  .usage-fields .field > span:first-child span { font-size: 12px }
+  .usage-fields input { min-width: 0; text-align: right; padding: 8px 10px }
+  .usage-fields .field > :last-child { text-align: right }
+  @container account (max-width: 815px) {
+    .subscription .routes .line-status > div { grid-template-columns: auto minmax(0, 1fr) auto; row-gap: 3px }
+    .subscription .line-reading { grid-area: 2 / 2 / 3 / 4 }
+  }
+  @media(max-width: 510px) {
+    .usage-fields .field { grid-template-columns: minmax(0, 1fr) }
+    .usage-fields .field > :nth-child(3) { grid-row: 2 }
+    .usage-fields input, .usage-fields .field > :last-child { text-align: left }
+    .usage-heading .inbox-switch button { padding-inline: 8px }
+  }
+}

@@ -88,4 +88,8 @@ type Subscription struct {
 	Us               string
 	UpdatedAt        sql.NullTime
 	LineSnapshot     string
+	UsageSnapshot    string
+	UsageAt          sql.NullTime
+	UsageCheckedAt   sql.NullTime
+	UsageReview      bool
 }

@@ -4,7 +4,7 @@
 // See LICENSE and NOTICE for the full terms.  No license is granted to
 // Anthropic, PBC or any other Excluded Party.  There is NO WARRANTY.
 
-const gib = 1073741824n
+export const gib = 1073741824n
 
 export function formatGB(bytes: string) {
   const n = BigInt(bytes)

@@ -23,6 +23,8 @@ export type TicketInput = Model['TicketInput']
 export type TicketReply = Model['TicketReply']
 export type Order = Model['Order']
 export type Subscription = Model['Subscription']
+export type UsageInput = Model['UsageInput']
+export type UsageCounter = Model['UsageCounter']
 export type Plan = Model['Plan']
 export type Line = Model['Line']
 export type AdminUser = Model['AdminUser']
@@ -63,6 +65,7 @@ async function unwrap<T>(call: Promise<Result<T>>): Promise<NonNullable<T>> {
     if (problem?.code === 'line_conflict') throw new LineConflict(problem.message)
     if (problem?.code === 'ticket_conflict') throw new TicketConflict(problem.message)
     if (problem?.code === 'support_conflict') throw new SupportConflict(problem.message)
+    if (problem?.code === 'usage_conflict') throw new UsageConflict(problem.message)
     if ([403, 404].includes(result.response.status) && result.response.url.includes('/tickets/')) {
       if (result.response.url.endsWith('/context')) throw new Error('关联记录不存在或当前账户无权查看进度。')
       throw new TicketUnavailable('工单不存在或当前账户无权访问。')
@@ -311,9 +314,12 @@ export class WrongPassword extends Error {}
 export class TicketConflict extends Error {}
 export class TicketUnavailable extends Error {}
 export class SupportConflict extends Error {}
+export class UsageConflict extends Error {}
 export class NoResponse extends Error {}
 
 export const operations = {
+  reportUsage: (id: string, body: UsageInput) =>
+    unwrap(api.POST('/api/admin/subscriptions/{id}/usage', {params: {path: {id}}, body})),
   setSupport: (id: string, body: Model['SupportChange']) =>
     unwrap(api.POST('/api/admin/users/{id}/support', {params: {path: {id}}, body})),
   createTicket: (body: TicketInput) => unwrap(api.POST('/api/tickets', {body})),

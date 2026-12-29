@@ -42,9 +42,6 @@ func publicLines(snapshot string) []contract.Line {
 func orderDTO(o store.Order) contract.Order {
 	return contract.Order{ID: o.ID, Kind: o.Kind, Status: commerce.OrderStatus(o, time.Now()), PlanName: o.PlanName, AmountMinor: decimal(o.AmountMinor), Currency: o.Currency, CreatedAt: date(o.CreatedAt.Time), PayBefore: date(o.PayBefore.Time), SubscriptionID: o.SubscriptionID.String, Lines: publicLines(o.LineSnapshot)}
 }
-func subDTO(s store.Subscription) contract.Subscription {
-	return contract.Subscription{ID: s.ID, PlanID: s.PlanID, PlanName: s.PlanName, Status: commerce.SubscriptionStatus(s, time.Now()), TotalBytes: decimal(s.QuotaBytes), UsedBytes: decimal(s.UsedBytes), ExpiresAt: date(s.ExpiresAt.Time), UpdatedAt: date(s.UpdatedAt.Time), Version: int(s.Version), HasLink: len(s.LinkHash) > 0, Lines: publicLines(s.LineSnapshot)}
-}
 func (a *API) ListPlans(w http.ResponseWriter, r *http.Request) {
 	plans, e := a.catalog(r.Context(), false)
 	out := make([]contract.Plan, 0, len(plans))

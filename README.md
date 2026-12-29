@@ -15,6 +15,7 @@ SubKite 是一套自托管的订阅管理系统。用户可以选购套餐、查
 | 站内通知 | 查看付款、交付、订阅状态和下载链接变更，筛选未读，单条或批量标记已读 |
 | 套餐与订单 | 多套餐选购、续费、流量加购、取消待付款订单、模拟支付 |
 | 工单中心 | 提交问题、关联本人订单或订阅，查看回复和结单记录。客服与管理员可筛选、回复、关闭工单并查看关联业务进度 |
+| 模拟用量 | 按线路核对累计计数，显示共享额度、可信采集时间和异常提示。额度用尽时停止订阅下载 |
 | 运营后台 | 运营总览、客服授权、用户禁用与恢复、套餐编辑与上下架、订阅暂停与恢复、审计查询 |
 | 系统设置 | 站点名称与 Logo、自助注册开关、SMTP 配置校验与保存（暂不发送邮件） |
 | 面板管理 | 登记多个 3X-UI 主控，手动检查连接，查看最近一次检查时间和状态快照 |
@@ -87,6 +88,7 @@ SubKite is a self-hosted subscription management system. Customers can choose pl
 | Inbox | Follow payment, fulfillment, subscription and download link updates, filter unread messages, and mark one or all as read |
 | Plans and orders | Plan selection, renewals, data top-ups, cancellation of unpaid orders, simulated checkout |
 | Support tickets | Open a ticket about an order or subscription, follow replies and review the resolution. Support staff and administrators can review linked service status, filter, reply to and close tickets |
+| Simulated usage | Check cumulative per-line readings against the shared allowance, show the last trusted sample and flag anomalies. Exhausted subscriptions cannot download a configuration |
 | Administration | Dashboard, support access controls, account suspension and reactivation, plan editing and publication, subscription controls, audit log |
 | System settings | Site name and logo, self-registration controls, SMTP configuration and validation (email delivery is not yet available) |
 | Panel management | Register multiple 3X-UI panels, check connections manually, and view the latest check time and status snapshot |

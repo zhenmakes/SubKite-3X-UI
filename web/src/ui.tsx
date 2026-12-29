@@ -11,8 +11,8 @@ import { clsx } from 'clsx'
 import { AlertCircle, Check, ChevronRight, LoaderCircle, RefreshCw, Route, X } from 'lucide-react'
 import type { ComponentProps, ReactNode } from 'react'
 import { twMerge } from 'tailwind-merge'
-import { statusText } from './domain'
-import type { Line } from './api/client'
+import { formatGB, statusText } from './domain'
+import type { Line, UsageCounter } from './api/client'
 
 const buttonVariants = cva('btn', {
   variants: {
@@ -99,10 +99,14 @@ export function Status({ value }: {value: string}) {
   return <span className={`status ${tone}`}><i/>{statusText[value] ?? '待确认'}</span>
 }
 
-export function LineStatus({ lines }: {lines: Line[]}) {
+export function LineStatus({ lines, counters }: {lines: Line[]; counters?: UsageCounter[]}) {
+  const readings = counters && new Map(counters.map(c => [c.code, c.bytes]))
   return <div className="line-status">
     {lines.map(line => <div key={line.code}>
       <Route size={15} className="dimmed" aria-hidden/>{line.name}
+      {readings && <small className="line-reading" title={readings.has(line.code) ? readings.get(line.code) + ' 字节' : undefined}>
+        {readings.has(line.code) ? formatGB(readings.get(line.code)!) : '未采集'}
+      </small>}
       <span className={line.status === 'ready' ? 'ready' : 'dimmed'}>
         {line.status === 'ready' ? <><Check size={13}/> 就绪</> : line.status === 'failed' ? '失败' : '待确认'}
       </span>

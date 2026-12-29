@@ -810,6 +810,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/admin/subscriptions/{id}/usage": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 管理员提交一组模拟累计流量计数，保留最后可信用量 */
+        post: operations["ReportUsage"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/admin/subscriptions/{id}/pause": {
         parameters: {
             query?: never;
@@ -1177,6 +1194,19 @@ export interface components {
             updatedAt: string;
             lines: components["schemas"]["Line"][];
         };
+        UsageCounter: {
+            code: string;
+            /** @description 该线路自开始模拟采集的累计字节数 */
+            bytes: string;
+        };
+        UsageInput: {
+            version: number;
+            /** @description 采集时间，使用带时区的 RFC 3339 字符串 */
+            observedAt: string;
+            requestId: string;
+            counters: components["schemas"]["UsageCounter"][];
+            reason: string;
+        };
         Order: {
             id: string;
             /** @description 新购 purchase、续费 renew 或加量 topup */
@@ -1199,6 +1229,15 @@ export interface components {
             status: string;
             totalBytes: string;
             usedBytes: string;
+            /** @description 最近一次可信用量的采集时间，未采集时为空 */
+            usageAt: string;
+            /** @description 最近一次核对的样本时间，包含回退的异常样本 */
+            usageCheckedAt: string;
+            /** @description 最近一次计数出现回退，仍保留前一次可信值 */
+            usageReview: boolean;
+            /** @description 最近一次可信用量已超过 24 小时 */
+            usageStale: boolean;
+            usageCounters: components["schemas"]["UsageCounter"][];
             expiresAt: string;
             updatedAt: string;
             /** @description 当前权益目标版本 */
@@ -2458,6 +2497,33 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Subscription"][];
+                };
+            };
+            default: components["responses"]["ApiError"];
+        };
+    };
+    ReportUsage: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ResourceID"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UsageInput"];
+            };
+        };
+        responses: {
+            /** @description 最新订阅状态，若 usageReview 为真则本批次没有增加用量 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Subscription"];
                 };
             };
             default: components["responses"]["ApiError"];

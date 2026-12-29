@@ -890,6 +890,27 @@ paths:
                   $ref: '#/components/schemas/Subscription'
         default:
           $ref: '#/components/responses/ApiError'
+  /api/admin/subscriptions/{id}/usage:
+    post:
+      operationId: ReportUsage
+      summary: 管理员提交一组模拟累计流量计数，保留最后可信用量
+      parameters:
+        - $ref: '#/components/parameters/ResourceID'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UsageInput'
+      responses:
+        '200':
+          description: 最新订阅状态，若 usageReview 为真则本批次没有增加用量
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Subscription'
+        default:
+          $ref: '#/components/responses/ApiError'
   /api/admin/subscriptions/{id}/pause:
     post:
       operationId: PauseSubscription
@@ -1533,6 +1554,28 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/Line'
+    UsageCounter:
+      type: object
+      additionalProperties: false
+      required: [code, bytes]
+      properties:
+        code: {type: string}
+        bytes: {type: string, pattern: '^(0|[1-9][0-9]{0,18})$', description: 该线路自开始模拟采集的累计字节数}
+    UsageInput:
+      type: object
+      additionalProperties: false
+      required: [version, observedAt, requestId, counters, reason]
+      properties:
+        version: {type: integer, minimum: 1}
+        observedAt: {type: string, description: 采集时间，使用带时区的 RFC 3339 字符串}
+        requestId: {type: string, minLength: 8, maxLength: 128}
+        counters:
+          type: array
+          minItems: 1
+          maxItems: 16
+          items:
+            $ref: '#/components/schemas/UsageCounter'
+        reason: {type: string, minLength: 2, maxLength: 300}
     Order:
       type: object
       required: [id, kind, status, planName, amountMinor, currency, createdAt, payBefore, subscriptionId, lines]
@@ -1565,7 +1608,7 @@ components:
             $ref: '#/components/schemas/Line'
     Subscription:
       type: object
-      required: [id, planId, planName, status, totalBytes, usedBytes, expiresAt, updatedAt, version, hasLink, lines]
+      required: [id, planId, planName, status, totalBytes, usedBytes, expiresAt, updatedAt, version, hasLink, lines, usageAt, usageCheckedAt, usageReview, usageStale, usageCounters]
       properties:
         id:
           type: string
@@ -1581,6 +1624,14 @@ components:
         usedBytes:
           type: string
           pattern: '^[0-9]+$'
+        usageAt: {type: string, description: 最近一次可信用量的采集时间，未采集时为空}
+        usageCheckedAt: {type: string, description: 最近一次核对的样本时间，包含回退的异常样本}
+        usageReview: {type: boolean, description: 最近一次计数出现回退，仍保留前一次可信值}
+        usageStale: {type: boolean, description: 最近一次可信用量已超过 24 小时}
+        usageCounters:
+          type: array
+          items:
+            $ref: '#/components/schemas/UsageCounter'
         expiresAt:
           type: string
         updatedAt:
