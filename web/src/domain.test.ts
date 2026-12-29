@@ -1,0 +1,34 @@
+// SubKite  Copyright (C) 2026  zhenmakes
+// Licensed under AGPLNC-1.0 (PerryLink edition, revised 2026-12-21;
+// LicenseRef-PerryLink-AGPLNC-1.0).
+// See LICENSE and NOTICE for the full terms.  No license is granted to
+// Anthropic, PBC or any other Excluded Party.  There is NO WARRANTY.
+
+import { describe, expect, it } from 'vitest'
+import { formatGB, fullLink, money, usage } from './domain'
+import { credentials } from './credentials'
+
+describe('权益与成交显示', () => {
+  it('按 1024 进制显示 GiB，不改写额度', () => {
+    expect(usage('37580963840', '236223201280').remaining).toBe('185 GiB')
+    expect(usage('4000', '1024')).toEqual({ remaining: '0 GiB', percent: 100 })
+    expect(formatGB('1')).toBe('< 0.01 GiB')
+    expect(formatGB('536870912')).toBe('0.5 GiB')
+  })
+  it('保留大于安全整数的最小货币单位', () => {
+    expect(money('9007199254740993', 'CNY')).toBe('¥90071992547409.93')
+    expect(money('500', 'CNY')).toBe('¥5.00')
+  })
+  it('校验 8 字符与 72 字节，不裁剪密码', () => {
+    const valid = (password: string) => credentials.safeParse({ email: 'mail@example.org', password }).success
+    expect(valid('1234567')).toBe(false)
+    expect(valid('12345678')).toBe(true)
+    expect(valid('山'.repeat(24))).toBe(true)
+    expect(valid('山'.repeat(25))).toBe(false)
+  })
+  it('订阅链接只接受本站下载路径', () => {
+    expect(fullLink('/sub/demo', 'https://local.test')).toBe('https://local.test/sub/demo')
+    expect(() => fullLink('//other.test/sub/demo', 'https://local.test')).toThrow()
+    expect(() => fullLink('/api/orders', 'https://local.test')).toThrow()
+  })
+})

@@ -1,0 +1,22 @@
+# SubKite  Copyright (C) 2026  zhenmakes
+# Licensed under AGPLNC-1.0 (PerryLink edition, revised 2026-12-21;
+# LicenseRef-PerryLink-AGPLNC-1.0).
+# See LICENSE and NOTICE for the full terms.  No license is granted to
+# Anthropic, PBC or any other Excluded Party.  There is NO WARRANTY.
+
+# Targets for Linux/amd64 machines without access to the public image registry.
+# Run deploy/build-local.ps1 to prepare the minimal, isolated build context.
+FROM scratch AS app
+COPY --chmod=0555 subkite /app/subkite
+COPY LICENSE NOTICE /app/
+USER 65532:65532
+ENTRYPOINT ["/app/subkite"]
+CMD ["all"]
+
+FROM scratch AS web
+COPY --chmod=0555 caddy /bin/caddy
+COPY Caddyfile /etc/caddy/Caddyfile
+COPY dist/ /srv/
+ENV XDG_DATA_HOME=/tmp/caddy/data XDG_CONFIG_HOME=/tmp/caddy/config
+USER 65532:65532
+ENTRYPOINT ["/bin/caddy","run","--config","/etc/caddy/Caddyfile","--adapter","caddyfile"]

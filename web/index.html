@@ -1,0 +1,38 @@
+<!doctype html>
+<!--
+SubKite  Copyright (C) 2026  zhenmakes
+Licensed under AGPLNC-1.0 (PerryLink edition, revised 2026-12-21;
+LicenseRef-PerryLink-AGPLNC-1.0).
+See LICENSE and NOTICE for the full terms.  No license is granted to
+Anthropic, PBC or any other Excluded Party.  There is NO WARRANTY.
+-->
+
+<html lang="zh-CN" data-theme="dark">
+  <head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="theme-color" content="#0b0c10">
+    <meta name="referrer" content="no-referrer">
+    <style>
+      :root { --bg: #0b0c10; color-scheme: dark; background-color: var(--bg) }
+      :root[data-theme="light"] { --bg: #f8f9fc; color-scheme: light }
+    </style>
+    <script>
+      // Set the canvas color before the app bundle loads.
+      try {
+        const theme = localStorage.getItem('subkite.theme')
+        if (theme === 'light' || (theme === 'system' && matchMedia('(prefers-color-scheme: light)').matches)) {
+          const root = document.documentElement
+          root.dataset.theme = 'light'
+          document.querySelector('meta[name=theme-color]').content = getComputedStyle(root).getPropertyValue('--bg').trim()
+        }
+      } catch { /* Storage may be disabled. Keep the default dark theme. */ }
+    </script>
+    <link rel="icon" type="image/svg+xml" href="/mark.svg">
+    <title>SubKite 订阅中心</title>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>

@@ -1,0 +1,58 @@
+// SubKite  Copyright (C) 2026  zhenmakes
+// Licensed under AGPLNC-1.0 (PerryLink edition, revised 2026-12-21;
+// LicenseRef-PerryLink-AGPLNC-1.0).
+// See LICENSE and NOTICE for the full terms.  No license is granted to
+// Anthropic, PBC or any other Excluded Party.  There is NO WARRANTY.
+
+const gib = 1073741824n
+
+export function formatGB(bytes: string) {
+  const n = BigInt(bytes)
+  const rounded = (n * 100n + gib / 2n) / gib
+  if (n > 0n && rounded === 0n) return '< 0.01 GiB'
+  return `${rounded / 100n}${rounded % 100n ? '.' + String(rounded % 100n).padStart(2, '0').replace(/0$/, '') : ''} GiB`
+}
+
+export function usage(usedBytes: string, totalBytes: string) {
+  const used = BigInt(usedBytes)
+  const total = BigInt(totalBytes)
+  const remaining = total > used ? total - used : 0n
+  return {
+    remaining: formatGB(remaining.toString()),
+    percent: total > 0n ? Number(1000n * (total - remaining) / total) / 10 : 0,
+  }
+}
+
+export function money(minor: string, currency: string) {
+  const symbol = currency === 'CNY' ? '¥' : currency + ' '
+  const n = BigInt(minor)
+  return `${symbol}${n / 100n}.${String(n % 100n).padStart(2, '0')}`
+}
+
+const dateFmt = new Intl.DateTimeFormat('zh-CN', {
+  year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit',
+  hourCycle: 'h23',
+})
+export function dateTime(value: string) {
+  const date = new Date(value)
+  if (!value || !Number.isFinite(date.getTime()) || date.getFullYear() < 1970) return '待确认'
+  return dateFmt.format(date)
+}
+
+export const kindText: Record<string, string> = { purchase: '新购', renew: '续费', topup: '加购流量' }
+export const statusText: Record<string, string> = {
+  pending: '待付款', paid: '已支付', processing: '交付中', partial: '部分开通',
+  failed: '交付失败', delivered: '已交付', cancelled: '已取消', expired: '已过期',
+  review: '待核对', provisioning: '开通中', active: '使用中', exhausted: '流量已用尽',
+  paused: '已暂停', ready: '已就绪',
+}
+export const isDelivering = (s: string) => ['paid', 'processing', 'partial', 'provisioning'].includes(s)
+export const isRetryable = (s: string) => ['failed', 'partial'].includes(s)
+export const accessAllowed = (s: string) => s === 'active'
+export const canExtend = (s: string) => accessAllowed(s) || s === 'exhausted'
+
+export function fullLink(value: string, origin: string) {
+  const url = new URL(value, origin)
+  if (url.origin !== origin || !url.pathname.startsWith('/sub/')) throw new Error('订阅链接地址异常，请联系管理员。')
+  return url.href
+}

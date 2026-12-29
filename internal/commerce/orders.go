@@ -1,0 +1,195 @@
+// SubKite  Copyright (C) 2026  zhenmakes
+// Licensed under AGPLNC-1.0 (PerryLink edition, revised 2026-12-21;
+// LicenseRef-PerryLink-AGPLNC-1.0).
+// See LICENSE and NOTICE for the full terms.  No license is granted to
+// Anthropic, PBC or any other Excluded Party.  There is NO WARRANTY.
+
+// Package commerce owns orders, entitlement targets and delivery. All money
+// uses minor units and all byte counts remain integers until the HTTP boundary.
+package commerce
+
+import (
+	"context"
+	"errors"
+	"strings"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/riverqueue/river"
+	"github.com/riverqueue/river/riverdriver/riverpgxv5"
+
+	"subkite.local/subscriptions/internal/store"
+)
+
+var (
+	ErrInvalid   = errors.New("invalid purchase")
+	ErrConflict  = errors.New("state conflict")
+	ErrDisabled  = errors.New("subscription restricted")
+	ErrSignature = errors.New("invalid payment signature")
+)
+
+type Service struct {
+	pool  *pgxpool.Pool
+	jobs  *river.Client[pgx.Tx]
+	panel Panel
+	key   []byte
+}
+
+// New creates either a producer-only client or a producer plus workers.
+// No process can talk to a live payment channel or panel in demo mode.
+func New(pool *pgxpool.Pool, panel Panel, key []byte, consume bool) (*Service, error) {
+	s := &Service{pool: pool, panel: panel, key: key}
+	config := &river.Config{}
+	if consume {
+		workers := river.NewWorkers()
+		river.AddWorker(workers, &deliveryWorker{s: s})
+		config.Workers = workers
+		config.Queues = map[string]river.QueueConfig{river.QueueDefault: {MaxWorkers: 4}}
+	}
+	jobs, err := river.NewClient(riverpgxv5.New(pool), config)
+	if err != nil {
+		return nil, err
+	}
+	s.jobs = jobs
+	return s, nil
+}
+func (s *Service) Start(ctx context.Context) error { return s.jobs.Start(ctx) }
+func (s *Service) Stop(ctx context.Context) error  { return s.jobs.Stop(ctx) }
+
+func audit(ctx context.Context, tx pgx.Tx, actor, subject, action, detail string) error {
+	_, err := tx.Exec(ctx, "INSERT INTO audit_log(actor_id,subject,action,detail) VALUES(NULLIF($1,'')::uuid,$2,$3,$4)", actor, subject, action, detail)
+	return err
+}
+
+type Purchase struct{ Owner, Plan, Request, Kind, Target string }
+
+func (p Purchase) matches(o store.Order) bool {
+	return p.Plan == o.PlanID && p.Target == o.TargetID && p.Kind == o.Kind
+}
+func (p Purchase) validate() error {
+	if len(p.Request) < 8 || len(p.Request) > 128 || strings.TrimSpace(p.Request) != p.Request || p.Plan == "" {
+		return ErrInvalid
+	}
+	switch p.Kind {
+	case "purchase":
+		if p.Target != "" {
+			return ErrInvalid
+		}
+	case "renew", "topup":
+		if p.Target == "" {
+			return ErrInvalid
+		}
+	default:
+		return ErrInvalid
+	}
+	return nil
+}
+func (s *Service) Create(ctx context.Context, p Purchase) (order store.Order, err error) {
+	if err = p.validate(); err != nil {
+		return
+	}
+	err = pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		q := store.New(tx)
+		prevKey := store.PreviousRequestParams{OwnerID: p.Owner, RequestID: p.Request}
+		prev, e := q.PreviousRequest(ctx, prevKey)
+		if e == nil {
+			if !p.matches(prev) {
+				return ErrConflict
+			}
+			order = prev
+			return nil
+		}
+		if !errors.Is(e, pgx.ErrNoRows) {
+			return e
+		}
+		plan, e := q.PlanForPurchase(ctx, p.Plan)
+		if e != nil {
+			return e
+		}
+		if p.Kind != "purchase" {
+			sub, e := q.LockSubscription(ctx, p.Target)
+			if e != nil {
+				return e
+			}
+			if sub.OwnerID != p.Owner {
+				return pgx.ErrNoRows
+			}
+			if !canAdd(sub, p.Plan, time.Now()) {
+				return ErrDisabled
+			}
+		}
+		in := store.CreateOrderParams{ID: uuid.NewString(), OwnerID: p.Owner, RequestID: p.Request, Kind: p.Kind, TargetID: p.Target, PlanID: plan.ID, PlanName: plan.Name, AmountMinor: plan.PriceMinor, Currency: plan.Currency, Days: plan.Days, QuotaBytes: plan.QuotaBytes}
+		if p.Kind == "topup" {
+			in.AmountMinor = plan.TopupMinor
+			in.QuotaBytes = plan.TopupBytes
+			in.Days = 0
+		}
+		order, e = q.CreateOrder(ctx, in)
+		if errors.Is(e, pgx.ErrNoRows) {
+			// A concurrent identical request won the unique key while we waited.
+			order, e = q.PreviousRequest(ctx, prevKey)
+			if e == nil && !p.matches(order) {
+				return ErrConflict
+			}
+			return e
+		}
+		if e != nil {
+			return e
+		}
+		return audit(ctx, tx, p.Owner, order.ID, "order.created", p.Kind)
+	})
+	return
+}
+
+func OrderStatus(o store.Order, now time.Time) string {
+	if o.Status == "pending" && !now.Before(o.PayBefore.Time) {
+		return "expired"
+	}
+	return o.Status
+}
+func SubscriptionStatus(sub store.Subscription, now time.Time) string {
+	switch {
+	case sub.Paused:
+		return "paused"
+	case !sub.ExpiresAt.Valid || sub.DeliveredVersion == 0:
+		return "provisioning"
+	case !now.Before(sub.ExpiresAt.Time):
+		return "expired"
+	case sub.UsedBytes >= sub.QuotaBytes:
+		return "exhausted"
+	case sub.DeliveredVersion < sub.Version:
+		return "provisioning"
+	default:
+		return "active"
+	}
+}
+func canAdd(sub store.Subscription, plan string, now time.Time) bool {
+	status := SubscriptionStatus(sub, now)
+	return sub.PlanID == plan && (status == "active" || status == "exhausted") && sub.DeliveredVersion == sub.Version
+}
+func (s *Service) Cancel(ctx context.Context, id, owner string) (o store.Order, err error) {
+	err = pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		var e error
+		o, e = store.New(tx).LockOrder(ctx, id)
+		if e != nil {
+			return e
+		}
+		if o.OwnerID != owner {
+			return pgx.ErrNoRows
+		}
+		if o.Status == "cancelled" {
+			return nil
+		}
+		if OrderStatus(o, time.Now()) != "pending" {
+			return ErrConflict
+		}
+		if _, e = tx.Exec(ctx, "UPDATE orders SET status='cancelled' WHERE id=$1", id); e != nil {
+			return e
+		}
+		o.Status = "cancelled"
+		return audit(ctx, tx, owner, id, "order.cancelled", "")
+	})
+	return
+}

@@ -1,0 +1,13 @@
+.local/
+.env
+.env.*
+!.env.example
+*.exe
+coverage.out
+node_modules/
+dist/
+playwright-report/
+test-results/
+.vite/
+*.log
+*.tsbuildinfo

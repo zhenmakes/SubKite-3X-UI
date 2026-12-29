@@ -1,0 +1,120 @@
+// SubKite  Copyright (C) 2026  zhenmakes
+// Licensed under AGPLNC-1.0 (PerryLink edition, revised 2026-12-21;
+// LicenseRef-PerryLink-AGPLNC-1.0).
+// See LICENSE and NOTICE for the full terms.  No license is granted to
+// Anthropic, PBC or any other Excluded Party.  There is NO WARRANTY.
+
+import { Link } from '@tanstack/react-router'
+import { animate } from 'motion/mini'
+import {
+  ArrowLeftRight, ArrowRight, ArrowUpRight, CalendarClock, ChevronDown, CirclePlus,
+  Download, MapPin, MonitorSmartphone, MousePointerClick, Repeat2, ShoppingBag,
+} from 'lucide-react'
+import { usePlans, useSession, type Plan } from './api/client'
+import { formatGB, money } from './domain'
+import { show } from './overlay'
+import { Button, Failure, Loader, Notice } from './ui'
+import { Kite } from './kite'
+
+function Package({plan}: {plan: Plan}) {
+  const session = useSession()
+  const buy = () => {
+    if (!session.data) show({view: 'auth', mode: 'login', plan})
+    else show({view: 'confirm', intent: {kind: 'purchase', plan}})
+  }
+  const features = [
+    {icon: <MousePointerClick/>, title: '手动选线', detail: '自主选择日美线路，离线时不自动切换。'},
+    {icon: <CirclePlus/>, title: '按需加量', detail: `${money(plan.topupMinor, plan.currency)} 增加 ${formatGB(plan.topupBytes)}，原有到期时间不变。`},
+    {icon: <Repeat2/>, title: '余量保留', detail: '到期前续费，剩余流量会与新额度合并。'},
+  ]
+  const price = money(plan.priceMinor, plan.currency).replace(/\.00$/, '')
+  return <>
+    <article className="plan-card">
+      <div className="scenery"><Kite/></div>
+      <section className="plan-overview" aria-label="套餐详情">
+        <span className="plan-tag">个人套餐</span>
+        <h2>{plan.name}</h2>
+        <div className="price">
+          <strong>{price}</strong><span>/ {plan.days} 天</span>
+        </div>
+        <div className="specs">
+          <div><Download/>共享流量 <strong>{formatGB(plan.quotaBytes)}</strong></div>
+          <div><MapPin/>覆盖地区 <strong>{plan.lines.join(' · ')}</strong></div>
+          <div><ArrowLeftRight/>选线方式 <strong>手动切换</strong></div>
+          <div><MonitorSmartphone/>适用客户端 <strong>Clash Verge</strong></div>
+        </div>
+        <Button size="lg" className="buy" onClick={buy} disabled={session.isPending || session.isError}>
+          立即订阅 <ArrowRight size={19}/>
+        </Button>
+        <p className="price-caption">演示套餐 · 模拟支付，不会实际扣款</p>
+      </section>
+    </article>
+    {session.error && <Failure error={session.error} retry={session.refetch}/>}
+    <div className="perks">
+      {features.map(f => <section key={f.title}>
+        <div className="tile-icon">{f.icon}</div>
+        <div><h3>{f.title}</h3><p>{f.detail}</p></div>
+      </section>)}
+    </div>
+  </>
+}
+
+const faq = [
+  ['购买后如何获取订阅链接？', '模拟付款完成后，在「我的订阅」中找到对应套餐，点击「获取订阅链接」并验证登录密码。链接仅在签发时展示，请立即复制保存。'],
+  ['流量如何计算？', '日本和美国两条线路共享同一份流量，累计上传与下载之和。1 GiB 等于 1,073,741,824 字节。有效期内不会按自然月自动重置。'],
+  ['续费和加购流量有什么区别？', '有效期内续费会从原到期时间起顺延，同时增加套餐额度。加购流量只增加可用额度。两者都保留原来的用量及订阅地址。'],
+  ['套餐到期后还能使用吗？', '套餐到期后服务停止，需重新购买。若仍在有效期内但已用完流量，可加购流量或续费。'],
+  ['为什么付款后仍显示交付中？', '系统需要分别核对两条线路。你可以关闭支付窗口，稍后在「订单记录」查看进度，无需再次付款。'],
+]
+
+function FAQ({all = false}: { all?: boolean }) {
+  return <section className="faq">
+    <header className="flex items-center justify-between">
+      <h2>常见问题</h2>
+      {!all && <Link to="/guide" className="text-link">使用指南 <ArrowUpRight size={15}/></Link>}
+    </header>
+    <div className="surface faq-list">
+      {faq.slice(0, all ? undefined : 3).map(([question, answer]) =>
+        <details key={question} onToggle={event => {
+          const item = event.currentTarget
+          const content = item.querySelector('p')
+          if (item.open && content && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
+            animate(content, {opacity: [0, 1], transform: ['translateY(-3px)', 'translateY(0)']}, {duration: .18})
+          }
+        }}>
+          <summary>{question}<ChevronDown size={18}/></summary>
+          <p>{answer}</p>
+        </details>)}
+    </div>
+  </section>
+}
+
+export function PlansPage() {
+  const plans = usePlans()
+  return <>
+    <h1 className="sr-only">选购套餐</h1>
+    {plans.isPending ? <Loader/> : plans.error ? <Failure error={plans.error} retry={plans.refetch}/>
+      : plans.data.length === 0 ? <Notice>暂无可选套餐，请稍后再来。</Notice>
+      : plans.data.map(plan => <Package plan={plan} key={plan.id}/>)}
+    <FAQ/>
+  </>
+}
+
+export function GuidePage() {
+  const steps = [
+    {icon: <ShoppingBag/>, label: '选购套餐', info: '注册或登录后，核对套餐、期限与金额并提交订单。模拟支付只在本地演示，不会产生实际扣款。'},
+    {icon: <CalendarClock/>, label: '等待交付', info: '在订单记录中查看进度。双线均确认后再前往我的订阅，使用登录密码获取一次性展示的订阅链接。'},
+    {icon: <MonitorSmartphone/>, label: '导入与选线', info: '在 Clash Verge 的订阅页粘贴链接并导入。在代理页打开 PROXY 策略组，手动选择日本或美国。两个模拟选项均使用直连，不提供真实代理。'},
+  ]
+  return <>
+    <header className="section-head"><h1>使用指南</h1><Button asChild><Link to="/">选购套餐 <ArrowRight size={16}/></Link></Button></header>
+    <section className="surface steps">
+      {steps.map((s, i) => <div className="flex items-start gap-4" key={s.label}>
+        <div className="tile-icon">{s.icon}</div>
+        <div><h3>{i + 1}. {s.label}</h3><p className="subtext mt-1">{s.info}</p></div>
+      </div>)}
+      <Notice>重置链接后，原地址不能继续刷新，请在每台设备上换用新链接。已下载的连接配置需要单独撤销。</Notice>
+    </section>
+    <FAQ all/>
+  </>
+}

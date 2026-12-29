@@ -1,0 +1,104 @@
+// SubKite  Copyright (C) 2026  zhenmakes
+// Licensed under AGPLNC-1.0 (PerryLink edition, revised 2026-12-21;
+// LicenseRef-PerryLink-AGPLNC-1.0).
+// See LICENSE and NOTICE for the full terms.  No license is granted to
+// Anthropic, PBC or any other Excluded Party.  There is NO WARRANTY.
+
+import { lazy, StrictMode, Suspense } from 'react'
+import { createRoot } from 'react-dom/client'
+import { QueryClientProvider, useMutation } from '@tanstack/react-query'
+import { createRootRoute, createRoute, createRouter, lazyRouteComponent, Link, Outlet, RouterProvider, useRouterState } from '@tanstack/react-router'
+import { BookOpen, FlaskConical, Layers3, LayoutGrid, LogOut, ReceiptText, ShieldCheck } from 'lucide-react'
+import '@fontsource-variable/inter'
+import './style.css'
+import { operations, query, setSession, useSession } from './api/client'
+import { PlansPage, GuidePage } from './plans'
+import { Button, Failure, Loader } from './ui'
+import { hide, show, useOverlay } from './overlay'
+import { ThemePicker } from './theme'
+
+const Account = lazyRouteComponent(() => import('./account'), 'Account')
+const Dialogs = lazy(() => import('./dialogs').then(m => ({default: m.Dialogs})))
+
+function Header({workspace}: {workspace: boolean}) {
+  const {data: user, isPending} = useSession()
+  const logout = useMutation({
+    mutationFn: operations.logout,
+    onSuccess: () => { hide(); return setSession(null) },
+  })
+  return <header className="site-header">
+    <div className="container-wrap topbar">
+      <Link to="/" className="logo" aria-label="SubKite 订阅中心"><img src="/mark.svg" width={36} height={36} alt=""/>SubKite</Link>
+      <nav aria-label="主导航">
+        <Link to="/" activeOptions={{exact: true}}><LayoutGrid/>选购套餐</Link>
+        <Link to="/subscriptions"><Layers3/>我的订阅</Link>
+        <Link to="/orders"><ReceiptText/>订单记录</Link>
+        <Link to="/guide"><BookOpen/>使用指南</Link>
+        {user?.role === 'admin' && <Link to="/admin"><ShieldCheck/>运营管理</Link>}
+      </nav>
+      <div className="session">
+        <ThemePicker placement={workspace ? 'sidebar' : 'header'}/>
+        {user ? <>
+          <span className="avatar">{user.email.slice(0,1).toUpperCase()}</span>
+          <span className="account-name" title={user.email}>{user.email}</span>
+          <button className="logout" title="退出登录" aria-label="退出登录" disabled={logout.isPending} onClick={() => logout.mutate()}><LogOut size={16}/></button>
+        </> : !isPending && <>
+          <Button variant="plain" onClick={() => show({view: 'auth', mode: 'login'})}>登录</Button>
+          <Button onClick={() => show({view: 'auth', mode: 'register'})}>注册</Button>
+        </>}
+      </div>
+    </div>
+    {logout.error && <div className="logout-error"><Failure error={logout.error}/></div>}
+  </header>
+}
+
+function Layout() {
+  const {data: user} = useSession()
+  const path = useRouterState({select: state => state.location.pathname})
+  const workspace = !!user && ['/subscriptions', '/orders', '/admin'].includes(path.replace(/\/$/, ''))
+  const hasOverlay = useOverlay(s => s.overlay !== null)
+  return <div className={workspace ? 'shell workspace' : 'shell'}>
+    <Header workspace={workspace}/>
+    <div className="page">
+      <main className="container-wrap main-content">
+        <Suspense fallback={<Loader/>}><Outlet/></Suspense>
+      </main>
+      <footer className="container-wrap site-footer">
+        <div className="legal">
+          <span>SubKite © 2026 zhenmakes</span>
+          <span>可按 <a href="/LICENSE.txt" target="_blank" rel="noopener">AGPLNC-1.0</a> 分发，不提供担保</span>
+          <a href="/NOTICE.txt" target="_blank" rel="noopener">许可声明</a>
+        </div>
+        <span className="flex items-center gap-2"><FlaskConical size={14}/>本地演示 · 流量直连</span>
+      </footer>
+    </div>
+    {hasOverlay && <Suspense fallback={<div className="modal-overlay" role="status" aria-label="正在加载"/>}><Dialogs user={user}/></Suspense>}
+  </div>
+}
+
+const rootRoute = createRootRoute({
+  component: Layout,
+  notFoundComponent: () => <div className="empty">
+    <h1>页面不存在</h1><Button asChild><Link to="/">返回套餐页</Link></Button>
+  </div>,
+})
+const router = createRouter({
+  routeTree: rootRoute.addChildren([
+    createRoute({getParentRoute: () => rootRoute, path: '/', component: PlansPage}),
+    createRoute({getParentRoute: () => rootRoute, path: '/subscriptions', component: () => <Account page="subscriptions"/>}),
+    createRoute({getParentRoute: () => rootRoute, path: '/orders', component: () => <Account page="orders"/>}),
+    createRoute({getParentRoute: () => rootRoute, path: '/admin', component: () => <Account page="admin"/>}),
+    createRoute({getParentRoute: () => rootRoute, path: '/guide', component: GuidePage}),
+  ]),
+  scrollRestoration: true,
+})
+
+declare module '@tanstack/react-router' {
+  interface Register { router: typeof router }
+}
+
+createRoot(document.getElementById('root')!).render(
+  <StrictMode>
+    <QueryClientProvider client={query}><RouterProvider router={router}/></QueryClientProvider>
+  </StrictMode>
+)

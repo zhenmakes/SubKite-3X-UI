@@ -1,0 +1,118 @@
+// SubKite  Copyright (C) 2026  zhenmakes
+// Licensed under AGPLNC-1.0 (PerryLink edition, revised 2026-12-21;
+// LicenseRef-PerryLink-AGPLNC-1.0).
+// See LICENSE and NOTICE for the full terms.  No license is granted to
+// Anthropic, PBC or any other Excluded Party.  There is NO WARRANTY.
+
+import { useQuery, QueryClient } from '@tanstack/react-query'
+import createClient from 'openapi-fetch'
+import type { paths, components } from './schema'
+import { isDelivering } from '../domain'
+
+type Model = components['schemas']
+export type User = Model['User']
+export type Order = Model['Order']
+export type Subscription = Model['Subscription']
+export type Plan = Model['Plan']
+export type Line = Model['Line']
+
+const api = createClient<paths>({
+  credentials: 'same-origin',
+  headers: { 'X-Requested-With': 'XMLHttpRequest' },
+  cache: 'no-store',
+})
+export const query = new QueryClient({
+  defaultOptions: { queries: { retry: false, staleTime: 10_000 }, mutations: { retry: false, gcTime: 0 } },
+})
+
+type Result<T> = { data?: T; error?: unknown; response: Response }
+
+async function unwrap<T>(call: Promise<Result<T>>): Promise<NonNullable<T>> {
+  const result = await call.catch(() => { throw new Error('未收到服务器响应，请检查网络后刷新。') })
+  if (result.response.status === 401 && !result.response.url.includes('/api/auth/')) {
+    // Link rotation also returns 401 for a mistyped confirmation password.
+    if (result.response.url.endsWith('/link')) void query.invalidateQueries({queryKey: ['me']})
+    else void setSession(null)
+  }
+  if (result.data == null) {
+    const message = (result.error as {message?: string} | undefined)?.message
+    throw new Error(message || '操作未完成，请稍后重试。')
+  }
+  return result.data
+}
+
+export async function setSession(user: User | null) {
+  await query.cancelQueries()
+  query.removeQueries({ predicate: q => !['me', 'plans'].includes(String(q.queryKey[0])) })
+  query.setQueryData(['me'], user)
+}
+
+export function useSession() {
+  return useQuery({
+    queryKey: ['me'],
+    queryFn: async ({signal}) => {
+      const result = await api.GET('/api/me', {signal})
+      if (result.response.status === 401) return null
+      return unwrap(Promise.resolve(result))
+    },
+  })
+}
+
+export function usePlans() {
+  return useQuery({
+    queryKey: ['plans'],
+    queryFn: ({signal}) => unwrap(api.GET('/api/plans', {signal})),
+  })
+}
+
+export function useOrders(user: User, admin = false) {
+  return useQuery({
+    queryKey: ['orders', user.id, admin],
+    queryFn: ({signal}) => admin ? unwrap(api.GET('/api/admin/orders', {signal})) : unwrap(api.GET('/api/orders', {signal})),
+    refetchInterval: q => q.state.data?.some(o => isDelivering(o.status)) ? 2500 : false,
+  })
+}
+
+export function useOrder(user: User, id: string) {
+  return useQuery({
+    queryKey: ['order', user.id, id],
+    queryFn: ({signal}) => unwrap(api.GET('/api/orders/{id}', {params: {path: {id}}, signal})),
+    refetchInterval: q => {
+      const order = q.state.data
+      if (!order) return false
+      if (order.status === 'pending') return Math.max(1000, Date.parse(order.payBefore) - Date.now() + 500)
+      return isDelivering(order.status) ? 2000 : false
+    },
+    staleTime: 0,
+  })
+}
+
+export function useSubscriptions(user: User, admin = false) {
+  return useQuery({
+    queryKey: ['subscriptions', user.id, admin],
+    queryFn: ({signal}) => admin ? unwrap(api.GET('/api/admin/subscriptions', {signal})) : unwrap(api.GET('/api/subscriptions', {signal})),
+    refetchInterval: q => q.state.data?.some(s => isDelivering(s.status)) ? 2500 : false,
+    staleTime: 0,
+  })
+}
+
+export function refresh() {
+  return query.invalidateQueries({predicate: q => ['orders', 'subscriptions', 'order'].includes(String(q.queryKey[0]))})
+}
+
+export const operations = {
+  login: (body: Model['Credentials']) => unwrap(api.POST('/api/auth/login', {body})),
+  register: (body: Model['Credentials']) => unwrap(api.POST('/api/auth/register', {body})),
+  logout: () => unwrap(api.POST('/api/auth/logout')),
+  buy: (body: Model['Purchase']) => unwrap(api.POST('/api/orders', {body})),
+  pay: (id: string) => unwrap(api.POST('/api/orders/{id}/pay', { params: {path: {id}} })),
+  cancel: (id: string) => unwrap(api.POST('/api/orders/{id}/cancel', { params: {path: {id}} })),
+  link: (id: string, password: string) =>
+    unwrap(api.POST('/api/subscriptions/{id}/link', {params: {path: {id}}, body: {password}})),
+  retry: (id: string, reason: string) =>
+    unwrap(api.POST('/api/admin/orders/{id}/retry', {params: {path: {id}}, body: {reason}})),
+  pause: (id: string, reason: string) =>
+    unwrap(api.POST('/api/admin/subscriptions/{id}/pause', {params: {path: {id}}, body: {reason}})),
+  resume: (id: string, reason: string) =>
+    unwrap(api.POST('/api/admin/subscriptions/{id}/resume', {params: {path: {id}}, body: {reason}})),
+}

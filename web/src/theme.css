@@ -1,0 +1,70 @@
+/*
+SubKite  Copyright (C) 2026  zhenmakes
+Licensed under AGPLNC-1.0 (PerryLink edition, revised 2026-12-21;
+LicenseRef-PerryLink-AGPLNC-1.0).
+See LICENSE and NOTICE for the full terms.  No license is granted to
+Anthropic, PBC or any other Excluded Party.  There is NO WARRANTY.
+*/
+
+.theme-picker {
+  position: relative;
+  display: inline-flex;
+  flex: none;
+}
+
+.theme-toggle {
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 9px;
+  color: var(--muted);
+}
+.theme-toggle:hover, .theme-toggle[aria-expanded="true"] {
+  color: var(--text);
+  background: var(--hover);
+}
+
+.theme-menu {
+  position: absolute;
+  z-index: 30;
+  right: 0;
+  top: calc(100% + 8px);
+  display: grid;
+  gap: 2px;
+  width: 160px;
+  padding: 5px;
+  border: 1px solid var(--border);
+  border-radius: 13px;
+  background: var(--raised);
+  box-shadow: var(--shadow), 0 10px 30px #04041520;
+}
+.theme-menu button {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: 36px;
+  padding-inline: 10px;
+  border-radius: 8px;
+  color: var(--text);
+  font-size: 14px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+.theme-menu button:hover { background: var(--hover) }
+.theme-menu button[aria-checked="true"] {
+  color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 10%, transparent);
+}
+.theme-menu svg + svg { margin-left: auto }
+.theme-toggle:focus-visible, .theme-menu button:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
+@media (width > 880px) {
+  .theme-picker[data-placement="sidebar"] .theme-menu { top: auto; bottom: calc(100% + 8px) }
+}
+@media (pointer: coarse), (max-width: 600px) {
+  .theme-menu button { height: 42px }
+}

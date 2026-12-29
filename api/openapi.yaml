@@ -1,0 +1,536 @@
+# SubKite  Copyright (C) 2026  zhenmakes
+# Licensed under AGPLNC-1.0 (PerryLink edition, revised 2026-12-21;
+# LicenseRef-PerryLink-AGPLNC-1.0).
+# See LICENSE and NOTICE for the full terms.  No license is granted to
+# Anthropic, PBC or any other Excluded Party.  There is NO WARRANTY.
+
+openapi: 3.0.3
+info:
+  title: SubKite 订阅管理 API
+  version: 0.3.0
+  license:
+    name: AGPLNC-1.0 (PerryLink, 2026-12-21)
+    url: https://github.com/PerryLink/agplnc/blob/main/LICENSE
+  description: |
+    本规范用于自研网站和 Go 服务之间的 JSON 请求。浏览器使用同源 Cookie 会话。
+    所有 POST 请求均需携带 X-Requested-With 请求头，值为 XMLHttpRequest。
+    金额和流量按十进制整数字符串传输，分别以最小货币单位和字节计。
+    时间使用 UTC 字符串。所有 ID 都视为不透明字符串。
+    订阅下载和渠道签名回调使用独立的认证及消息格式，不属于网站 JSON 接口。
+servers:
+  - url: /
+security:
+  - session: []
+paths:
+  /api/plans:
+    get:
+      operationId: ListPlans
+      summary: 查询当前可选套餐
+      security: []
+      responses:
+        '200':
+          description: 查询当前可选套餐
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Plan'
+        default:
+          $ref: '#/components/responses/ApiError'
+  /api/auth/register:
+    post:
+      operationId: Register
+      summary: 注册邮箱账号并建立会话
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Credentials'
+      responses:
+        '200':
+          description: 注册邮箱账号并建立会话
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/User'
+        default:
+          $ref: '#/components/responses/ApiError'
+  /api/auth/login:
+    post:
+      operationId: Login
+      summary: 登录并建立会话
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Credentials'
+      responses:
+        '200':
+          description: 登录并建立会话
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/User'
+        default:
+          $ref: '#/components/responses/ApiError'
+  /api/auth/logout:
+    post:
+      operationId: Logout
+      summary: 结束当前会话
+      responses:
+        '200':
+          description: 结束当前会话
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Message'
+        default:
+          $ref: '#/components/responses/ApiError'
+  /api/me:
+    get:
+      operationId: CurrentUser
+      summary: 读取当前账号
+      responses:
+        '200':
+          description: 读取当前账号
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/User'
+        '401':
+          $ref: '#/components/responses/ApiError'
+        default:
+          $ref: '#/components/responses/ApiError'
+  /api/orders:
+    get:
+      operationId: ListOrders
+      summary: 查询本人的订单
+      responses:
+        '200':
+          description: 查询本人的订单
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Order'
+        default:
+          $ref: '#/components/responses/ApiError'
+    post:
+      operationId: CreateOrder
+      summary: 按套餐版本下单，重复请求沿用原订单
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Purchase'
+      responses:
+        '200':
+          description: 按套餐版本下单，重复请求沿用原订单
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Order'
+        default:
+          $ref: '#/components/responses/ApiError'
+  /api/orders/{id}:
+    get:
+      operationId: GetOrder
+      summary: 读取本人的订单和逐线路进度
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: 读取本人的订单和逐线路进度
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Order'
+        default:
+          $ref: '#/components/responses/ApiError'
+  /api/orders/{id}/pay:
+    post:
+      operationId: PayOrder
+      summary: 模拟支付本人订单，仅限本地演示
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: 模拟支付本人订单，仅限本地演示
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Order'
+        default:
+          $ref: '#/components/responses/ApiError'
+  /api/orders/{id}/cancel:
+    post:
+      operationId: CancelOrder
+      summary: 取消本人未支付的订单
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: 取消本人未支付的订单
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Order'
+        default:
+          $ref: '#/components/responses/ApiError'
+  /api/subscriptions:
+    get:
+      operationId: ListSubscriptions
+      summary: 读取本人的订阅及用量
+      responses:
+        '200':
+          description: 读取本人的订阅及用量
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Subscription'
+        default:
+          $ref: '#/components/responses/ApiError'
+  /api/subscriptions/{id}/link:
+    post:
+      operationId: IssueLink
+      summary: 核验密码后签发下载地址，同时撤销旧地址
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LinkRequest'
+      responses:
+        '200':
+          description: 核验密码后签发下载地址，同时撤销旧地址
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DownloadLink'
+        default:
+          $ref: '#/components/responses/ApiError'
+  /api/admin/orders:
+    get:
+      operationId: AdminOrders
+      summary: 管理员查询订单
+      responses:
+        '200':
+          description: 管理员查询订单
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Order'
+        default:
+          $ref: '#/components/responses/ApiError'
+  /api/admin/orders/{id}/retry:
+    post:
+      operationId: RetryOrder
+      summary: 管理员按原订单重试交付
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Reason'
+      responses:
+        '200':
+          description: 管理员按原订单重试交付
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Order'
+        default:
+          $ref: '#/components/responses/ApiError'
+  /api/admin/subscriptions:
+    get:
+      operationId: AdminSubscriptions
+      summary: 管理员查询订阅
+      responses:
+        '200':
+          description: 管理员查询订阅
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Subscription'
+        default:
+          $ref: '#/components/responses/ApiError'
+  /api/admin/subscriptions/{id}/pause:
+    post:
+      operationId: PauseSubscription
+      summary: 管理员暂停订阅
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Reason'
+      responses:
+        '200':
+          description: 管理员暂停订阅
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Subscription'
+        default:
+          $ref: '#/components/responses/ApiError'
+  /api/admin/subscriptions/{id}/resume:
+    post:
+      operationId: ResumeSubscription
+      summary: 管理员解除订阅的管理暂停
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Reason'
+      responses:
+        '200':
+          description: 管理员解除订阅的管理暂停
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Subscription'
+        default:
+          $ref: '#/components/responses/ApiError'
+components:
+  securitySchemes:
+    session:
+      type: apiKey
+      in: cookie
+      name: subkite_session
+  responses:
+    ApiError:
+      description: 请求失败，按错误码显示提示
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+  schemas:
+    User:
+      type: object
+      required: [id, email, role]
+      properties:
+        id:
+          type: string
+        email:
+          type: string
+        role:
+          type: string
+          description: 普通用户 user 或管理员 admin
+    Credentials:
+      type: object
+      additionalProperties: false
+      required: [email, password]
+      properties:
+        email:
+          type: string
+          maxLength: 254
+          description: 单一邮箱地址，最多 254 个 UTF-8 字节
+        password:
+          type: string
+          minLength: 8
+          maxLength: 72
+          format: password
+          description: 至少 8 个字符，最多 72 个 UTF-8 字节
+    Plan:
+      type: object
+      required: [id, name, priceMinor, currency, days, quotaBytes, topupBytes, topupMinor, lines]
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+        priceMinor:
+          type: string
+          pattern: '^[0-9]+$'
+        currency:
+          type: string
+        days:
+          type: integer
+        quotaBytes:
+          type: string
+          pattern: '^[0-9]+$'
+        topupBytes:
+          type: string
+          pattern: '^[0-9]+$'
+          description: 一份流量包新增的字节数
+        topupMinor:
+          type: string
+          pattern: '^[0-9]+$'
+          description: 单份流量包售价，使用套餐币种
+        lines:
+          type: array
+          items:
+            type: string
+    Line:
+      type: object
+      required: [code, name, status]
+      properties:
+        code:
+          type: string
+        name:
+          type: string
+        status:
+          type: string
+    Order:
+      type: object
+      required: [id, kind, status, planName, amountMinor, currency, createdAt, payBefore, subscriptionId, lines]
+      properties:
+        id:
+          type: string
+        kind:
+          type: string
+          description: 新购 purchase、续费 renew 或加量 topup
+        status:
+          type: string
+          description: pending、paid、processing、partial、failed、delivered、cancelled、expired 或 review
+        planName:
+          type: string
+        amountMinor:
+          type: string
+          pattern: '^[0-9]+$'
+        currency:
+          type: string
+        createdAt:
+          type: string
+        payBefore:
+          type: string
+        subscriptionId:
+          type: string
+          description: 订单尚未关联订阅时为空字符串
+        lines:
+          type: array
+          items:
+            $ref: '#/components/schemas/Line'
+    Subscription:
+      type: object
+      required: [id, planName, status, totalBytes, usedBytes, expiresAt, updatedAt, version, hasLink, lines]
+      properties:
+        id:
+          type: string
+        planName:
+          type: string
+        status:
+          type: string
+        totalBytes:
+          type: string
+          pattern: '^[0-9]+$'
+        usedBytes:
+          type: string
+          pattern: '^[0-9]+$'
+        expiresAt:
+          type: string
+        updatedAt:
+          type: string
+        version:
+          type: integer
+          description: 当前权益目标版本
+        hasLink:
+          type: boolean
+          description: 表示是否已签发下载地址，列表不返回实际地址
+        lines:
+          type: array
+          items:
+            $ref: '#/components/schemas/Line'
+    Purchase:
+      type: object
+      additionalProperties: false
+      required: [planId, kind, requestId]
+      properties:
+        planId:
+          type: string
+        kind:
+          type: string
+          pattern: '^(purchase|renew|topup)$'
+        requestId:
+          type: string
+          description: 同一次购买重试时复用该标识
+        subscriptionId:
+          type: string
+          description: 续费和加量时指定本人的目标订阅
+    LinkRequest:
+      type: object
+      additionalProperties: false
+      required: [password]
+      properties:
+        password:
+          type: string
+          format: password
+    DownloadLink:
+      type: object
+      required: [url]
+      properties:
+        url:
+          type: string
+          description: 仅本次显示的完整下载地址，请勿写入日志或缓存
+    Reason:
+      type: object
+      additionalProperties: false
+      required: [reason]
+      properties:
+        reason:
+          type: string
+          description: 管理操作原因
+    Message:
+      type: object
+      required: [message]
+      properties:
+        message:
+          type: string
+    Error:
+      type: object
+      required: [code, message]
+      properties:
+        code:
+          type: string
+        message:
+          type: string

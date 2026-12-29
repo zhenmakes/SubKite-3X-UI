@@ -1,0 +1,122 @@
+/*
+SubKite  Copyright (C) 2026  zhenmakes
+Licensed under AGPLNC-1.0 (PerryLink edition, revised 2026-12-21;
+LicenseRef-PerryLink-AGPLNC-1.0).
+See LICENSE and NOTICE for the full terms.  No license is granted to
+Anthropic, PBC or any other Excluded Party.  There is NO WARRANTY.
+*/
+
+@layer components {
+  .main-content:has(.plan-card) { padding-top: clamp(28px, 3.4vw, 50px) }
+  .plan-card {
+    position: relative; isolation: isolate; overflow: hidden; border-radius: 17px;
+    background: linear-gradient(125deg, #13141b, #101117 50%, #101019);
+    border: 1px solid var(--outline); box-shadow: var(--shadow);
+    padding: clamp(30px, 3.2vw, 47px) min(5vw, 58px) 29px;
+    --thread: #c5beff; --spar: #f7f0ff;
+  }
+  .plan-card::before {
+    content: ""; position: absolute; inset: 0; z-index: -1;
+    background: radial-gradient(circle, #aea5ff38 .85px, transparent 1.15px) center / 26px 26px;
+    mask-image: linear-gradient(104deg, transparent 18%, #0009 62%, #000 100%);
+  }
+  [data-theme=light] .plan-card {
+    background: linear-gradient(125deg, #fff, #fafaff 50%, #f3f1ff);
+    --thread: #6155cf; --spar: #f2efff; border-color: var(--border);
+  }
+  [data-theme=light] .plan-card::before { background-image: radial-gradient(circle, #5d51b344 .85px, transparent 1.15px) }
+  .scenery {
+    position: absolute; z-index: -1; pointer-events: none; inset: 0 0 0 37%; display: grid; align-items: center;
+    mask-image: linear-gradient(to right, transparent, black 17%);
+  }
+  .kite { width: 100%; overflow: visible }
+  .plan-overview { width: clamp(330px, 40%, 420px) }
+  .plan-tag {
+    display: inline-flex; padding: 4px 10px; border-radius: 6px; color: var(--muted); font-size: 13px;
+    font-weight: 500; background: var(--raised); border: 1px solid var(--border);
+  }
+  .plan-overview h2 { margin: 15px 0 12px; font-size: clamp(37px, 3.65vw, 50px); font-weight: 710; letter-spacing: -.035em; line-height: 1.25 }
+  .price { display: flex; align-items: baseline; gap: 13px; line-height: 1.12; font-size: 17px; color: var(--muted); font-weight: 500 }
+  .price strong {
+    font-size: clamp(56px, 5vw, 72px); font-weight: 680; letter-spacing: -.06em;
+    background: linear-gradient(110deg, #b7a9ff, #827bff 53%, #7063ff);
+    background-clip: text; color: transparent;
+  }
+  [data-theme=light] .price strong { background-image: linear-gradient(105deg,#6152e7,#5244c5) }
+  .specs { margin: 24px 0; border-top: 1px solid var(--border) }
+  .specs>div { display: flex; align-items: center; gap: 13px; padding: 11px 1px; color: var(--muted); font-size: 15px; border-bottom: 1px solid var(--border) }
+  .specs svg { width: 18px; height: 18px }
+  .specs strong { margin-left: auto; font-weight: 560; color: var(--text) }
+  .btn.buy { width: 100%; gap: 12px; min-height: 49px; font-size: 16px; border-radius: 9px; box-shadow: 0 4px 24px #6355ee1c, inset 0 1px #ffffff2e }
+  .buy svg { transition: transform .2s }
+  .buy:enabled:hover svg { transform: translateX(3px) }
+  .price-caption { margin-top: 12px; text-align: center; font-size: 12px; color: var(--muted) }
+  .plan-card + .notice, .perks + .plan-card { margin-top: 18px }
+
+  .perks { display: grid; grid-template-columns: repeat(3, minmax(0,1fr)); margin-top: 20px; gap: 16px }
+  .perks section { display: flex; gap: 14px; padding: 22px; border-radius: 13px; border: 1px solid var(--border); background: var(--panel) }
+  .perks p { color: var(--muted); font-size: 13px; line-height: 1.75; margin-top: 5px; text-wrap: pretty }
+  .tile-icon { flex: none; display: grid; width: 35px; height: 35px; place-items: center; border-radius: 9px; color: var(--accent); background: var(--tint) }
+  .tile-icon svg { width: 19px; height: 19px }
+  .faq { margin-top: 42px }
+  .faq-list { margin-top: 17px; padding-inline: 23px }
+  .faq-list details + details { border-top: 1px solid var(--border) }
+  .faq-list summary { display: flex; align-items: center; justify-content: space-between; gap: 12px; font-size: 15px; padding: 18px 0; font-weight: 500 }
+  summary::-webkit-details-marker { display: none }
+  .faq-list summary:hover { color: var(--accent) }
+  .faq-list svg { color: var(--muted); transition: transform .2s }
+  .faq-list details[open] svg { transform: rotate(180deg) }
+  .faq-list p { padding: 0 25px 20px 0; font-size: 14px; line-height: 1.8; color: var(--muted); max-width: 84ch }
+  .steps { padding: 28px; display: grid; gap: 25px }
+  .steps p { max-width: 84ch }
+  @media(max-width: 1060px) {
+    .perks section { gap: 12px; padding: 18px 16px }
+    .perks { gap: 12px }
+    .scenery { left: 40% }
+  }
+  @media(max-width: 880px) {
+    .plan-card { padding: 30px 28px 22px }
+    .plan-overview { width: 290px }
+    .scenery { left: 43% }
+    .specs { margin-block: 19px }
+    .specs>div { font-size: 14px; padding-block: 10px }
+    .perks section { flex-direction: column; gap: 10px }
+  }
+  @media(max-width: 700px) {
+    .main-content:has(.plan-card) { padding-top: 20px }
+    .plan-card { padding: 24px 21px 18px; border-radius: 14px }
+    .plan-card::before { mask-image: linear-gradient(30deg, transparent 48%, #000) }
+    .plan-tag { font-size: 11px; padding: 3px 8px }
+    .plan-overview { width: 100% }
+    .plan-overview h2 { font-size: clamp(26px, 7.5vw, 34px); margin-block: 11px 7px }
+    .price { gap: 9px; font-size: 14px }
+    .price strong { font-size: clamp(40px, 11vw, 51px) }
+    .scenery {
+      inset: 0 -3% auto auto; width: min(62%, 280px); height: clamp(166px, 38vw, 193px);
+      mask-image: linear-gradient(to bottom, #000 81%, transparent), linear-gradient(to right, transparent 3%, black 26%);
+      mask-composite: intersect;
+    }
+    .kite { position: absolute }
+    .specs { margin: 20px 0 }
+    .specs>div { gap: 10px; padding-block: 11px }
+    .specs svg { height: 16px; width: 16px }
+    .btn.buy { min-height: 45px; font-size: 15px }
+    .perks { grid-template-columns: 1fr; background: var(--panel); border: 1px solid var(--border); border-radius: 13px; padding: 0 17px; margin-top: 16px; gap: 0 }
+    .perks section { flex-direction: row; border: 0; padding: 16px 0; gap: 12px; background: transparent; border-radius: 0 }
+    .perks section + section { border-top: 1px solid var(--border) }
+    .perks p { margin-top: 3px }
+    .faq { margin-top: 28px }
+    .faq-list { margin-top: 13px; padding-inline: 17px }
+    .faq-list summary { font-size: 14px; padding: 15px 0 }
+    .faq-list p { padding-right: 0 }
+    .steps { padding: 18px }
+  }
+  @media(max-width: 360px) {
+    .plan-card { padding-inline: 16px }
+    .price { font-size: 13px }
+  }
+  @media(forced-colors: active) {
+    .price strong { color: CanvasText }
+    .scenery { display: none }
+  }
+}

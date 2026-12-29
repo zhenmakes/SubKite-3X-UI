@@ -1,0 +1,81 @@
+# SubKite  Copyright (C) 2026  zhenmakes
+# Licensed under AGPLNC-1.0 (PerryLink edition, revised 2026-12-21;
+# LicenseRef-PerryLink-AGPLNC-1.0).
+# See LICENSE and NOTICE for the full terms.  No license is granted to
+# Anthropic, PBC or any other Excluded Party.  There is NO WARRANTY.
+
+name: subkite
+x-database-url: &database-url "postgres://subkite:${SUBKITE_DB_PASSWORD:?Set SUBKITE_DB_PASSWORD in .env}@postgres:5432/subkite_dev?sslmode=disable"
+x-app-image: &app-image subkite-app:demo
+
+services:
+  postgres:
+    image: postgres:18-alpine
+    environment:
+      POSTGRES_USER: subkite
+      POSTGRES_DB: subkite_dev
+      POSTGRES_PASSWORD: ${SUBKITE_DB_PASSWORD:?Set SUBKITE_DB_PASSWORD in .env}
+    ports:
+      - "127.0.0.1:15438:5432"
+    volumes:
+      - devdata:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U subkite -d subkite_dev"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+    restart: unless-stopped
+
+  migrate:
+    profiles: [app]
+    image: *app-image
+    pull_policy: never
+    command: ["migrate"]
+    environment:
+      SUBKITE_MODE: demo
+      SUBKITE_DATABASE_URL: *database-url
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: "no"
+
+  app:
+    profiles: [app]
+    image: *app-image
+    pull_policy: never
+    build:
+      context: .
+      dockerfile: deploy/Dockerfile
+      target: app
+    command: ["all"]
+    environment:
+      SUBKITE_MODE: demo
+      SUBKITE_DATABASE_URL: *database-url
+      SUBKITE_PAYMENT_KEY: "${SUBKITE_PAYMENT_KEY:-}"
+      SUBKITE_ADDR: ":18090"
+      SUBKITE_PUBLIC_URL: "http://127.0.0.1:18091"
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:18090/healthz"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+    restart: unless-stopped
+
+  web:
+    profiles: [app]
+    build:
+      context: .
+      dockerfile: deploy/Dockerfile
+      target: web
+    ports:
+      - "127.0.0.1:18091:8080"
+    depends_on:
+      app:
+        condition: service_healthy
+    restart: unless-stopped
+
+volumes:
+  devdata:

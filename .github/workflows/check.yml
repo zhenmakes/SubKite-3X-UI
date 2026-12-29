@@ -1,0 +1,69 @@
+# SubKite  Copyright (C) 2026  zhenmakes
+# Licensed under AGPLNC-1.0 (PerryLink edition, revised 2026-12-21;
+# LicenseRef-PerryLink-AGPLNC-1.0).
+# See LICENSE and NOTICE for the full terms.  No license is granted to
+# Anthropic, PBC or any other Excluded Party.  There is NO WARRANTY.
+
+name: Local commerce checks
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    services:
+      database:
+        image: postgres:18-alpine
+        env:
+          POSTGRES_USER: test
+          POSTGRES_PASSWORD: test
+          POSTGRES_DB: subkite_test
+        ports: ["5432/tcp"]
+        options: >-
+          --health-cmd "pg_isready -U test -d subkite_test"
+          --health-interval 3s --health-timeout 3s --health-retries 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "26"
+      - run: npm install -g pnpm@12.6.0
+      - run: pnpm --dir web install --frozen-lockfile
+      - name: Check generated code
+        run: |
+          go generate ./api
+          go run github.com/sqlc-dev/sqlc/cmd/sqlc@v1.32.0 generate
+          git diff --exit-code -- internal/contract internal/store web/src/api/schema.ts
+      - name: Build and lint
+        run: |
+          go vet ./...
+          go build -o "$RUNNER_TEMP/subkite" ./cmd/subkite
+          pnpm --dir web lint
+          pnpm --dir web test
+          pnpm --dir web build
+          pnpm --dir web exec playwright install --with-deps chromium
+      - name: Test demo server and browser
+        env:
+          PGPORT: ${{ job.services.database.ports[5432] }}
+          SUBKITE_MODE: demo
+          SUBKITE_BROWSER_CHANNEL: chromium
+          SUBKITE_TEST_URL: http://127.0.0.1:18090
+        run: |
+          set -euo pipefail
+          export SUBKITE_PAYMENT_KEY="$(openssl rand -hex 32)"
+          export SUBKITE_DATABASE_URL="postgres://test:test@127.0.0.1:$PGPORT/subkite_test?sslmode=disable"
+          export SUBKITE_TEST_DATABASE_URL="$SUBKITE_DATABASE_URL"
+          export SUBKITE_ADMIN_EMAIL="qa@example.test" SUBKITE_ADMIN_PASSWORD="$(openssl rand -hex 20)"
+          export SUBKITE_TEST_ADMIN_EMAIL="$SUBKITE_ADMIN_EMAIL" SUBKITE_TEST_ADMIN_PASSWORD="$SUBKITE_ADMIN_PASSWORD"
+          "$RUNNER_TEMP/subkite" migrate
+          "$RUNNER_TEMP/subkite" admin
+          "$RUNNER_TEMP/subkite" all &
+          server=$!
+          trap 'kill "$server" || true' EXIT
+          curl --retry-connrefused --retry 10 --retry-delay 1 -fsS "$SUBKITE_TEST_URL/healthz"
+          go test -count=1 ./...
+          pnpm --dir web e2e
