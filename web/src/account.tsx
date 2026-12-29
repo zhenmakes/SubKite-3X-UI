@@ -17,6 +17,7 @@ import { Security } from './security'
 import { Tickets } from './tickets'
 import { canReportUsage } from './usage-input'
 import { UsageReport } from './usage-report'
+import { reviewSummary } from './review-text'
 import { Records, RecordItem } from './records'
 import { refresh, useOrders, usePlans, useSession, useSite, useSubscriptions, type User, type Order, type Subscription, type Plan } from './api/client'
 import { accessAllowed, canExtend, dateTime, formatGB, isRetryable, kindText, money, usage } from './domain'
@@ -135,21 +136,30 @@ function Subscriptions({user}: {user: User}) {
   </div>
 }
 
-function Orders({user, admin}: {user: User; admin: boolean}) {
+function Orders({user, reviews}: {user: User; reviews?: (orderId: string) => void}) {
+  const admin = !!reviews
   const orders = useOrders(user, admin)
   if (orders.error) return <Failure error={orders.error} retry={orders.refetch}/>
   if (orders.isPending) return <Loader/>
   if (!orders.data.length) return <NoRecord name="订单" admin={admin}/>
   const columns: ColumnDef<Order>[] = [
     {header: '购买项目 / 订单号', id: 'item', accessorFn: o => `${o.planName} · ${kindText[o.kind]} ${o.id}`,
-      cell: ({row: {original: o}}) => <RecordItem name={o.planName} kind={kindText[o.kind]} id={o.id}/>},
+      cell: ({row: {original: o}}) => <>
+        <RecordItem name={o.planName} kind={kindText[o.kind]} id={o.id}/>
+        {reviewSummary(o) && <small className="order-exceptions" data-pending={o.reviewPending > 0}>
+          异常款项 {reviewSummary(o)}
+        </small>}
+      </>},
     {header: '订单金额', accessorFn: o => money(o.amountMinor, o.currency)},
     admin ? {header: '线路', id: 'lines', cell: ({row}) => row.original.lines?.length ? <LineStatus lines={row.original.lines}/> : '—'}
       : {header: '下单时间', accessorFn: o => dateTime(o.createdAt)},
     {header: '状态', accessorKey: 'status', cell: ({row}) => <Status value={row.original.status}/>},
     {header: '操作', id: 'actions', cell: ({row: { original: o }}) =>
-      admin ? isRetryable(o.status) ?
-        <ViewAction onClick={() => show({view: 'review', record: o, action: 'retry'})}>重新交付</ViewAction> : '—'
+      reviews ? isRetryable(o.status) || reviewSummary(o) ? <div className="actions justify-end">
+        {reviewSummary(o) && <button className="text-link" onClick={() => reviews(o.id)}>查看核对</button>}
+        {isRetryable(o.status) && <button className="text-link"
+          onClick={() => show({view: 'review', record: o, action: 'retry'})}>重新交付</button>}
+      </div> : '—'
         : <ViewAction onClick={() => show({view: 'order', id: o.id})}>{o.status === 'pending' ? '去支付' : '详情'}</ViewAction>},
   ]
   return <Records rows={orders.data} columns={columns} placeholder="搜索订单号或购买项目" label={admin ? '全部订单' : '订单记录'}/>
@@ -203,8 +213,9 @@ export function Account({page}: {page: AccountPage}) {
     {!user ? <AccountWall/> : <>
       {page === 'admin' && (user.role === 'support'
         ? <Tickets key={'support-' + user.id} user={user} staff/>
-        : <Admin key={user.id} user={user} orders={<Orders user={user} admin/>} subscriptions={<AdminSubscriptions user={user}/>}/>)}
-      {page === 'orders' && <Orders user={user} admin={false}/>}
+        : <Admin key={user.id} user={user} orders={reviews => <Orders user={user} reviews={reviews}/>}
+          subscriptions={<AdminSubscriptions user={user}/>}/>)}
+      {page === 'orders' && <Orders user={user}/>}
       {page === 'subscriptions' && <Subscriptions user={user}/>}
       {page === 'notifications' && <Notifications user={user} key={user.id}/>}
       {page === 'security' && <Security user={user} key={user.id}/>}

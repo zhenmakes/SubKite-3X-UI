@@ -313,7 +313,13 @@ type Order struct {
 	PayBefore string `json:"payBefore"`
 	PlanName  string `json:"planName"`
 
-	// Status pending、paid、processing、partial、failed、delivered、cancelled、expired 或 review
+	// ReviewPending 尚未处理的异常回执数
+	ReviewPending int `json:"reviewPending"`
+
+	// ReviewReturned 已模拟退回的异常款项笔数
+	ReviewReturned int `json:"reviewReturned"`
+
+	// Status pending、paid、processing、partial、failed、delivered、cancelled、expired、review 或 returned
 	Status string `json:"status"`
 
 	// SubscriptionID 订单尚未关联订阅时为空字符串
@@ -381,6 +387,42 @@ type PanelSnapshot struct {
 
 // PanelSnapshotXrayState defines model for PanelSnapshot.XrayState.
 type PanelSnapshotXrayState string
+
+// PaymentReview defines model for PaymentReview.
+type PaymentReview struct {
+	// Code duplicate、cancelled、expired、amount、currency、target 或 legacy
+	Code             string `json:"code"`
+	CreatedAt        string `json:"createdAt"`
+	ExpectedCurrency string `json:"expectedCurrency"`
+	ExpectedMinor    string `json:"expectedMinor"`
+	ID               string `json:"id"`
+	OrderID          string `json:"orderId"`
+	PlanName         string `json:"planName"`
+	ReceivedCurrency string `json:"receivedCurrency"`
+	ReceivedMinor    string `json:"receivedMinor"`
+	Revision         int    `json:"revision"`
+
+	// State open、checking 或 returned
+	State     string `json:"state"`
+	UpdatedAt string `json:"updatedAt"`
+}
+
+// PaymentReviewInput defines model for PaymentReviewInput.
+type PaymentReviewInput struct {
+	// Action start 开始核对，return 模拟退回未入账的款项
+	Action   string `json:"action"`
+	Reason   string `json:"reason"`
+	Revision int    `json:"revision"`
+}
+
+// PaymentReviewPage defines model for PaymentReviewPage.
+type PaymentReviewPage struct {
+	Items      []PaymentReview `json:"items"`
+	NextBefore string          `json:"nextBefore"`
+
+	// PendingCount 尚未处理完的异常回执总数
+	PendingCount int `json:"pendingCount"`
+}
 
 // Plan defines model for Plan.
 type Plan struct {
@@ -754,6 +796,13 @@ type LineWrite = LineInput
 // PanelWrite defines model for PanelWrite.
 type PanelWrite = PanelInput
 
+// AdminPaymentReviewsParams defines parameters for AdminPaymentReviews.
+type AdminPaymentReviewsParams struct {
+	Before  *string `form:"before,omitempty" json:"before,omitempty"`
+	State   *string `form:"state,omitempty" json:"state,omitempty"`
+	OrderID *string `form:"orderId,omitempty" json:"orderId,omitempty"`
+}
+
 // AdminListTicketsParams defines parameters for AdminListTickets.
 type AdminListTicketsParams struct {
 	// Before 上页返回的非空游标
@@ -804,6 +853,9 @@ type CheckPanelJSONRequestBody = PanelCheck
 
 // RemovePanelJSONRequestBody defines body for RemovePanel for application/json ContentType.
 type RemovePanelJSONRequestBody = PanelRemoval
+
+// ReviewPaymentJSONRequestBody defines body for ReviewPayment for application/json ContentType.
+type ReviewPaymentJSONRequestBody = PaymentReviewInput
 
 // CreatePlanJSONRequestBody defines body for CreatePlan for application/json ContentType.
 type CreatePlanJSONRequestBody = PlanInput
@@ -903,6 +955,12 @@ type ServerInterface interface {
 	// RemovePanel 仅移除本地主控记录，不修改远端
 	// (POST /api/admin/panels/{id}/remove)
 	RemovePanel(w http.ResponseWriter, r *http.Request, id ResourceID)
+	// AdminPaymentReviews 按编号倒序分页查询模拟付款异常，每页最多 20 条
+	// (GET /api/admin/payment-reviews)
+	AdminPaymentReviews(w http.ResponseWriter, r *http.Request, params AdminPaymentReviewsParams)
+	// ReviewPayment 开始核对或模拟退回未入账的异常款项，不发起真实退款
+	// (POST /api/admin/payment-reviews/{id})
+	ReviewPayment(w http.ResponseWriter, r *http.Request, id ResourceID)
 	// AdminPlans 查询全部套餐，含已下架套餐
 	// (GET /api/admin/plans)
 	AdminPlans(w http.ResponseWriter, r *http.Request)
@@ -1115,6 +1173,18 @@ func (_ Unimplemented) CheckPanel(w http.ResponseWriter, r *http.Request, id Res
 // RemovePanel 仅移除本地主控记录，不修改远端
 // (POST /api/admin/panels/{id}/remove)
 func (_ Unimplemented) RemovePanel(w http.ResponseWriter, r *http.Request, id ResourceID) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// AdminPaymentReviews 按编号倒序分页查询模拟付款异常，每页最多 20 条
+// (GET /api/admin/payment-reviews)
+func (_ Unimplemented) AdminPaymentReviews(w http.ResponseWriter, r *http.Request, params AdminPaymentReviewsParams) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// ReviewPayment 开始核对或模拟退回未入账的异常款项，不发起真实退款
+// (POST /api/admin/payment-reviews/{id})
+func (_ Unimplemented) ReviewPayment(w http.ResponseWriter, r *http.Request, id ResourceID) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -1636,6 +1706,91 @@ func (siw *ServerInterfaceWrapper) RemovePanel(w http.ResponseWriter, r *http.Re
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.RemovePanel(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// AdminPaymentReviews operation middleware
+func (siw *ServerInterfaceWrapper) AdminPaymentReviews(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params AdminPaymentReviewsParams
+
+	// ------------- Optional query parameter "before" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "before", r.URL.Query(), &params.Before, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "before"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "before", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "state" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "state", r.URL.Query(), &params.State, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "state"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "state", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "orderId" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "orderId", r.URL.Query(), &params.OrderID, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "orderId"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "orderId", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.AdminPaymentReviews(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ReviewPayment operation middleware
+func (siw *ServerInterfaceWrapper) ReviewPayment(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id ResourceID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", chi.URLParam(r, "id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ReviewPayment(w, r, id)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -2734,6 +2889,12 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 	})
 	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/api/admin/tickets/{id}/context", wrapper.AdminTicketContext)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/api/admin/payment-reviews", wrapper.AdminPaymentReviews)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/api/admin/payment-reviews/{id}", wrapper.ReviewPayment)
 	})
 	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/api/admin/tickets", wrapper.AdminListTickets)

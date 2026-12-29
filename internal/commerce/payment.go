@@ -97,22 +97,25 @@ func (s *Service) receive(ctx context.Context, raw []byte, signature string, int
 		}
 		// In the local checkout cancellation may win the row lock. It must not
 		// manufacture a paid event. A signed late channel receipt is kept for review.
-		payable := OrderStatus(o, time.Now()) == "pending"
-		if interactive && !payable {
+		status := OrderStatus(o, time.Now())
+		if interactive && (status != "pending" || o.PaidAt.Valid) {
 			return ErrConflict
 		}
-		eligible := payable && amount == o.AmountMinor && event.Currency == o.Currency
+		code := receiptReviewCode(o, status, event.Currency, amount)
 		var newExpiry sql.NullTime
-		if eligible && o.Kind != "purchase" {
+		if code == "" && o.Kind != "purchase" {
 			target, e := q.LockSubscription(ctx, o.TargetID)
-			if e != nil {
+			if e != nil && !errors.Is(e, sql.ErrNoRows) {
 				return e
 			}
-			eligible = target.OwnerID == o.OwnerID && canAdd(target, o.PlanID, time.Now())
-			newExpiry = sql.NullTime{Time: target.ExpiresAt.Time.UTC().AddDate(0, 0, int(o.Days)), Valid: true}
+			if e != nil || target.OwnerID != o.OwnerID || !canAdd(target, o.PlanID, time.Now()) {
+				code = "target"
+			} else {
+				newExpiry = sql.NullTime{Time: target.ExpiresAt.Time.UTC().AddDate(0, 0, int(o.Days)), Valid: true}
+			}
 		}
 		result := "applied"
-		if !eligible {
+		if code != "" {
 			result = "review"
 		}
 		tag, e := tx.ExecContext(ctx, `INSERT INTO payment_events(transaction_id,order_id,amount_minor,currency,result)
@@ -130,14 +133,12 @@ func (s *Service) receive(ctx context.Context, raw []byte, signature string, int
 		if e = inbox.Add(ctx, tx, o.OwnerID, "payment."+result, o.ID, o.PlanName); e != nil {
 			return e
 		}
-		if !eligible {
-			if !o.PaidAt.Valid {
-				if _, e = tx.ExecContext(ctx, "UPDATE orders SET status='review', paid_at=CURRENT_TIMESTAMP WHERE id=$1", o.ID); e != nil {
-					return e
-				}
-				o.Status = "review"
+		if code != "" {
+			if e = openPaymentReview(ctx, tx, o.ID, event.Transaction, code); e != nil {
+				return e
 			}
-			return audit(ctx, tx, "", o.ID, "payment.review", "unmatched, late or extra receipt")
+			o, e = q.FindOrder(ctx, o.ID)
+			return e
 		}
 		var sub store.Subscription
 		if o.Kind == "purchase" {

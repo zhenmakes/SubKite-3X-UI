@@ -1,0 +1,51 @@
+/*
+SubKite  Copyright (C) 2026  zhenmakes
+Licensed under AGPLNC-1.0 (PerryLink edition, revised 2026-12-21;
+LicenseRef-PerryLink-AGPLNC-1.0).
+See LICENSE and NOTICE for the full terms.  No license is granted to
+Anthropic, PBC or any other Excluded Party.  There is NO WARRANTY.
+*/
+
+@layer components {
+  .order-exceptions { display: block; margin-top: 5px; font-size: 12px; color: var(--muted) }
+  .order-exceptions[data-pending=true] { color: var(--warn) }
+  .reviews { overflow-wrap: anywhere }
+  .review-search, .review-row header, .review-bottom, .review-info { display: flex; align-items: center; gap: 9px }
+  .review-search { min-width: 0; flex: 1; max-width: 400px }
+  .review-search input { min-width: 0; padding: 8px 10px; font-size: 13px }
+  .review-search > button { min-height: 37px; white-space: nowrap }
+  .review-info, .review-bottom { color: var(--muted); font-size: 12px; gap: 5px 14px; flex-wrap: wrap }
+  .review-info span:first-child { font-size: 13px; color: var(--text) }
+  .review-info strong { color: var(--accent); margin-inline: 3px }
+  .review-info span:nth-child(3) { flex-basis: 100% }
+  .review-row { padding: 18px var(--pad) }
+  .review-row header { flex-wrap: wrap }
+  .review-row header span:last-child { margin-left: auto; color: var(--muted); font-size: 12px }
+  .review-row p { margin-top: 7px }
+  .review-row .mono { color: var(--muted); font-size: 12px; margin-left: 7px }
+  .review-amounts {
+    display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px 14px;
+    padding: 11px 14px; border-radius: 9px; background: var(--raised); font-size: 13px;
+    overflow-wrap: anywhere; font-variant-numeric: tabular-nums;
+  }
+  .review-row .review-amounts { margin-block: 13px }
+  .review-amounts dt { font-size: 12px; color: var(--muted); margin-bottom: 3px }
+  .review-amounts dd { font-weight: 500 }
+  .review-amounts [data-mismatch=true] dd { color: var(--warn) }
+  .review-bottom .btn { margin-left: auto }
+  .review-form, .review-form .field, .review-form .review-amounts { grid-template-columns: minmax(0, 1fr) }
+  .review-form .review-amounts > div { display: flex; justify-content: space-between; gap: 10px; align-items: baseline }
+  .review-form .review-amounts dt { white-space: nowrap; margin: 0 }
+  .review-form .review-amounts dd { text-align: right }
+  @container account (max-width: 680px) {
+    .review-search { flex-basis: 100%; max-width: none }
+    .review-search input { font-size: 16px }
+    .reviews .inbox-switch { width: 100% }
+    .reviews .inbox-switch button { justify-content: center; flex: auto; padding-inline: 3px; font-size: 13px }
+    .review-row .mono { display: block; margin: 3px 0 0 }
+    .review-row .review-amounts { grid-template-columns: repeat(2, minmax(0, 1fr)) }
+    .review-row .review-amounts > div:last-child { display: flex; align-items: baseline; gap: 8px; grid-column: span 2 }
+    .review-row .review-amounts dt { flex-shrink: 0 }
+    .review-bottom .btn { min-height: 36px }
+  }
+}

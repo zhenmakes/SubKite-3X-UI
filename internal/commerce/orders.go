@@ -190,6 +190,9 @@ func (s *Service) Create(ctx context.Context, p Purchase) (order store.Order, er
 }
 
 func OrderStatus(o store.Order, now time.Time) string {
+	if o.Status == "review" && o.ReviewPending == 0 && o.ReviewReturned > 0 {
+		return "returned"
+	}
 	if o.Status == "pending" && !now.Before(o.PayBefore.Time) {
 		return "expired"
 	}

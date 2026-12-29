@@ -29,6 +29,9 @@ const messages: Record<string, NoticeText> = {
   'payment.review': {
     title: '付款待核对', detail: '请保留订单号，联系管理员核对付款情况。', resource: 'order', tone: 'attention',
   },
+  'payment.returned': {
+    title: '异常款项已模拟退回', detail: '一笔未入账的异常款项已处理，不涉及真实退款，不影响已交付权益。', resource: 'order', tone: 'normal',
+  },
   'delivery.partial': {
     title: '订单' + statusText.partial, detail: '线路尚未全部就绪，可在订单详情中查看进度。', resource: 'order', tone: 'attention',
   },

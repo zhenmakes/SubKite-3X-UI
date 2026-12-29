@@ -42,6 +42,8 @@ type Order struct {
 	PayBefore      sql.NullTime
 	PaidAt         sql.NullTime
 	LineSnapshot   string
+	ReviewPending  int32
+	ReviewReturned int32
 }
 
 type Plan struct {

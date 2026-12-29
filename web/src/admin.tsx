@@ -7,7 +7,8 @@
 import { useState, type ReactNode } from 'react'
 import type { ColumnDef } from '@tanstack/react-table'
 import {
-  Activity, ArrowUpRight, Boxes, ChartPie, Database, Layers3, ListChecks, MessagesSquare, ReceiptText, Route, Server, Settings2, Users, Wallet,
+  Activity, ArrowUpRight, Boxes, ChartPie, Database, Layers3, ListChecks, MessagesSquare, ReceiptText, Route,
+  ScanSearch, Server, Settings2, Users, Wallet,
 } from 'lucide-react'
 import {
   useAudit, useOrders, useOverview, type AuditEntry, type Order, type User,
@@ -20,6 +21,7 @@ import { ManageLines } from './lines'
 import { ManagePanels } from './panels'
 import { Settings } from './settings'
 import { Tickets } from './tickets'
+import { PaymentReviews } from './reviews'
 import './admin.css'
 
 const tabs = [
@@ -27,6 +29,7 @@ const tabs = [
   ['users', '用户管理', Users],
   ['plans', '套餐管理', Boxes],
   ['orders', '全部订单', ReceiptText],
+  ['reviews', '付款核对', ScanSearch],
   ['subscriptions', '订阅管理', Layers3],
   ['tickets', '工单管理', MessagesSquare],
   ['lines', '线路管理', Route],
@@ -37,18 +40,24 @@ const tabs = [
 
 type Tab = (typeof tabs)[number][0]
 
-export function Admin({user, orders, subscriptions}: {user: User; orders: ReactNode; subscriptions: ReactNode}) {
+export function Admin({user, orders, subscriptions}: {
+  user: User; orders: (reviews: (id: string) => void) => ReactNode; subscriptions: ReactNode
+}) {
   const [tab, setTab] = useState<Tab>('overview')
+  const [reviewOrder, setReviewOrder] = useState('')
   if (user.role !== 'admin') return <Notice warn>此页面仅限管理员使用。</Notice>
   return <>
     <div className="admin-tabs" role="group" aria-label="管理视图">
       {tabs.map(([id, name, Icon]) =>
-        <button key={id} aria-pressed={tab === id} onClick={() => setTab(id)}><Icon size={15} aria-hidden/>{name}</button>)}
+        <button key={id} aria-pressed={tab === id} onClick={() => { setReviewOrder(''); setTab(id) }}>
+          <Icon size={15} aria-hidden/>{name}
+        </button>)}
     </div>
     {tab === 'overview' && <Overview user={user} open={setTab}/>}
     {tab === 'users' && <ManageUsers user={user}/>}
     {tab === 'plans' && <ManagePlans user={user}/>}
-    {tab === 'orders' && orders}
+    {tab === 'orders' && orders(id => { setReviewOrder(id); setTab('reviews') })}
+    {tab === 'reviews' && <PaymentReviews user={user} initialOrderId={reviewOrder}/>}
     {tab === 'subscriptions' && subscriptions}
     {tab === 'tickets' && <Tickets user={user} staff/>}
     {tab === 'lines' && <ManageLines user={user}/>}
@@ -102,6 +111,7 @@ const buckets = [
   ['待付款', 'var(--muted)'], ['已关闭', 'var(--outline)'],
 ] as const
 function bucket(order: Order) {
+  if (order.reviewPending > 0) return 2
   switch (order.status) {
     case 'delivered': return 0
     case 'processing': case 'paid': return 1
@@ -135,6 +145,7 @@ function OrderBreakdown({user}: {user: User}) {
 }
 
 const actionNames: Record<string, string> = {
+  'payment.checking': '开始付款核对', 'payment.returned': '模拟退回异常款项',
   'usage.accepted': '计入模拟用量', 'usage.regression': '模拟计数回退',
   'ticket.created': '新建工单', 'ticket.replied': '回复工单', 'ticket.closed': '关闭工单',
   'account.password': '修改登录密码', 'session.revoke': '退出指定会话', 'session.revoke_others': '退出其他会话',

@@ -95,7 +95,7 @@ export function Legal() {
 export function Status({ value }: {value: string}) {
   const tone = ['active', 'delivered', 'ready'].includes(value) ? 'ok'
     : ['failed', 'review', 'exhausted', 'paused', 'partial'].includes(value) ? 'attention'
-    : ['expired', 'cancelled'].includes(value) ? 'off' : 'working'
+    : ['expired', 'cancelled', 'returned'].includes(value) ? 'off' : 'working'
   return <span className={`status ${tone}`}><i/>{statusText[value] ?? '待确认'}</span>
 }
 

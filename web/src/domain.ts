@@ -53,7 +53,7 @@ export const kindText: Record<string, string> = { purchase: '新购', renew: '�
 export const statusText: Record<string, string> = {
   pending: '待付款', paid: '已支付', processing: '交付中', partial: '交付待重试',
   failed: '交付失败', delivered: '已交付', cancelled: '已取消', expired: '已过期',
-  review: '待核对', provisioning: '开通中', active: '使用中', exhausted: '流量已用尽',
+  review: '待核对', returned: '已模拟退回', provisioning: '开通中', active: '使用中', exhausted: '流量已用尽',
   paused: '已暂停', ready: '已就绪',
 }
 export const isDelivering = (s: string) => ['paid', 'processing', 'partial', 'provisioning'].includes(s)

@@ -152,16 +152,17 @@ Anthropic, PBC or any other Excluded Party.  There is NO WARRANTY.
     .audit-log .records .record-title { padding: 0 }
     .audit-log .records tbody td:last-child { align-items: baseline }
   }
-  @container account (max-width: 910px) {
+  @container account (max-width: 1010px) {
     .admin-tabs { gap: 5px }
     .admin-tabs button { font-size: 13px; padding-inline: 0; gap: 5px }
   }
-  @container account (max-width: 790px) {
+  @container account (max-width: 860px) {
     .admin-tabs {
-      display: grid; grid-template-columns: repeat(5, minmax(0,1fr)); gap: 3px; padding: 4px;
+      display: grid; grid-template-columns: repeat(12, minmax(0,1fr)); gap: 3px; padding: 4px;
       margin-bottom: 14px; border-radius: 9px; border: 1px solid var(--border); background: var(--panel);
     }
-    .admin-tabs button { min-height: 36px; border-radius: 6px }
+    .admin-tabs button { min-height: 36px; border-radius: 6px; grid-column: span 2 }
+    .admin-tabs button:nth-child(7) { grid-column: 2 / span 2 }
     .admin-tabs button[aria-pressed=true] { color: var(--accent); background: var(--tint) }
     .admin-tabs button[aria-pressed=true]::after { display: none }
   }
@@ -172,7 +173,12 @@ Anthropic, PBC or any other Excluded Party.  There is NO WARRANTY.
     .metrics strong { margin-block: 7px 3px }
     .overview, .overview-grid { gap: 12px }
   }
-  @container account (max-width: 450px) {
+  @container account (max-width: 510px) {
+    .admin-tabs { grid-template-columns: repeat(8, minmax(0,1fr)) }
+    .admin-tabs button:nth-child(7) { grid-column: span 2 }
+    .admin-tabs button:nth-child(9) { grid-column: 2 / span 2 }
+  }
+  @container account (max-width: 368px) {
     .admin-tabs button svg { display: none }
     .admin-tabs button { font-size: clamp(12px, 3.5cqi, 13px) }
   }

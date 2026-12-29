@@ -14,6 +14,7 @@ import type { z } from 'zod'
 import { operations, query, refresh, setSession, useOrder, useSite, type Order, type Plan, type Subscription, type User } from './api/client'
 import { dateTime, formatGB, fullLink, kindText, money } from './domain'
 import { credentials } from './credentials'
+import { reviewSummary } from './review-text'
 import { hide, show, useOverlay, type PurchaseIntent } from './overlay'
 import { Button, Details, Failure, LineStatus, Loader, Modal, Notice, Status } from './ui'
 
@@ -110,7 +111,8 @@ const paymentHelp: Record<string, string> = {
   paid: '已收到模拟付款，正在安排交付。请勿重复付款。',
   processing: '正在核对订单中的线路，可以关闭窗口，稍后在订单记录中查看。',
   partial: '线路尚未全部就绪，系统已安排重试。请勿重复付款。',
-  review: '订单需进一步核对，请勿重复下单。',
+  review: '异常款项未入账，正在等待管理员核对。请勿重复付款。',
+  returned: '异常款项已全部模拟退回。本单未入账、未交付，不涉及真实退款。',
   delivered: '已完成模拟交付，可以在我的订阅中查看。',
   failed: '交付未完成，请保留订单号并联系管理员处理。',
   cancelled: '订单已取消。如有需要，可重新选购套餐。',
@@ -135,9 +137,12 @@ function Checkout({user, id}: {user: User; id: string}) {
         ['项目', `${order.planName} · ${kindText[order.kind]}`], ['下单时间', dateTime(order.createdAt)],
         ...(order.status === 'pending' ? [['支付截止', dateTime(order.payBefore)] as [string, string]] : []),
         ['订单金额', <b className="amount" key="amount">{money(order.amountMinor, order.currency)}</b>],
+        ...(reviewSummary(order) ? [['异常款项', reviewSummary(order)] as [string, string]] : []),
       ]}/>
       {order.lines?.length > 0 && <LineStatus lines={order.lines}/>}
       <Notice warn={['review', 'failed'].includes(order.status)}>{paymentHelp[order.status] || '请稍后刷新订单。'}</Notice>
+      {reviewSummary(order) && !['review', 'returned'].includes(order.status) &&
+        <Notice warn={order.reviewPending > 0}>另有未入账的异常款项。核对和模拟退回不影响原订单权益，不涉及真实退款。</Notice>}
       {!action.isPending && <Link to="/tickets" hash={'order-' + order.id} className="text-link mt-3" onClick={hide}>
         就此订单新建工单 <ArrowRight size={14}/>
       </Link>}

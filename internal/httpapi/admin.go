@@ -27,7 +27,8 @@ func (a *API) AdminOverview(w http.ResponseWriter, r *http.Request) {
         SELECT (SELECT COUNT(*) FROM users WHERE role='user'),
                (SELECT COUNT(*) FROM users WHERE role='user' AND disabled_at IS NOT NULL),
                (SELECT COUNT(*) FROM orders),
-               (SELECT COUNT(*) FROM orders WHERE status IN ('failed','partial','review')),
+               (SELECT COUNT(*) FROM orders WHERE status IN ('failed','partial') OR review_pending>0
+                    OR (status='review' AND review_returned=0)),
                (SELECT COUNT(*) FROM plans WHERE active),
                (SELECT COUNT(*) FROM subscriptions s JOIN users u ON u.id=s.owner_id
                 WHERE u.disabled_at IS NULL AND NOT s.paused AND s.expires_at > $1

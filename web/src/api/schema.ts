@@ -228,6 +228,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/admin/payment-reviews": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 按编号倒序分页查询模拟付款异常，每页最多 20 条 */
+        get: operations["AdminPaymentReviews"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/payment-reviews/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 开始核对或模拟退回未入账的异常款项，不发起真实退款 */
+        post: operations["ReviewPayment"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/admin/tickets": {
         parameters: {
             query?: never;
@@ -1207,17 +1241,49 @@ export interface components {
             counters: components["schemas"]["UsageCounter"][];
             reason: string;
         };
+        PaymentReview: {
+            id: string;
+            orderId: string;
+            planName: string;
+            /** @description duplicate、cancelled、expired、amount、currency、target 或 legacy */
+            code: string;
+            /** @description open、checking 或 returned */
+            state: string;
+            expectedMinor: string;
+            receivedMinor: string;
+            expectedCurrency: string;
+            receivedCurrency: string;
+            createdAt: string;
+            updatedAt: string;
+            revision: number;
+        };
+        PaymentReviewPage: {
+            items: components["schemas"]["PaymentReview"][];
+            /** @description 尚未处理完的异常回执总数 */
+            pendingCount: number;
+            nextBefore: string;
+        };
+        PaymentReviewInput: {
+            /** @description start 开始核对，return 模拟退回未入账的款项 */
+            action: string;
+            reason: string;
+            revision: number;
+        };
         Order: {
             id: string;
             /** @description 新购 purchase、续费 renew 或加量 topup */
             kind: string;
-            /** @description pending、paid、processing、partial、failed、delivered、cancelled、expired 或 review */
+            /** @description pending、paid、processing、partial、failed、delivered、cancelled、expired、review 或 returned */
             status: string;
             planName: string;
             amountMinor: string;
             currency: string;
             createdAt: string;
             payBefore: string;
+            /** @description 尚未处理的异常回执数 */
+            reviewPending: number;
+            /** @description 已模拟退回的异常款项笔数 */
+            reviewReturned: number;
             /** @description 订单尚未关联订阅时为空字符串 */
             subscriptionId: string;
             lines: components["schemas"]["Line"][];
@@ -1730,6 +1796,58 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["TicketContext"];
+                };
+            };
+            default: components["responses"]["ApiError"];
+        };
+    };
+    AdminPaymentReviews: {
+        parameters: {
+            query?: {
+                before?: string;
+                state?: string;
+                orderId?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 异常回执，不返回渠道交易标识或签名 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PaymentReviewPage"];
+                };
+            };
+            default: components["responses"]["ApiError"];
+        };
+    };
+    ReviewPayment: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ResourceID"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PaymentReviewInput"];
+            };
+        };
+        responses: {
+            /** @description 处理后的记录 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PaymentReview"];
                 };
             };
             default: components["responses"]["ApiError"];

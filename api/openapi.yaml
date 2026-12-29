@@ -288,6 +288,50 @@ paths:
                 $ref: '#/components/schemas/TicketContext'
         default:
           $ref: '#/components/responses/ApiError'
+  /api/admin/payment-reviews:
+    get:
+      operationId: AdminPaymentReviews
+      summary: 按编号倒序分页查询模拟付款异常，每页最多 20 条
+      parameters:
+        - name: before
+          in: query
+          schema: {type: string}
+        - name: state
+          in: query
+          schema: {type: string}
+        - name: orderId
+          in: query
+          schema: {type: string}
+      responses:
+        '200':
+          description: 异常回执，不返回渠道交易标识或签名
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaymentReviewPage'
+        default:
+          $ref: '#/components/responses/ApiError'
+  /api/admin/payment-reviews/{id}:
+    post:
+      operationId: ReviewPayment
+      summary: 开始核对或模拟退回未入账的异常款项，不发起真实退款
+      parameters:
+        - $ref: '#/components/parameters/ResourceID'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PaymentReviewInput'
+      responses:
+        '200':
+          description: 处理后的记录
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaymentReview'
+        default:
+          $ref: '#/components/responses/ApiError'
   /api/admin/tickets:
     get:
       operationId: AdminListTickets
@@ -1576,9 +1620,43 @@ components:
           items:
             $ref: '#/components/schemas/UsageCounter'
         reason: {type: string, minLength: 2, maxLength: 300}
+    PaymentReview:
+      type: object
+      required: [id, orderId, planName, code, state, expectedMinor, receivedMinor, expectedCurrency, receivedCurrency, createdAt, updatedAt, revision]
+      properties:
+        id: {type: string}
+        orderId: {type: string}
+        planName: {type: string}
+        code: {type: string, description: 'duplicate、cancelled、expired、amount、currency、target 或 legacy'}
+        state: {type: string, description: 'open、checking 或 returned'}
+        expectedMinor: {type: string}
+        receivedMinor: {type: string}
+        expectedCurrency: {type: string}
+        receivedCurrency: {type: string}
+        createdAt: {type: string}
+        updatedAt: {type: string}
+        revision: {type: integer}
+    PaymentReviewPage:
+      type: object
+      required: [items, pendingCount, nextBefore]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/PaymentReview'
+        pendingCount: {type: integer, description: 尚未处理完的异常回执总数}
+        nextBefore: {type: string}
+    PaymentReviewInput:
+      type: object
+      additionalProperties: false
+      required: [action, reason, revision]
+      properties:
+        action: {type: string, description: start 开始核对，return 模拟退回未入账的款项}
+        reason: {type: string, minLength: 2, maxLength: 300}
+        revision: {type: integer, minimum: 1}
     Order:
       type: object
-      required: [id, kind, status, planName, amountMinor, currency, createdAt, payBefore, subscriptionId, lines]
+      required: [id, kind, status, planName, amountMinor, currency, createdAt, payBefore, subscriptionId, lines, reviewPending, reviewReturned]
       properties:
         id:
           type: string
@@ -1587,7 +1665,7 @@ components:
           description: 新购 purchase、续费 renew 或加量 topup
         status:
           type: string
-          description: pending、paid、processing、partial、failed、delivered、cancelled、expired 或 review
+          description: pending、paid、processing、partial、failed、delivered、cancelled、expired、review 或 returned
         planName:
           type: string
         amountMinor:
@@ -1599,6 +1677,8 @@ components:
           type: string
         payBefore:
           type: string
+        reviewPending: {type: integer, minimum: 0, description: 尚未处理的异常回执数}
+        reviewReturned: {type: integer, minimum: 0, description: 已模拟退回的异常款项笔数}
         subscriptionId:
           type: string
           description: 订单尚未关联订阅时为空字符串
