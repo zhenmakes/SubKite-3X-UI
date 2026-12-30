@@ -9,17 +9,18 @@ import (
 )
 
 type ManagedPanel struct {
-	ID          string
-	Name        string
-	Origin      string
-	HasBasePath bool
-	Credentials []byte
-	Enabled     bool
-	Revision    int32
-	CheckStatus string
-	CheckedAt   string
-	LatencyMs   int32
-	Snapshot    string
+	ID               string
+	Name             string
+	Origin           string
+	HasBasePath      bool
+	Credentials      []byte
+	Enabled          bool
+	Revision         int32
+	CheckStatus      string
+	CheckedAt        string
+	LatencyMs        int32
+	Snapshot         string
+	InventorySummary string
 }
 
 type Order struct {

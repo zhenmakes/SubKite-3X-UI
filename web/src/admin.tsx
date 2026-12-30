@@ -4,11 +4,10 @@
 // See LICENSE and NOTICE for the full terms.  No license is granted to
 // Anthropic, PBC or any other Excluded Party.  There is NO WARRANTY.
 
-import { useState } from 'react'
-import {
-  Activity, ArrowUpRight, Boxes, ChartPie, Database, Layers3, ListChecks, MessagesSquare, ReceiptText, Route,
-  ScanSearch, Server, Settings2, Users, Wallet,
-} from 'lucide-react'
+import { useEffect, useState } from 'react'
+import { useRouter } from '@tanstack/react-router'
+import { ArrowUpRight, Database, Layers3, ListChecks, Users, Wallet } from 'lucide-react'
+import { adminLocation, useAdminSection, type AdminView } from './admin-sections'
 import {
   useAudit, useOrders, useOverview, type Order, type User,
 } from './api/admin'
@@ -25,37 +24,22 @@ import { Tickets } from './tickets'
 import { PaymentReviews } from './reviews'
 import './admin.css'
 
-const tabs = [
-  ['overview', '运营总览', ChartPie],
-  ['users', '用户管理', Users],
-  ['plans', '套餐管理', Boxes],
-  ['orders', '全部订单', ReceiptText],
-  ['reviews', '付款核对', ScanSearch],
-  ['subscriptions', '订阅管理', Layers3],
-  ['tickets', '工单管理', MessagesSquare],
-  ['lines', '线路管理', Route],
-  ['panels', '面板管理', Server],
-  ['audit', '审计日志', Activity],
-  ['settings', '系统设置', Settings2],
-] as const
-
-type Tab = (typeof tabs)[number][0]
-
 export function Admin({user}: {user: User}) {
-  const [tab, setTab] = useState<Tab>('overview')
+  const {id: tab} = useAdminSection()
+  const router = useRouter()
+  const open = (view: AdminView) => void router.navigate(adminLocation(view))
+  // An order opened from the table is a one-time filter. Keep it out of
+  // URLs, history state and subsequent visits to the reviews page.
   const [reviewOrder, setReviewOrder] = useState('')
+  useEffect(() => router.subscribe('onBeforeNavigate', ({toLocation}) => {
+    if (!('view' in toLocation.search) || toLocation.search.view !== 'reviews') setReviewOrder('')
+  }), [router])
   if (user.role !== 'admin') return <Notice warn>此页面仅限管理员使用。</Notice>
   return <>
-    <div className="admin-tabs" role="group" aria-label="管理视图">
-      {tabs.map(([id, name, Icon]) =>
-        <button key={id} aria-pressed={tab === id} onClick={() => { setReviewOrder(''); setTab(id) }}>
-          <Icon size={15} aria-hidden/>{name}
-        </button>)}
-    </div>
-    {tab === 'overview' && <Overview user={user} open={setTab}/>}
+    {tab === 'overview' && <Overview user={user} open={open}/>}
     {tab === 'users' && <ManageUsers user={user}/>}
     {tab === 'plans' && <ManagePlans user={user}/>}
-    {tab === 'orders' && <AdminOrders user={user} reviews={id => { setReviewOrder(id); setTab('reviews') }}/>}
+    {tab === 'orders' && <AdminOrders user={user} reviews={id => { setReviewOrder(id); open('reviews') }}/>}
     {tab === 'reviews' && <PaymentReviews user={user} initialOrderId={reviewOrder}/>}
     {tab === 'subscriptions' && <AdminSubscriptions user={user}/>}
     {tab === 'tickets' && <Tickets user={user} staff/>}
@@ -66,7 +50,7 @@ export function Admin({user}: {user: User}) {
   </>
 }
 
-function Overview({user, open}: {user: User; open: (tab: Tab) => void}) {
+function Overview({user, open}: {user: User; open: (tab: AdminView) => void}) {
   const {data, error, refetch} = useOverview(user)
   if (error) return <Failure error={error} retry={refetch}/>
   if (!data) return <Loader/>

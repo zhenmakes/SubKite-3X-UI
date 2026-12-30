@@ -707,6 +707,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/admin/panels/{id}/inventory": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 只读本地最近一次成功同步的节点和入站，未成功同步时为空列表 */
+        get: operations["GetPanelInventory"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/panels/{id}/sync": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 手动只读同步节点和入站，结果以 inventory.status 为准 */
+        post: operations["SyncPanel"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/admin/panels/{id}/remove": {
         parameters: {
             query?: never;
@@ -985,6 +1019,8 @@ export interface components {
             enabled: boolean;
             /** @description 未映射时传空字符串 */
             panelId: string;
+            /** @description 新增或更换已同步入站时必填，取资源清单返回的 revision */
+            panelRevision?: number;
             /** @description 未映射时传 0 */
             inboundId: number;
             revision: number;
@@ -1010,6 +1046,45 @@ export interface components {
             checkedAt: string;
             latencyMs: number;
             snapshot?: components["schemas"]["PanelSnapshot"];
+            inventory?: components["schemas"]["PanelInventorySummary"];
+        };
+        /** @description 最近一次资源同步的结果。节点数和入站数取自最近成功的清单。 */
+        PanelInventorySummary: {
+            /** @enum {string} */
+            status: "ready" | "denied" | "timeout" | "tls" | "blocked" | "unreachable" | "invalid" | "key_error";
+            /** @description 最近一次尝试的 UTC 时间 */
+            attemptedAt: string;
+            /** @description 最近一次成功的 UTC 时间，尚未成功时为空 */
+            syncedAt: string;
+            /** @description 远程节点数 */
+            nodeCount: number;
+            /** @description 主控与远端入站总数 */
+            inboundCount: number;
+        };
+        PanelInventory: {
+            panelId: string;
+            /** @description 关联面板当前修订号 */
+            revision: number;
+            nodes: components["schemas"]["PanelNode"][];
+            inbounds: components["schemas"]["PanelInbound"][];
+        };
+        PanelNode: {
+            id: number;
+            name: string;
+            enabled: boolean;
+            /** @enum {string} */
+            status: "online" | "offline" | "unknown";
+        };
+        PanelInbound: {
+            id: number;
+            /** @description 0 表示主控本机，-1 表示来源不明 */
+            nodeId: number;
+            remark: string;
+            protocol: string;
+            port: number;
+            enabled: boolean;
+            /** @description 资源可登记。占用情况与线路修订号在保存时另行检查。 */
+            selectable: boolean;
         };
         /** @description 最近一次成功检查的状态，缺失数值为 -1 */
         PanelSnapshot: {
@@ -2545,6 +2620,48 @@ export interface operations {
         };
     };
     CheckPanel: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ResourceID"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PanelCheck"];
+            };
+        };
+        responses: {
+            200: components["responses"]["PanelResponse"];
+            default: components["responses"]["ApiError"];
+        };
+    };
+    GetPanelInventory: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ResourceID"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 面板当前修订号及资源快照，同步失败后保留上次成功结果但不可新增绑定 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PanelInventory"];
+                };
+            };
+            default: components["responses"]["ApiError"];
+        };
+    };
+    SyncPanel: {
         parameters: {
             query?: never;
             header?: never;

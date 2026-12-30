@@ -5,6 +5,7 @@
 // Anthropic, PBC or any other Excluded Party.  There is NO WARRANTY.
 
 import { adminURL } from './portals'
+import { goToAdminView } from './admin-nav'
 import { expect, test } from '@playwright/test'
 import { randomUUID } from 'node:crypto'
 import type { AdminSettings, SiteSettings, UpdateSettingsRequest } from '../src/api/client'
@@ -56,7 +57,7 @@ test('保存站点、下单、SMTP 和注册设置，处理版本冲突并拒绝
     return route.fulfill({json: settings})
   })
   await page.goto(adminURL + '/admin')
-  await page.getByRole('button', {name: '系统设置'}).click()
+  await goToAdminView(page, '系统设置')
   const save = page.getByRole('button', {name: '保存设置'})
   const input = (name: string) => page.getByLabel(name, {exact: true})
   await expect(input('站点名称')).toHaveValue('SubKite')
@@ -85,7 +86,8 @@ test('保存站点、下单、SMTP 和注册设置，处理版本冲突并拒绝
   expect(settings.orderingPaused).toBe(true)
   await expect(pause).toBeChecked()
   await expect(page).toHaveTitle('云端订阅 管理后台')
-  await expect(page.locator('.topbar .logo img')).toHaveAttribute('src', '/mark.svg?custom')
+  const logo = page.getByRole('link', {name: '云端订阅 管理后台', exact: true})
+  await expect(logo.locator('img')).toHaveAttribute('src', '/mark.svg?custom')
   await expect(input('SMTP 密码')).toHaveValue('')
   await expect(input('操作原因')).toHaveValue('')
   await input('SMTP 主机').fill('new.example.org')

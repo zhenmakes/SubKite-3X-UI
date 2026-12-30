@@ -6,6 +6,7 @@
 
 import type { AuditEntry, AuditSearchInput } from './api/client'
 import { statusText } from './domain'
+import { syncResult } from './inventory'
 
 export const actionNames: Record<string, string> = {
   'payment.checking': '开始付款核对', 'payment.returned': '模拟退回异常款项',
@@ -14,7 +15,7 @@ export const actionNames: Record<string, string> = {
   'account.password': '修改登录密码', 'session.revoke': '退出指定会话', 'session.revoke_others': '退出其他会话',
   'line.created': '新建线路', 'line.updated': '修改线路', 'line.removed': '移除线路',
   'panel.created': '添加面板', 'panel.updated': '修改面板', 'panel.removed': '移除面板', 'panel.checked': '测试面板连接',
-  'settings.updated': '修改系统设置',
+  'panel.synced': '同步面板资源', 'settings.updated': '修改系统设置',
   'admin.created': '创建管理员',
   'user.disabled': '禁用用户', 'user.enabled': '启用用户',
   'user.support_granted': '授予客服权限', 'user.support_revoked': '撤销客服权限',
@@ -26,6 +27,7 @@ export const actionNames: Record<string, string> = {
 }
 
 export function auditDetail(entry: AuditEntry) {
+  if (entry.action === 'panel.synced') return syncResult(entry.detail)
   if (entry.action === 'admin.created' && entry.detail === 'web') return '网页安装向导'
   if (entry.action === 'admin.created' && entry.detail === 'cli') return '命令行'
   if (entry.action.startsWith('ticket.')) return entry.detail === 'staff' ? '客服操作' : '用户操作'

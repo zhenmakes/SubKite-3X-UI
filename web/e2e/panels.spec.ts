@@ -5,6 +5,7 @@
 // Anthropic, PBC or any other Excluded Party.  There is NO WARRANTY.
 
 import { adminURL } from './portals'
+import { goToAdminView } from './admin-nav'
 import { expect, test, type Page } from '@playwright/test'
 import { randomUUID } from 'node:crypto'
 import type { Panel, PanelInput } from '../src/api/client'
@@ -30,7 +31,7 @@ async function admin(page: Page) {
     return route.fulfill({json: []})
   })
   await page.goto('/admin')
-  await page.getByRole('button', {name: '面板管理'}).click()
+  await goToAdminView(page, '面板管理')
 }
 
 test('添加面板后手动测试、停用、移除，敏感输入不回填', async ({page}) => {

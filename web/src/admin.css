@@ -7,22 +7,6 @@ Anthropic, PBC or any other Excluded Party.  There is NO WARRANTY.
 */
 
 @layer components {
-  .admin-tabs {
-    display: flex; align-items: stretch; justify-content: space-between; gap: 8px; border-bottom: 1px solid var(--border);
-    margin: -6px 0 22px;
-  }
-  .admin-tabs button {
-    position: relative; display: inline-flex; align-items: center; justify-content: center; gap: 7px;
-    min-height: 44px; padding-inline: 2px; color: var(--muted); font-size: 14px; font-weight: 500;
-    white-space: nowrap;
-  }
-  .admin-tabs button[aria-pressed=true], .admin-tabs button:hover { color: var(--text) }
-  .admin-tabs button[aria-pressed=true]::after {
-    content: ""; position: absolute; bottom: -1px; inset-inline: 0; height: 2px;
-    background: var(--brand-bright); border-radius: 4px;
-  }
-  .admin-tabs button[aria-pressed=true] svg { color: var(--accent) }
-
   .overview {
     --pad: clamp(16px, 2cqi, 24px);
     display: grid; grid-template-columns: minmax(0, 1fr); gap: 18px;
@@ -145,35 +129,12 @@ Anthropic, PBC or any other Excluded Party.  There is NO WARRANTY.
     .line-catalog .records .actions { gap: 9px }
     .line-catalog .line-remove { width: 26px; height: 34px }
   }
-  @container account (max-width: 1010px) {
-    .admin-tabs { gap: 5px }
-    .admin-tabs button { font-size: 13px; padding-inline: 0; gap: 5px }
-  }
-  @container account (max-width: 860px) {
-    .admin-tabs {
-      display: grid; grid-template-columns: repeat(12, minmax(0,1fr)); gap: 3px; padding: 4px;
-      margin-bottom: 14px; border-radius: 9px; border: 1px solid var(--border); background: var(--panel);
-    }
-    .admin-tabs button { min-height: 36px; border-radius: 6px; grid-column: span 2 }
-    .admin-tabs button:nth-child(7) { grid-column: 2 / span 2 }
-    .admin-tabs button[aria-pressed=true] { color: var(--accent); background: var(--tint) }
-    .admin-tabs button[aria-pressed=true]::after { display: none }
-  }
   @container account (max-width: 620px) {
     .metrics { grid-template-columns: repeat(2, minmax(0, 1fr)) }
     .metrics button:nth-child(3) { border-left: 0 }
     .metrics button:nth-child(n+3) { border-top: 1px solid var(--border) }
     .metrics strong { margin-block: 7px 3px }
     .overview, .overview-grid { gap: 12px }
-  }
-  @container account (max-width: 510px) {
-    .admin-tabs { grid-template-columns: repeat(8, minmax(0,1fr)) }
-    .admin-tabs button:nth-child(7) { grid-column: span 2 }
-    .admin-tabs button:nth-child(9) { grid-column: 2 / span 2 }
-  }
-  @container account (max-width: 368px) {
-    .admin-tabs button svg { display: none }
-    .admin-tabs button { font-size: clamp(12px, 3.5cqi, 13px) }
   }
   @container account (max-width: 425px) {
     .table-tools:has(.btn) span { position: absolute; width: 1px; clip-path: inset(50%); overflow: hidden }

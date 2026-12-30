@@ -5,6 +5,7 @@
 // Anthropic, PBC or any other Excluded Party.  There is NO WARRANTY.
 
 import { adminURL } from './portals'
+import { goToAdminView, openAdminMenu } from './admin-nav'
 import { expect, test, type Page } from '@playwright/test'
 import type { AdminLine, AdminPlan, LineInput, Subscription } from '../src/api/client'
 
@@ -40,7 +41,7 @@ async function layout(page: Page, widths: number[]) {
   for (const width of widths) {
     await page.setViewportSize({width, height: 830})
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth &&
-      [...document.querySelectorAll('[role=dialog], .admin-tabs')].every(el => el.scrollWidth <= el.clientWidth)),
+      [...document.querySelectorAll('[role=dialog], .staff-sidebar nav')].every(el => el.scrollWidth <= el.clientWidth)),
     '页面宽度 ' + width).toBe(true)
   }
 }
@@ -69,7 +70,7 @@ test('登记线路映射、解绑、启停与确认移除，不请求远端连�
   await page.goto(adminURL + '/admin')
   const button = (name: string) => page.getByRole('button', {name, exact: true})
   const field = (name: string) => page.getByLabel(name, {exact: true})
-  await button('线路管理').press('Enter')
+  await goToAdminView(page, '线路管理', true)
   await expect(page.getByRole('heading', {name: '新建首条线路'})).toBeVisible()
   await button('新建线路').press('Enter')
   await expect(field('线路代码')).toBeFocused()
@@ -123,15 +124,19 @@ test('线路列表显示引用，禁止停用在售线路与移除引用，版�
     return route.fulfill({status: 409, json: {code: 'line_conflict', message: '线路已更新'}})
   })
   await page.goto(adminURL + '/admin')
-  await page.getByRole('button', {name: '线路管理'}).click()
+  await goToAdminView(page, '线路管理')
   const row = page.getByRole('row').filter({hasText: line.code})
   await expect(row.getByRole('button', {name: '停用'})).toBeDisabled()
   await expect(row.getByRole('button', {name: '移除线路'})).toBeDisabled()
   await row.getByText('1 个套餐 · 1 在售').press('Enter')
   await expect(row.getByText(/月度体验/)).toBeVisible()
   await layout(page, [1440, 1200, 1140, 1090, 1040, 1000, 881, 850, 741, 650, 550, 390, 320])
+  await openAdminMenu(page)
   await page.getByRole('button', {name: '外观主题'}).click()
   await page.getByRole('menuitemradio', {name: '浅色'}).click()
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'light')
+  await page.keyboard.press('Escape')
+  await expect(page.getByRole('dialog')).toBeHidden()
   await layout(page, [320, 390, 1024, 1440])
   await page.getByRole('searchbox').fill(line.code)
   await row.getByRole('button', {name: '编辑'}).click()
@@ -163,7 +168,7 @@ test('新建套餐按默认顺序选线，键盘调整顺序，替换停用线�
   })
   await page.goto(adminURL + '/admin')
   const button = (name: string) => page.getByRole('button', {name, exact: true})
-  await button('套餐管理').click()
+  await goToAdminView(page, '套餐管理')
   await expect(button('上架')).toBeDisabled()
   await button('新建套餐').click()
   const dialog = page.getByRole('dialog')

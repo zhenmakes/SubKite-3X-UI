@@ -59,13 +59,15 @@ SMTP 模式支持 `starttls` 和 `tls`。保存只校验配置，不执行连接
 
 | 接口 | 请求与结果 |
 | --- | --- |
-| `GET /api/admin/panels` | 返回本地记录及最近一次检查结果。读取列表不会触发远端请求 |
+| `GET /api/admin/panels` | 返回本地记录、最近一次检查结果与可选的同步摘要 `inventory`。读取列表不会触发远端请求 |
 | `POST /api/admin/panels` | 提交唯一的 `name`、完整的 `baseUrl`、`token`、`enabled`、`revision: 0` 和 `reason`，创建一条本地记录 |
 | `POST /api/admin/panels/{id}` | 提交 `name`、`enabled`、当前 `revision` 和 `reason`。省略或留空 `baseUrl`、`token` 可保留原值。可单独轮换令牌，提交新地址时必须同时提交令牌 |
 | `POST /api/admin/panels/{id}/check` | 提交当前 `revision`。仅对已启用的记录执行只读检查，返回更新后的 `Panel` |
+| `POST /api/admin/panels/{id}/sync` | 提交当前 `revision`。仅对已启用的记录手动同步节点和入站。返回更新后的 `Panel`，用 `inventory.status` 判断结果 |
+| `GET /api/admin/panels/{id}/inventory` | 读取本地快照，返回 `panelId`、面板当前 `revision`、远程节点 `nodes` 和全部入站 `inbounds`。无成功快照时两个数组均为空 |
 | `POST /api/admin/panels/{id}/remove` | 提交当前 `revision` 和 `reason`，删除本地记录，不操作远端服务 |
 
-名称限 1 至 48 字，操作原因限 2 至 300 字。每次记录检查结果都会更新修订号，包括检查失败的情况。后续操作请使用响应中的新 `revision`。遇到修订冲突时，重新读取列表并核对差异。
+名称限 1 至 48 字，操作原因限 2 至 300 字。检查和同步使用同一面板修订号。只要结果已记录，成功或失败都会递增 `revision`。后续操作请使用响应中的新值。收到 `409 panel_conflict` 时重新读取列表并核对差异。面板已停用时返回 `409 panel_disabled`。同一面板有检查或同步正在进行时，重复发起会收到 `429 panel_busy`。
 
 **检查结果**　HTTP 200 表示已取得检查结果。请读取 `checkStatus` 判断是否成功。`online` 表示主控返回了有效状态，仍需单独查看 `snapshot.xrayState`。线路连通性和订阅交付情况不在检查范围内。`checkedAt` 使用 UTC，`latencyMs` 表示本次检查耗时。快照中缺失的数值用 `-1` 表示。
 
@@ -78,9 +80,22 @@ SMTP 模式支持 `starttls` 和 `tls`。保存只校验配置，不执行连接
 | `invalid` | 未取得有效的主控状态 |
 | `key_error` | 无法读取加密配置，检查原应用密钥或重新填写完整地址与令牌 |
 
+### 资源同步
+
+`POST /api/admin/panels/{id}/sync` 返回 HTTP 200 表示已记录本次尝试。只有 `inventory.status` 为 `ready` 时才会同时替换两份列表，包括同步成功但资源为零的情况。检查连接的 `checkStatus` 与同步结果相互独立。
+
+- `attemptedAt` 和 `syncedAt` 分别表示最近尝试时间与最近成功时间，均为 UTC。若从未成功同步，`syncedAt` 为空字符串。`nodeCount` 和 `inboundCount` 分别为最近成功同步的远程节点数与全部入站数。
+- `denied`、`timeout`、`tls`、`blocked`、`unreachable`、`key_error` 的含义同上。任一列表格式异常、编号重复或超限会返回 `invalid`。两次上游 GET 共用 7 秒。节点响应上限为 256 KiB 和 512 条，入站响应上限为 4 MiB 和 2048 条。
+- 同步失败保留上次成功的快照和数量，所有入站均标记为不可选。更换地址或令牌、切换启用状态后，检查结果、同步摘要和清单一起清空。仅修改显示名称会保留快照。
+- `nodeId` 为 0 表示主控本机，为 -1 表示无法确认所属远程节点。正数引用的节点也可能已不存在。只有面板启用、最近同步成功、入站启用且属于本机或已启用节点时，`selectable` 才为真。节点的 `online`、`offline`、`unknown` 仅用于展示。线路占用情况在保存时另行校验。
+
 ## 线路和套餐
 
 管理员通过 `GET /api/admin/lines` 查询线路、已关联的面板名以及引用该线路的套餐数。用 `POST /api/admin/lines` 创建线路，`POST /api/admin/lines/{code}` 更新，`POST /api/admin/lines/{code}/remove` 移除。写入携带操作原因与修订号，新建时传 0。线路代码创建后不可更改。不关联面板时将 `panelId` 和 `inboundId` 分别设为空字符串和 0。关联仅记录映射，不触发面板写入。
+
+新增或变更映射时，从 `GET /api/admin/panels/{id}/inventory` 选择可用入站，提交 `panelId`、`inboundId` 和 `panelRevision`。其中 `panelRevision` 取自清单的 `revision`，线路自身的 `revision` 仍需单独提交。只有启用且还没有同步摘要的面板才兼容手填入站 ID，此时省略 `panelRevision`。保持原映射或解除关联也无需提交该字段。
+
+清单修订号过期或缺少必填的 `panelRevision` 时返回 `409 line_conflict`，请重新载入并选择。入站不可用时返回 `409 invalid_binding`。客户端不应丢弃修订号后将旧快照中的选项改作手填值。同步本身不会改写旧线路。
 
 套餐写入接口接受按展示顺序排列的 `lineCodes`，需包含 1 至 16 个不重复的代码。编辑时省略该字段会保留既有选择。旧客户端创建套餐时省略该字段会尝试使用初始线路。线路变更会递增关联套餐的修订号。收到 409 后请重新读取目录并核对变更。公开套餐仅返回线路名称，用户订单和订阅只返回下单时保存的线路代码、名称和当前交付进度。
 

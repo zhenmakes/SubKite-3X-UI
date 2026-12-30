@@ -9,6 +9,7 @@ import { randomUUID } from 'node:crypto'
 import type { Order, Subscription, UsageInput } from '../src/api/client'
 import { expectApi } from './api-check'
 import { adminURL, userURL } from './portals'
+import { goToAdminView } from './admin-nav'
 
 function button(page: Page, name: string) {
   return page.getByRole('button', {name, exact: true})
@@ -40,7 +41,7 @@ test('管理员模拟累计流量采集，回退整批不计，耗尽提醒后�
     await expect(buyer.getByText('模拟用量尚未采集')).toBeVisible()
     await expect(button(buyer, '录入用量')).toHaveCount(0)
     await page.goto(adminURL + '/admin')
-    await button(page, '订阅管理').click()
+    await goToAdminView(page, '订阅管理')
     await page.getByRole('searchbox').fill(subscriptionId)
     const row = page.getByRole('row').filter({hasText: subscriptionId})
     const open = () => row.getByRole('button', {name: '录入用量'}).click()
@@ -92,7 +93,7 @@ test('管理员模拟累计流量采集，回退整批不计，耗尽提醒后�
     await buyer.getByRole('link', {name: '查看我的订阅'}).click()
     await expect(button(buyer, '获取订阅链接')).toBeVisible()
     expect(await current()).toMatchObject({status: 'active', usedBytes: initial.totalBytes, usageCounters: exhausted.usageCounters})
-    await button(page, '审计日志').click()
+    await goToAdminView(page, '审计日志')
     await page.getByRole('searchbox').fill(reason)
     const audit = page.getByRole('row').filter({hasText: reason})
     await expect(audit.getByText('模拟计数回退')).toHaveCount(1)
@@ -153,9 +154,9 @@ test('模拟计量精确回填，按原参数重试，冲突后核对，未交�
     await page.setViewportSize({width, height: 840})
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), '宽度 ' + width).toBe(true)
   }
-  await expect(page.getByRole('link', {name: '运营管理'})).toHaveCount(0)
+  await expect(page.getByRole('link', {name: '订阅管理'})).toHaveCount(0)
   await page.goto(adminURL + '/admin')
-  await button(page, '订阅管理').click()
+  await goToAdminView(page, '订阅管理')
   const open = button(page, '录入用量')
   await expect(open).toHaveCount(1)
   await open.press('Enter')

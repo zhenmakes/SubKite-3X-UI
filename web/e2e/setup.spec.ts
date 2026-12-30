@@ -5,6 +5,7 @@
 // Anthropic, PBC or any other Excluded Party.  There is NO WARRANTY.
 
 import { adminURL } from './portals'
+import { goToAdminView } from './admin-nav'
 import { expect, test, type Page } from '@playwright/test'
 import { randomUUID } from 'node:crypto'
 import type { components } from '../src/api/schema'
@@ -79,11 +80,13 @@ test('首次安装校验密码，自动进入后台，刷新后不再显示向�
   await confirm.fill(password)
   await confirm.press('Enter')
   await expect(page).toHaveURL(/\/admin$/)
-  await expect(page.getByRole('button', {name: '运营总览'})).toBeVisible()
+  const overview = page.getByRole('link', {name: '运营总览', exact: true})
+  await expect(overview).toHaveAttribute('aria-current', 'page')
   await page.reload()
-  await expect(page.getByRole('button', {name: '运营总览'})).toBeVisible()
+  await expect(overview).toHaveAttribute('aria-current', 'page')
+  await expect(page.getByRole('heading', {name: '运营总览', level: 1})).toBeVisible()
   await expect(page.getByLabel('管理员邮箱')).toHaveCount(0)
-  await page.getByRole('button', {name: '审计日志'}).click()
+  await goToAdminView(page, '审计日志')
   await expect(page.getByText('网页安装向导').first()).toBeVisible()
   expect(posts).toBe(1)
 })

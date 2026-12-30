@@ -30,7 +30,7 @@ func panelResponse(w http.ResponseWriter, data any, err error) {
 	case errors.Is(err, panels.ErrKey):
 		problem(w, 409, "panel_key_error", "无法读取原凭据，请检查应用密钥或同时重新填写地址与令牌")
 	case errors.Is(err, panels.ErrBusy):
-		problem(w, 429, "panel_busy", "已有检查正在执行，请稍后刷新")
+		problem(w, 429, "panel_busy", "正在测试连接或同步资源，请稍后刷新")
 	default:
 		respond(w, data, err)
 	}
@@ -80,4 +80,18 @@ func (a *API) RemovePanel(w http.ResponseWriter, r *http.Request, id string) {
 	}
 	err := a.panels.Remove(r.Context(), viewer(r).ID, id, body)
 	panelResponse(w, contract.Message{Message: "已移除本地面板记录"}, err)
+}
+
+func (a *API) GetPanelInventory(w http.ResponseWriter, r *http.Request, id string) {
+	inventory, err := a.panels.Inventory(r.Context(), id)
+	panelResponse(w, inventory, err)
+}
+
+func (a *API) SyncPanel(w http.ResponseWriter, r *http.Request, id string) {
+	var body contract.PanelCheck
+	if !readJSON(w, r, &body) {
+		return
+	}
+	p, err := a.panels.Sync(r.Context(), viewer(r).ID, id, body.Revision)
+	panelResponse(w, p, err)
 }

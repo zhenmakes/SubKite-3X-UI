@@ -28,8 +28,8 @@ SubKite 是一套自托管的订阅管理系统。用户可以选购套餐、查
 | 付款核对 | 按订单和状态筛选异常模拟回执，逐笔核对与模拟退回，保留原有订阅权益 |
 | 运营后台 | 运营总览、客服授权、用户禁用与恢复、套餐编辑与上下架、订阅暂停与恢复、按操作类型和日期查询审计历史 |
 | 系统设置 | 站点名称与 Logo、自助注册开关、暂停与恢复下单、SMTP 配置校验与保存（暂不发送邮件） |
-| 面板管理 | 登记多个 3X-UI 主控，手动检查连接，查看最近一次检查时间和状态快照 |
-| 线路管理 | 维护模拟线路，可选登记主控与入站。每个套餐可选择 1 至 16 条线路并调整顺序 |
+| 面板管理 | 登记多个 3X-UI 主控，手动测试连接、同步远程节点和入站，查看本地快照 |
+| 线路管理 | 维护模拟线路，可从已同步的清单选择入站。每个套餐可选择 1 至 16 条线路并调整顺序 |
 | 交付管理 | 逐条跟踪交付进度、失败重试与人工补单 |
 
 新购订单保存下单时的价格、期限、额度和线路顺序。即使运营人员后来调整了套餐，已有订单仍按原约定交付，续费和加购流量也沿用原订阅的线路。付款确认和交付任务在同一笔数据库事务中提交。重复的付款通知或交付重试不会重复增加订阅权益。
@@ -59,7 +59,7 @@ docker compose ps
 2. 按安装向导创建首位管理员，完成后自动登录后台。已有管理员的数据库会跳过向导。升级后，原管理员需在后台重新登录。
 3. 使用预置套餐，或在[线路管理](deploy/README.md#线路管理)中新建模拟线路，再到「套餐管理」中选线并上架。另开[用户中心](http://localhost:8080/)注册普通测试账号，体验购买、模拟支付与订阅交付。无需退出后台。
 4. 管理员可在[系统设置](deploy/README.md#系统设置)中调整站点信息和注册开关，无需修改 `.env`。
-5. 如有获授权的 3X-UI 测试主控，可在[面板管理](deploy/README.md#面板管理)中登记。只有手动检查才会向主控发送只读请求。模拟购买和交付无需配置主控。
+5. 如有获授权的 3X-UI 测试主控，可在[面板管理](deploy/README.md#面板管理)中登记。仅点击「测试连接」或「同步资源」时会向主控发送只读请求。查看清单和选择入站使用本地快照。模拟购买和交付无需配置主控。
 
 所有部署方式共用 [compose.yaml](compose.yaml)。用户中心使用 `WEB_PORT`、`WEB_URL`，兼容旧的 `APP_PORT`、`APP_URL`。管理后台单独使用 `ADMIN_PORT`、`ADMIN_URL`，首次安装限制以管理端地址为准。可参考 [.env.example](.env.example) 配置可选的 `.env`。请勿提交实际环境配置、凭据或数据库文件。
 
@@ -111,8 +111,8 @@ Each portal requires its own sign-in. Support staff can use the same account in 
 | Payment review | Filter unusual demo receipts by order and status, investigate and simulate returns without changing existing entitlements |
 | Administration | Dashboard, support access controls, account suspension and reactivation, plan editing and publication, subscription controls, searchable audit history by action and date |
 | System settings | Site name and logo, self-registration controls, pause or resume new orders, SMTP configuration and validation (email delivery is not yet available) |
-| Panel management | Register multiple 3X-UI panels, check connections manually, and view the latest check time and status snapshot |
-| Line management | Manage simulated lines, optionally record panel and inbound mappings, and select and order 1 to 16 lines per plan |
+| Panel management | Register multiple 3X-UI panels, test connections, manually sync remote nodes and inbounds, and view local snapshots |
+| Line management | Manage simulated lines, optionally select inbounds from a synced inventory, and order 1 to 16 lines per plan |
 | Fulfillment | Track progress for each line, retry failed tasks automatically, and recover orders manually |
 
 Each new purchase records the price, term, allowance, and ordered list of lines at checkout. Later plan changes leave existing orders intact. Renewals and top-ups keep the original subscription’s lines. Payment confirmation and the fulfillment job commit in one database transaction. Duplicate payment notifications and retries do not grant the same entitlement twice.
@@ -142,7 +142,7 @@ docker compose ps
 2. Create the first administrator in the setup wizard. The wizard signs you in to the staff portal. Databases with an existing administrator skip this step. After upgrading, existing administrators must sign in again on the staff portal.
 3. Use the sample plan or add simulated lines in [Line management](deploy/README.md#线路管理), then select them in the plan editor and publish the plan. Open the [customer portal](http://localhost:8080/) in another tab and register a separate test account to try checkout, simulated payments, and fulfillment. You can stay signed in to the staff portal.
 4. Administrators can change the site name, logo, and registration policy in [System settings](deploy/README.md#系统设置) without editing `.env`.
-5. If you have permission to use a 3X-UI test panel, add it in [Panel management](deploy/README.md#面板管理). Only a manual check sends a read-only request to the panel. Simulated checkout and fulfillment work without a panel.
+5. If you have permission to use a 3X-UI test panel, add it in [Panel management](deploy/README.md#面板管理). Only manual connection tests and resource syncs send read-only requests to the panel. Viewing the inventory and selecting inbounds use the local snapshot. Simulated checkout and fulfillment work without a panel.
 
 All deployment options use [compose.yaml](compose.yaml). Set `WEB_PORT` and `WEB_URL` for the customer portal. The legacy names `APP_PORT` and `APP_URL` still work. The staff portal uses `ADMIN_PORT` and `ADMIN_URL`. Its address determines the local access rules for setup. Use [.env.example](.env.example) as a template for an optional `.env` file. Keep environment files, credentials, and databases out of version control.
 

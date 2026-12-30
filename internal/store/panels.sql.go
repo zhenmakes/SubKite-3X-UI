@@ -7,26 +7,37 @@ package store
 
 import (
 	"context"
+	"database/sql"
 )
+
+const clearPanelResources = `-- name: ClearPanelResources :exec
+DELETE FROM panel_inventories WHERE panel_id=$1
+`
+
+func (q *Queries) ClearPanelResources(ctx context.Context, panelID string) error {
+	_, err := q.db.ExecContext(ctx, clearPanelResources, panelID)
+	return err
+}
 
 const editPanel = `-- name: EditPanel :one
 UPDATE managed_panels SET name=$1, origin=$2, has_base_path=$3, credentials=$4, enabled=$5,
-    check_status=$6, checked_at=$7, latency_ms=$8, snapshot=$9, revision=revision+1
-WHERE id=$10 AND revision=$11 RETURNING id, name, origin, has_base_path, credentials, enabled, revision, check_status, checked_at, latency_ms, snapshot
+    check_status=$6, checked_at=$7, latency_ms=$8, snapshot=$9, inventory_summary=$10, revision=revision+1
+WHERE id=$11 AND revision=$12 RETURNING id, name, origin, has_base_path, credentials, enabled, revision, check_status, checked_at, latency_ms, snapshot, inventory_summary
 `
 
 type EditPanelParams struct {
-	Name        string
-	Origin      string
-	HasBasePath bool
-	Credentials []byte
-	Enabled     bool
-	CheckStatus string
-	CheckedAt   string
-	LatencyMs   int32
-	Snapshot    string
-	ID          string
-	Revision    int32
+	Name             string
+	Origin           string
+	HasBasePath      bool
+	Credentials      []byte
+	Enabled          bool
+	CheckStatus      string
+	CheckedAt        string
+	LatencyMs        int32
+	Snapshot         string
+	InventorySummary string
+	ID               string
+	Revision         int32
 }
 
 func (q *Queries) EditPanel(ctx context.Context, arg EditPanelParams) (ManagedPanel, error) {
@@ -40,6 +51,7 @@ func (q *Queries) EditPanel(ctx context.Context, arg EditPanelParams) (ManagedPa
 		arg.CheckedAt,
 		arg.LatencyMs,
 		arg.Snapshot,
+		arg.InventorySummary,
 		arg.ID,
 		arg.Revision,
 	)
@@ -56,12 +68,13 @@ func (q *Queries) EditPanel(ctx context.Context, arg EditPanelParams) (ManagedPa
 		&i.CheckedAt,
 		&i.LatencyMs,
 		&i.Snapshot,
+		&i.InventorySummary,
 	)
 	return i, err
 }
 
 const getPanel = `-- name: GetPanel :one
-SELECT id, name, origin, has_base_path, credentials, enabled, revision, check_status, checked_at, latency_ms, snapshot FROM managed_panels WHERE id = $1
+SELECT id, name, origin, has_base_path, credentials, enabled, revision, check_status, checked_at, latency_ms, snapshot, inventory_summary FROM managed_panels WHERE id = $1
 `
 
 func (q *Queries) GetPanel(ctx context.Context, id string) (ManagedPanel, error) {
@@ -79,13 +92,39 @@ func (q *Queries) GetPanel(ctx context.Context, id string) (ManagedPanel, error)
 		&i.CheckedAt,
 		&i.LatencyMs,
 		&i.Snapshot,
+		&i.InventorySummary,
+	)
+	return i, err
+}
+
+const getPanelResources = `-- name: GetPanelResources :one
+SELECT p.enabled, p.revision, p.inventory_summary, i.resources
+FROM managed_panels p LEFT JOIN panel_inventories i ON i.panel_id=p.id
+WHERE p.id=$1
+`
+
+type GetPanelResourcesRow struct {
+	Enabled          bool
+	Revision         int32
+	InventorySummary string
+	Resources        sql.NullString
+}
+
+func (q *Queries) GetPanelResources(ctx context.Context, id string) (GetPanelResourcesRow, error) {
+	row := q.db.QueryRowContext(ctx, getPanelResources, id)
+	var i GetPanelResourcesRow
+	err := row.Scan(
+		&i.Enabled,
+		&i.Revision,
+		&i.InventorySummary,
+		&i.Resources,
 	)
 	return i, err
 }
 
 const insertPanel = `-- name: InsertPanel :one
 INSERT INTO managed_panels(id,name,origin,has_base_path,credentials,enabled)
-VALUES ($1,$2,$3,$4,$5,$6) ON CONFLICT (name) DO NOTHING RETURNING id, name, origin, has_base_path, credentials, enabled, revision, check_status, checked_at, latency_ms, snapshot
+VALUES ($1,$2,$3,$4,$5,$6) ON CONFLICT (name) DO NOTHING RETURNING id, name, origin, has_base_path, credentials, enabled, revision, check_status, checked_at, latency_ms, snapshot, inventory_summary
 `
 
 type InsertPanelParams struct {
@@ -119,12 +158,13 @@ func (q *Queries) InsertPanel(ctx context.Context, arg InsertPanelParams) (Manag
 		&i.CheckedAt,
 		&i.LatencyMs,
 		&i.Snapshot,
+		&i.InventorySummary,
 	)
 	return i, err
 }
 
 const panels = `-- name: Panels :many
-SELECT id, name, origin, has_base_path, credentials, enabled, revision, check_status, checked_at, latency_ms, snapshot FROM managed_panels ORDER BY name, id
+SELECT id, name, origin, has_base_path, credentials, enabled, revision, check_status, checked_at, latency_ms, snapshot, inventory_summary FROM managed_panels ORDER BY name, id
 `
 
 func (q *Queries) Panels(ctx context.Context) ([]ManagedPanel, error) {
@@ -148,6 +188,7 @@ func (q *Queries) Panels(ctx context.Context) ([]ManagedPanel, error) {
 			&i.CheckedAt,
 			&i.LatencyMs,
 			&i.Snapshot,
+			&i.InventorySummary,
 		); err != nil {
 			return nil, err
 		}
@@ -162,9 +203,24 @@ func (q *Queries) Panels(ctx context.Context) ([]ManagedPanel, error) {
 	return items, nil
 }
 
+const putPanelResources = `-- name: PutPanelResources :exec
+INSERT INTO panel_inventories(panel_id, resources) VALUES ($1,$2)
+ON CONFLICT(panel_id) DO UPDATE SET resources=excluded.resources
+`
+
+type PutPanelResourcesParams struct {
+	PanelID   string
+	Resources string
+}
+
+func (q *Queries) PutPanelResources(ctx context.Context, arg PutPanelResourcesParams) error {
+	_, err := q.db.ExecContext(ctx, putPanelResources, arg.PanelID, arg.Resources)
+	return err
+}
+
 const recordPanelCheck = `-- name: RecordPanelCheck :one
 UPDATE managed_panels SET check_status=$1, checked_at=$2, latency_ms=$3, snapshot=$4, revision=revision+1
-WHERE id=$5 AND revision=$6 AND enabled RETURNING id, name, origin, has_base_path, credentials, enabled, revision, check_status, checked_at, latency_ms, snapshot
+WHERE id=$5 AND revision=$6 AND enabled RETURNING id, name, origin, has_base_path, credentials, enabled, revision, check_status, checked_at, latency_ms, snapshot, inventory_summary
 `
 
 type RecordPanelCheckParams struct {
@@ -198,6 +254,38 @@ func (q *Queries) RecordPanelCheck(ctx context.Context, arg RecordPanelCheckPara
 		&i.CheckedAt,
 		&i.LatencyMs,
 		&i.Snapshot,
+		&i.InventorySummary,
+	)
+	return i, err
+}
+
+const recordPanelSync = `-- name: RecordPanelSync :one
+UPDATE managed_panels SET inventory_summary=$1, revision=revision+1
+WHERE id=$2 AND revision=$3 AND enabled RETURNING id, name, origin, has_base_path, credentials, enabled, revision, check_status, checked_at, latency_ms, snapshot, inventory_summary
+`
+
+type RecordPanelSyncParams struct {
+	InventorySummary string
+	ID               string
+	Revision         int32
+}
+
+func (q *Queries) RecordPanelSync(ctx context.Context, arg RecordPanelSyncParams) (ManagedPanel, error) {
+	row := q.db.QueryRowContext(ctx, recordPanelSync, arg.InventorySummary, arg.ID, arg.Revision)
+	var i ManagedPanel
+	err := row.Scan(
+		&i.ID,
+		&i.Name,
+		&i.Origin,
+		&i.HasBasePath,
+		&i.Credentials,
+		&i.Enabled,
+		&i.Revision,
+		&i.CheckStatus,
+		&i.CheckedAt,
+		&i.LatencyMs,
+		&i.Snapshot,
+		&i.InventorySummary,
 	)
 	return i, err
 }

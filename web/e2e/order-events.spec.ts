@@ -9,12 +9,13 @@ import { randomUUID } from 'node:crypto'
 import type { Order } from '../src/api/client'
 import { expectApi } from './api-check'
 import { adminURL, userURL } from './portals'
+import { goToAdminView } from './admin-nav'
 
 function timeline(page: Page) {
   return page.getByRole('dialog').getByRole('region', {name: '订单进度'})
 }
 
-test('订单进度在模拟支付和交付后自动更新，管理员从全部订单查看相同记录', async ({page, browser}) => {
+test('订单进度在模拟支付和交付后自动更新，管理员从订单管理查看相同记录', async ({page, browser}) => {
   const headers = {'X-Requested-With': 'XMLHttpRequest'}
   const data = {email: randomUUID() + '@example.test', password: randomUUID()}
   await expectApi('注册用户', page.request.post('/api/auth/register', {headers, data}))
@@ -37,7 +38,7 @@ test('订单进度在模拟支付和交付后自动更新，管理员从全部�
     const admin = await context.newPage()
     await expectApi('登录管理员', admin.request.post('/api/auth/login', {headers, data: {email, password}}))
     await admin.goto('/admin')
-    await admin.getByRole('button', {name: '全部订单'}).click()
+    await goToAdminView(admin, '订单管理')
     await admin.getByRole('searchbox').fill(id)
     await admin.getByRole('row').filter({hasText: id}).getByRole('button', {name: '查看进度'}).press('Enter')
     await expect(timeline(admin).locator('li span')).toHaveText(labels)
@@ -117,9 +118,9 @@ test('订单进度空态与错误可恢复，游标分页保留前页，用户�
   await expect(more).toHaveCount(0)
   expect(await page.getByRole('dialog').evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true)
   await page.keyboard.press('Escape')
-  await expect(page.getByRole('link', {name: '运营管理'})).toHaveCount(0)
+  await expect(page.getByRole('link', {name: '订单管理'})).toHaveCount(0)
   await page.goto(adminURL + '/admin')
-  await page.getByRole('button', {name: '全部订单'}).click()
+  await goToAdminView(page, '订单管理')
   await page.getByRole('button', {name: '查看进度'}).click()
   await expect(rows).toHaveCount(1)
   await expect(rows.first()).toContainText('订单已取消')

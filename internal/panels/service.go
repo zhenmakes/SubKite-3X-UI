@@ -5,7 +5,7 @@
 // Anthropic, PBC or any other Excluded Party.  There is NO WARRANTY.
 
 // Package panels manages read-only monitoring connections, independently
-// of the commerce delivery adapter. Only Check may contact a remote panel.
+// of the commerce delivery adapter. Only Check and Sync may contact a remote panel.
 package panels
 
 import (
@@ -29,6 +29,7 @@ import (
 
 type Reader interface {
 	Status(context.Context, string, string) (xui.Snapshot, error)
+	Inventory(context.Context, string, string) (xui.Inventory, error)
 }
 
 type Service struct {
@@ -62,6 +63,13 @@ func view(row store.ManagedPanel) (contract.Panel, error) {
 		ID: row.ID, Name: row.Name, Origin: row.Origin, HasBasePath: row.HasBasePath,
 		Enabled: row.Enabled, Revision: int(row.Revision), CheckStatus: contract.PanelCheckStatus(row.CheckStatus),
 		CheckedAt: row.CheckedAt, LatencyMs: int(row.LatencyMs),
+	}
+	if row.InventorySummary != "" {
+		var summary contract.PanelInventorySummary
+		if err := json.Unmarshal([]byte(row.InventorySummary), &summary); err != nil {
+			return contract.Panel{}, err
+		}
+		out.Inventory = &summary
 	}
 	if row.Snapshot != "" {
 		var snap contract.PanelSnapshot
@@ -129,19 +137,25 @@ func (s *Service) Save(ctx context.Context, actor, id string, in contract.PanelI
 			}
 		} else {
 			action = "updated"
-			if row.Enabled != *in.Enabled || value(in.Token) != "" {
+			reset := row.Enabled != *in.Enabled || value(in.Token) != ""
+			if reset {
 				row.CheckStatus, row.CheckedAt, row.LatencyMs, row.Snapshot = "unchecked", "", 0, ""
+				row.InventorySummary = ""
 			}
 			saved, err = q.EditPanel(ctx, store.EditPanelParams{
 				ID: id, Name: name, Origin: row.Origin, HasBasePath: row.HasBasePath, Credentials: row.Credentials,
 				Enabled: *in.Enabled, Revision: row.Revision, CheckStatus: row.CheckStatus,
-				CheckedAt: row.CheckedAt, LatencyMs: row.LatencyMs, Snapshot: row.Snapshot,
+				CheckedAt: row.CheckedAt, LatencyMs: row.LatencyMs, Snapshot: row.Snapshot, InventorySummary: row.InventorySummary,
 			})
 			if errors.Is(err, sql.ErrNoRows) {
 				return ErrConflict
 			}
 			if db.IsUniqueViolation(err) {
 				return ErrDuplicate
+			}
+			// Match Sync's lock order: panel first, then its resources.
+			if err == nil && reset {
+				err = q.ClearPanelResources(ctx, id)
 			}
 		}
 		if err != nil {
@@ -187,30 +201,46 @@ func (s *Service) Remove(ctx context.Context, actor, id string, in contract.Pane
 	})
 }
 
-// Bound outbound work without holding a database connection during DNS or TLS.
-func (s *Service) Check(ctx context.Context, actor, id string, revision int) (contract.Panel, error) {
-	if revision < 1 {
-		return contract.Panel{}, Invalid("请检查修订号")
+// Status checks and inventory syncs share one per-panel and global budget.
+// Never keep a transaction or a database connection open during network I/O.
+func (s *Service) beginRead(ctx context.Context, id string, revision int) (store.ManagedPanel, error) {
+	if revision < 1 || revision > 1<<31-1 {
+		return store.ManagedPanel{}, Invalid("请检查修订号")
 	}
 	s.mu.Lock()
 	if s.checking[id] || len(s.checking) >= 4 {
 		s.mu.Unlock()
-		return contract.Panel{}, ErrBusy
+		return store.ManagedPanel{}, ErrBusy
 	}
 	s.checking[id] = true
 	s.mu.Unlock()
-	defer func() { s.mu.Lock(); delete(s.checking, id); s.mu.Unlock() }()
-
 	row, err := store.New(s.pool).GetPanel(ctx, id)
+	if err == nil {
+		switch {
+		case int(row.Revision) != revision:
+			err = ErrConflict
+		case !row.Enabled:
+			err = ErrDisabled
+		}
+	}
+	if err != nil {
+		s.endRead(id)
+	}
+	return row, err
+}
+
+func (s *Service) endRead(id string) {
+	s.mu.Lock()
+	delete(s.checking, id)
+	s.mu.Unlock()
+}
+
+func (s *Service) Check(ctx context.Context, actor, id string, revision int) (contract.Panel, error) {
+	row, err := s.beginRead(ctx, id, revision)
 	if err != nil {
 		return contract.Panel{}, err
 	}
-	if int(row.Revision) != revision {
-		return contract.Panel{}, ErrConflict
-	}
-	if !row.Enabled {
-		return contract.Panel{}, ErrDisabled
-	}
+	defer s.endRead(id)
 	start := time.Now()
 	update := store.RecordPanelCheckParams{ID: id, Revision: row.Revision, CheckStatus: "key_error"}
 	if c, err := s.open(row); err == nil {

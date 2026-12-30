@@ -17,6 +17,7 @@ import (
 	"subkite.local/subscriptions/internal/commerce"
 	"subkite.local/subscriptions/internal/contract"
 	"subkite.local/subscriptions/internal/lines"
+	"subkite.local/subscriptions/internal/panels"
 )
 
 var (
@@ -52,6 +53,10 @@ func lineResponse(w http.ResponseWriter, data any, err error) {
 	switch {
 	case errors.Is(err, commerce.ErrConflict), errors.Is(err, sql.ErrNoRows):
 		problem(w, 409, "line_conflict", "线路已变更或移除，请刷新后重试")
+	case errors.Is(err, panels.ErrConflict):
+		problem(w, 409, "line_conflict", "主控资源已变更，请重新载入并选择入站")
+	case errors.Is(err, panels.ErrDisabled), errors.Is(err, panels.ErrInbound):
+		problem(w, 409, "invalid_binding", "入站不可用，请检查主控、节点和入站的启用状态并重新同步")
 	case errors.Is(err, errPanelMissing):
 		problem(w, 409, "panel_missing", "关联面板已移除，请重新选择")
 	case errors.Is(err, errLineInUse):
@@ -87,7 +92,8 @@ func (a *API) saveLine(w http.ResponseWriter, r *http.Request, code string) {
 		problem(w, 400, "invalid_line", "请检查线路代码、名称、启用状态和修订号")
 		return
 	}
-	if body.PanelID == nil || body.InboundID == nil || !lines.ValidBinding(*body.PanelID, *body.InboundID) {
+	if body.PanelID == nil || body.InboundID == nil || !lines.ValidBinding(*body.PanelID, *body.InboundID) ||
+		(body.PanelRevision != nil && (*body.PanelID == "" || *body.PanelRevision < 1 || *body.PanelRevision > 1<<31-1)) {
 		problem(w, 400, "invalid_binding", "请选择面板并填写有效入站编号，或同时清空映射")
 		return
 	}
@@ -97,25 +103,12 @@ func (a *API) saveLine(w http.ResponseWriter, r *http.Request, code string) {
 		if err := a.lockCatalog(ctx, tx); err != nil {
 			return err
 		}
-		if *body.PanelID != "" {
-			var id string
-			err := tx.QueryRowContext(ctx, a.pool.ForUpdate("SELECT id FROM managed_panels WHERE id=$1"), *body.PanelID).Scan(&id)
-			if errors.Is(err, sql.ErrNoRows) {
-				return errPanelMissing
-			}
+		var prev contract.AdminLine
+		var err error
+		if code != "" {
+			prev, err = scanLine(tx.QueryRowContext(ctx, lineQuery+" WHERE l.code=$1", code))
 			if err != nil {
 				return err
-			}
-		}
-		var err error
-		action := "line.created"
-		if code == "" {
-			_, err = tx.ExecContext(ctx, `INSERT INTO service_lines(code,name,enabled,panel_id,inbound_id)
-       VALUES ($1,$2,$3,NULLIF($4,''),NULLIF($5,0))`, body.Code, body.Name, *body.Enabled, *body.PanelID, *body.InboundID)
-		} else {
-			prev, e := scanLine(tx.QueryRowContext(ctx, lineQuery+" WHERE l.code=$1", code))
-			if e != nil {
-				return e
 			}
 			if prev.Revision != *body.Revision {
 				return commerce.ErrConflict
@@ -127,6 +120,25 @@ func (a *API) saveLine(w http.ResponseWriter, r *http.Request, code string) {
 				saved = prev
 				return nil
 			}
+		}
+		if *body.PanelID != "" && (prev.PanelID != *body.PanelID || prev.InboundID != *body.InboundID) {
+			var id string
+			err := tx.QueryRowContext(ctx, a.pool.ForUpdate("SELECT id FROM managed_panels WHERE id=$1"), *body.PanelID).Scan(&id)
+			if errors.Is(err, sql.ErrNoRows) {
+				return errPanelMissing
+			}
+			if err != nil {
+				return err
+			}
+			if err := panels.ValidateBinding(ctx, tx, id, *body.InboundID, body.PanelRevision); err != nil {
+				return err
+			}
+		}
+		action := "line.created"
+		if code == "" {
+			_, err = tx.ExecContext(ctx, `INSERT INTO service_lines(code,name,enabled,panel_id,inbound_id)
+       VALUES ($1,$2,$3,NULLIF($4,''),NULLIF($5,0))`, body.Code, body.Name, *body.Enabled, *body.PanelID, *body.InboundID)
+		} else {
 			action = "line.updated"
 			_, err = tx.ExecContext(ctx, `UPDATE service_lines SET name=$2, enabled=$3, panel_id=NULLIF($4,''),inbound_id=NULLIF($5,0),
       revision=revision+1 WHERE code=$1`, code, body.Name, *body.Enabled, *body.PanelID, *body.InboundID)

@@ -5,6 +5,7 @@
 // Anthropic, PBC or any other Excluded Party.  There is NO WARRANTY.
 
 import { adminURL } from './portals'
+import { goToAdminView } from './admin-nav'
 import { expect, test } from '@playwright/test'
 import { randomUUID } from 'node:crypto'
 
@@ -25,7 +26,7 @@ test('后台显示数据库类型、禁用用户、恢复访问并查询审计',
     await page.setViewportSize({width, height: 840})
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
   }
-  await page.getByRole('button', {name:'用户管理'}).click()
+  await goToAdminView(page, '用户管理')
   await page.getByRole('searchbox').fill(target.email)
   const row = page.getByRole('row').filter({hasText: target.email})
   const dialog = page.getByRole('dialog')
@@ -42,7 +43,7 @@ test('后台显示数据库类型、禁用用户、恢复访问并查询审计',
     const login = await request.post('/api/auth/login', {headers, data: target})
     expect(login.status()).toBe(action === '禁用' ? 401 : 200)
   }
-  await page.getByRole('button', {name: '审计日志'}).click()
+  await goToAdminView(page, '审计日志')
   await page.getByRole('searchbox').fill(reason)
   await expect(page.getByRole('row').filter({hasText: reason})).toHaveCount(2)
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
@@ -55,7 +56,7 @@ test('套餐创建、修改和上下架，用户按套餐购买及续费', async
   const headers = {'X-Requested-With': 'XMLHttpRequest'}
   expect((await page.request.post(adminURL + '/api/auth/login', {headers, data: {email, password}})).ok()).toBe(true)
   await page.goto(adminURL + '/admin')
-  await page.getByRole('button', {name:'套餐管理'}).click()
+  await goToAdminView(page, '套餐管理')
   await page.getByRole('button', {name:'新建套餐'}).click()
   const name = '验收双线-' + randomUUID().slice(0, 8)
   const dialog = page.getByRole('dialog')

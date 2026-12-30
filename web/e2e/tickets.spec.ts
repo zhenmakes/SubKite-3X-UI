@@ -9,6 +9,7 @@ import { randomUUID } from 'node:crypto'
 import type { Order, Subscription, TicketDetail, TicketInput, TicketReply } from '../src/api/client'
 import { expectApi } from './api-check'
 import { adminURL } from './portals'
+import { goToAdminView } from './admin-nav'
 
 function button(page: Page, name: string) {
   return page.getByRole('button', {name, exact: true})
@@ -55,7 +56,7 @@ test('订单和订阅可发起工单，客服回复、结单后从通知查看�
     await expectApi('登录管理员', staff.request.post('/api/auth/login', {headers, data: {email, password}}))
     const admin = await staff.newPage()
     await admin.goto('/admin')
-    await button(admin, '工单管理').click()
+    await goToAdminView(admin, '工单管理')
     await button(admin, '待客服回复').click()
     await expect(admin.getByText(/待我回复\s*[1-9]/)).toBeVisible()
     await admin.getByRole('button', {name: subject}).click()

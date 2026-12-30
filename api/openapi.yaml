@@ -895,6 +895,44 @@ paths:
           $ref: '#/components/responses/PanelResponse'
         default:
           $ref: '#/components/responses/ApiError'
+  /api/admin/panels/{id}/inventory:
+    x-portal: staff
+    get:
+      operationId: GetPanelInventory
+      security:
+        - adminSession: []
+      summary: 只读本地最近一次成功同步的节点和入站，未成功同步时为空列表
+      parameters:
+        - $ref: '#/components/parameters/ResourceID'
+      responses:
+        '200':
+          description: 面板当前修订号及资源快照，同步失败后保留上次成功结果但不可新增绑定
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PanelInventory'
+        default:
+          $ref: '#/components/responses/ApiError'
+  /api/admin/panels/{id}/sync:
+    x-portal: staff
+    post:
+      operationId: SyncPanel
+      security:
+        - adminSession: []
+      summary: 手动只读同步节点和入站，结果以 inventory.status 为准
+      parameters:
+        - $ref: '#/components/parameters/ResourceID'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PanelCheck'
+      responses:
+        '200':
+          $ref: '#/components/responses/PanelResponse'
+        default:
+          $ref: '#/components/responses/ApiError'
   /api/admin/panels/{id}/remove:
     x-portal: staff
     post:
@@ -1346,6 +1384,7 @@ components:
         name: {type: string, minLength: 1, maxLength: 48}
         enabled: {type: boolean, x-go-type: '*bool'}
         panelId: {type: string, x-go-type: '*string', description: 未映射时传空字符串}
+        panelRevision: {type: integer, minimum: 1, description: 新增或更换已同步入站时必填，取资源清单返回的 revision}
         inboundId: {type: integer, minimum: 0, maximum: 2147483647, x-go-type: '*int', description: 未映射时传 0}
         revision: {type: integer, minimum: 0, x-go-type: '*int'}
         reason: {type: string, minLength: 2, maxLength: 300}
@@ -1381,6 +1420,57 @@ components:
         latencyMs: {type: integer, minimum: 0}
         snapshot:
           $ref: '#/components/schemas/PanelSnapshot'
+        inventory:
+          $ref: '#/components/schemas/PanelInventorySummary'
+    PanelInventorySummary:
+      type: object
+      description: 最近一次资源同步的结果。节点数和入站数取自最近成功的清单。
+      required: [status, attemptedAt, syncedAt, nodeCount, inboundCount]
+      properties:
+        status:
+          type: string
+          enum: [ready, denied, timeout, tls, blocked, unreachable, invalid, key_error]
+          x-enum-varnames: [InventoryReady, InventoryDenied, InventoryTimeout, InventoryTLS, InventoryBlocked, InventoryUnreachable, InventoryInvalid, InventoryKeyError]
+        attemptedAt: {type: string, description: 最近一次尝试的 UTC 时间}
+        syncedAt: {type: string, description: 最近一次成功的 UTC 时间，尚未成功时为空}
+        nodeCount: {type: integer, minimum: 0, description: 远程节点数}
+        inboundCount: {type: integer, minimum: 0, description: 主控与远端入站总数}
+    PanelInventory:
+      type: object
+      required: [panelId, revision, nodes, inbounds]
+      properties:
+        panelId: {type: string}
+        revision: {type: integer, minimum: 1, description: 关联面板当前修订号}
+        nodes:
+          type: array
+          items:
+            $ref: '#/components/schemas/PanelNode'
+        inbounds:
+          type: array
+          items:
+            $ref: '#/components/schemas/PanelInbound'
+    PanelNode:
+      type: object
+      required: [id, name, enabled, status]
+      properties:
+        id: {type: integer, minimum: 1}
+        name: {type: string}
+        enabled: {type: boolean}
+        status:
+          type: string
+          enum: [online, offline, unknown]
+          x-enum-varnames: [NodeOnline, NodeOffline, NodeUnknown]
+    PanelInbound:
+      type: object
+      required: [id, nodeId, remark, protocol, port, enabled, selectable]
+      properties:
+        id: {type: integer, minimum: 1, maximum: 2147483647}
+        nodeId: {type: integer, minimum: -1, description: 0 表示主控本机，-1 表示来源不明}
+        remark: {type: string}
+        protocol: {type: string}
+        port: {type: integer, minimum: 1, maximum: 65535}
+        enabled: {type: boolean}
+        selectable: {type: boolean, description: 资源可登记。占用情况与线路修订号在保存时另行检查。}
     PanelSnapshot:
       type: object
       description: 最近一次成功检查的状态，缺失数值为 -1

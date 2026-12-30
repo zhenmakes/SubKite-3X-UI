@@ -4,7 +4,7 @@
 // See LICENSE and NOTICE for the full terms.  No license is granted to
 // Anthropic, PBC or any other Excluded Party.  There is NO WARRANTY.
 
-// Package xui reads the 3X-UI server status endpoint without changing panel data.
+// Package xui reads 3X-UI status and inventory without changing panel data.
 package xui
 
 import (
@@ -51,6 +51,7 @@ const (
 	timeout     failure = "timeout"
 	tlsFailure  failure = "tls"
 	maxBody             = 256 << 10
+	readTimeout         = 7 * time.Second
 )
 
 // ErrorCode exposes only fixed labels. Even errors from net/http can contain
@@ -84,24 +85,23 @@ func networkError(ctx context.Context, err error) failure {
 	}
 }
 
-// Status makes one bounded GET. It never consults proxy environment variables,
-// follows a redirect, or reuses a previous connection across DNS checks.
-func (c Client) Status(ctx context.Context, baseURL, token string) (Snapshot, error) {
+type panel struct {
+	client http.Client
+	origin string
+	path   string
+	token  string
+}
+
+// Each GET performs its own DNS check and TLS handshake. The transport never
+// consults proxy environment variables or follows redirects.
+func (c Client) panel(baseURL, token string) (*panel, error) {
 	origin, path, err := NormalizeBase(baseURL)
 	if err != nil {
-		return Snapshot{}, err
+		return nil, err
 	}
 	if len(token) < 16 || len(token) > 512 || strings.IndexFunc(token, func(r rune) bool { return r < 33 || r > 126 }) >= 0 {
-		return Snapshot{}, invalid
+		return nil, invalid
 	}
-	ctx, cancel := context.WithTimeout(ctx, 7*time.Second)
-	defer cancel()
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, origin+path+"/panel/api/server/status", nil)
-	if err != nil {
-		return Snapshot{}, invalid
-	}
-	req.Header.Set("Authorization", "Bearer "+token)
-	req.Header.Set("Accept", "application/json")
 	client := http.Client{
 		Transport: &http.Transport{
 			DialContext:            c.dialPublic,
@@ -113,26 +113,54 @@ func (c Client) Status(ctx context.Context, baseURL, token string) (Snapshot, er
 		},
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 	}
-	res, err := client.Do(req)
+	return &panel{client: client, origin: origin, path: path, token: token}, nil
+}
+
+func (p *panel) get(ctx context.Context, endpoint string, limit int64) ([]byte, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, p.origin+p.path+"/panel/api/"+endpoint, nil)
 	if err != nil {
-		return Snapshot{}, networkError(ctx, err)
+		return nil, invalid
+	}
+	req.Header.Set("Authorization", "Bearer "+p.token)
+	req.Header.Set("Accept", "application/json")
+	res, err := p.client.Do(req)
+	if err != nil {
+		return nil, networkError(ctx, err)
 	}
 	defer res.Body.Close()
 	switch res.StatusCode {
 	case http.StatusUnauthorized, http.StatusForbidden:
-		return Snapshot{}, denied
+		return nil, denied
 	case http.StatusOK:
 	default:
-		return Snapshot{}, invalid
+		return nil, invalid
 	}
-	data, err := io.ReadAll(io.LimitReader(res.Body, maxBody+1))
+	if res.ContentLength > limit {
+		return nil, invalid
+	}
+	data, err := io.ReadAll(io.LimitReader(res.Body, limit+1))
 	if err != nil {
-		return Snapshot{}, networkError(ctx, err)
+		return nil, networkError(ctx, err)
 	}
-	if len(data) > maxBody {
-		return Snapshot{}, invalid
+	if int64(len(data)) > limit {
+		return nil, invalid
 	}
-	return parseStatus(data, token, path)
+	return data, nil
+}
+
+// Status makes one bounded GET.
+func (c Client) Status(ctx context.Context, baseURL, token string) (Snapshot, error) {
+	p, err := c.panel(baseURL, token)
+	if err != nil {
+		return Snapshot{}, err
+	}
+	ctx, cancel := context.WithTimeout(ctx, readTimeout)
+	defer cancel()
+	data, err := p.get(ctx, "server/status", maxBody)
+	if err != nil {
+		return Snapshot{}, err
+	}
+	return parseStatus(data, token, p.path)
 }
 
 // Only read the fields needed for a snapshot. In particular, neither msg nor

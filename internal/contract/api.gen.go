@@ -51,6 +51,63 @@ func (e PanelCheckStatus) Valid() bool {
 	}
 }
 
+// Defines values for PanelInventorySummaryStatus.
+const (
+	InventoryBlocked     PanelInventorySummaryStatus = "blocked"
+	InventoryDenied      PanelInventorySummaryStatus = "denied"
+	InventoryInvalid     PanelInventorySummaryStatus = "invalid"
+	InventoryKeyError    PanelInventorySummaryStatus = "key_error"
+	InventoryReady       PanelInventorySummaryStatus = "ready"
+	InventoryTLS         PanelInventorySummaryStatus = "tls"
+	InventoryTimeout     PanelInventorySummaryStatus = "timeout"
+	InventoryUnreachable PanelInventorySummaryStatus = "unreachable"
+)
+
+// Valid indicates whether the value is a known member of the PanelInventorySummaryStatus enum.
+func (e PanelInventorySummaryStatus) Valid() bool {
+	switch e {
+	case InventoryBlocked:
+		return true
+	case InventoryDenied:
+		return true
+	case InventoryInvalid:
+		return true
+	case InventoryKeyError:
+		return true
+	case InventoryReady:
+		return true
+	case InventoryTLS:
+		return true
+	case InventoryTimeout:
+		return true
+	case InventoryUnreachable:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for PanelNodeStatus.
+const (
+	NodeOffline PanelNodeStatus = "offline"
+	NodeOnline  PanelNodeStatus = "online"
+	NodeUnknown PanelNodeStatus = "unknown"
+)
+
+// Valid indicates whether the value is a known member of the PanelNodeStatus enum.
+func (e PanelNodeStatus) Valid() bool {
+	switch e {
+	case NodeOffline:
+		return true
+	case NodeOnline:
+		return true
+	case NodeUnknown:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for PanelSnapshotXrayState.
 const (
 	XrayError   PanelSnapshotXrayState = "error"
@@ -291,9 +348,12 @@ type LineInput struct {
 	Name      string `json:"name"`
 
 	// PanelID 未映射时传空字符串
-	PanelID  *string `json:"panelId"`
-	Reason   string  `json:"reason"`
-	Revision *int    `json:"revision"`
+	PanelID *string `json:"panelId"`
+
+	// PanelRevision 新增或更换已同步入站时必填，取资源清单返回的 revision
+	PanelRevision *int   `json:"panelRevision,omitempty"`
+	Reason        string `json:"reason"`
+	Revision      *int   `json:"revision"`
 }
 
 // LineRemoval defines model for LineRemoval.
@@ -388,8 +448,11 @@ type Panel struct {
 	Enabled     bool   `json:"enabled"`
 	HasBasePath bool   `json:"hasBasePath"`
 	ID          string `json:"id"`
-	LatencyMs   int    `json:"latencyMs"`
-	Name        string `json:"name"`
+
+	// Inventory 最近一次资源同步的结果。节点数和入站数取自最近成功的清单。
+	Inventory *PanelInventorySummary `json:"inventory,omitempty"`
+	LatencyMs int                    `json:"latencyMs"`
+	Name      string                 `json:"name"`
 
 	// Origin 仅包含 HTTPS 源站，不含管理路径
 	Origin   string `json:"origin"`
@@ -407,6 +470,21 @@ type PanelCheck struct {
 	Revision int `json:"revision"`
 }
 
+// PanelInbound defines model for PanelInbound.
+type PanelInbound struct {
+	Enabled bool `json:"enabled"`
+	ID      int  `json:"id"`
+
+	// NodeID 0 表示主控本机，-1 表示来源不明
+	NodeID   int    `json:"nodeId"`
+	Port     int    `json:"port"`
+	Protocol string `json:"protocol"`
+	Remark   string `json:"remark"`
+
+	// Selectable 资源可登记。占用情况与线路修订号在保存时另行检查。
+	Selectable bool `json:"selectable"`
+}
+
 // PanelInput defines model for PanelInput.
 type PanelInput struct {
 	// BaseURL 创建必填，编辑时留空保留现有完整地址
@@ -421,6 +499,46 @@ type PanelInput struct {
 	// Token 创建或重填地址时必填，16 至 512 个可见 ASCII 字符
 	Token *string `json:"token,omitempty"`
 }
+
+// PanelInventory defines model for PanelInventory.
+type PanelInventory struct {
+	Inbounds []PanelInbound `json:"inbounds"`
+	Nodes    []PanelNode    `json:"nodes"`
+	PanelID  string         `json:"panelId"`
+
+	// Revision 关联面板当前修订号
+	Revision int `json:"revision"`
+}
+
+// PanelInventorySummary 最近一次资源同步的结果。节点数和入站数取自最近成功的清单。
+type PanelInventorySummary struct {
+	// AttemptedAt 最近一次尝试的 UTC 时间
+	AttemptedAt string `json:"attemptedAt"`
+
+	// InboundCount 主控与远端入站总数
+	InboundCount int `json:"inboundCount"`
+
+	// NodeCount 远程节点数
+	NodeCount int                         `json:"nodeCount"`
+	Status    PanelInventorySummaryStatus `json:"status"`
+
+	// SyncedAt 最近一次成功的 UTC 时间，尚未成功时为空
+	SyncedAt string `json:"syncedAt"`
+}
+
+// PanelInventorySummaryStatus defines model for PanelInventorySummary.Status.
+type PanelInventorySummaryStatus string
+
+// PanelNode defines model for PanelNode.
+type PanelNode struct {
+	Enabled bool            `json:"enabled"`
+	ID      int             `json:"id"`
+	Name    string          `json:"name"`
+	Status  PanelNodeStatus `json:"status"`
+}
+
+// PanelNodeStatus defines model for PanelNode.Status.
+type PanelNodeStatus string
 
 // PanelRemoval defines model for PanelRemoval.
 type PanelRemoval struct {
@@ -939,6 +1057,9 @@ type CheckPanelJSONRequestBody = PanelCheck
 // RemovePanelJSONRequestBody defines body for RemovePanel for application/json ContentType.
 type RemovePanelJSONRequestBody = PanelRemoval
 
+// SyncPanelJSONRequestBody defines body for SyncPanel for application/json ContentType.
+type SyncPanelJSONRequestBody = PanelCheck
+
 // ReviewPaymentJSONRequestBody defines body for ReviewPayment for application/json ContentType.
 type ReviewPaymentJSONRequestBody = PaymentReviewInput
 
@@ -1046,9 +1167,15 @@ type ServerInterface interface {
 	// CheckPanel 手动读取远端服务状态，检查是否成功以 checkStatus 为准
 	// (POST /api/admin/panels/{id}/check)
 	CheckPanel(w http.ResponseWriter, r *http.Request, id ResourceID)
+	// GetPanelInventory 只读本地最近一次成功同步的节点和入站，未成功同步时为空列表
+	// (GET /api/admin/panels/{id}/inventory)
+	GetPanelInventory(w http.ResponseWriter, r *http.Request, id ResourceID)
 	// RemovePanel 仅移除本地主控记录，不修改远端
 	// (POST /api/admin/panels/{id}/remove)
 	RemovePanel(w http.ResponseWriter, r *http.Request, id ResourceID)
+	// SyncPanel 手动只读同步节点和入站，结果以 inventory.status 为准
+	// (POST /api/admin/panels/{id}/sync)
+	SyncPanel(w http.ResponseWriter, r *http.Request, id ResourceID)
 	// AdminPaymentReviews 按编号倒序分页查询模拟付款异常，每页最多 20 条
 	// (GET /api/admin/payment-reviews)
 	AdminPaymentReviews(w http.ResponseWriter, r *http.Request, params AdminPaymentReviewsParams)
@@ -1282,9 +1409,21 @@ func (_ Unimplemented) CheckPanel(w http.ResponseWriter, r *http.Request, id Res
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
+// GetPanelInventory 只读本地最近一次成功同步的节点和入站，未成功同步时为空列表
+// (GET /api/admin/panels/{id}/inventory)
+func (_ Unimplemented) GetPanelInventory(w http.ResponseWriter, r *http.Request, id ResourceID) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
 // RemovePanel 仅移除本地主控记录，不修改远端
 // (POST /api/admin/panels/{id}/remove)
 func (_ Unimplemented) RemovePanel(w http.ResponseWriter, r *http.Request, id ResourceID) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// SyncPanel 手动只读同步节点和入站，结果以 inventory.status 为准
+// (POST /api/admin/panels/{id}/sync)
+func (_ Unimplemented) SyncPanel(w http.ResponseWriter, r *http.Request, id ResourceID) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -1869,6 +2008,32 @@ func (siw *ServerInterfaceWrapper) CheckPanel(w http.ResponseWriter, r *http.Req
 	handler.ServeHTTP(w, r)
 }
 
+// GetPanelInventory operation middleware
+func (siw *ServerInterfaceWrapper) GetPanelInventory(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id ResourceID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", chi.URLParam(r, "id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetPanelInventory(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // RemovePanel operation middleware
 func (siw *ServerInterfaceWrapper) RemovePanel(w http.ResponseWriter, r *http.Request) {
 
@@ -1886,6 +2051,32 @@ func (siw *ServerInterfaceWrapper) RemovePanel(w http.ResponseWriter, r *http.Re
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.RemovePanel(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// SyncPanel operation middleware
+func (siw *ServerInterfaceWrapper) SyncPanel(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id ResourceID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", chi.URLParam(r, "id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.SyncPanel(w, r, id)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -3230,6 +3421,12 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 	})
 	r.Group(func(r chi.Router) {
 		r.Post(options.BaseURL+"/api/admin/panels/{id}/check", wrapper.CheckPanel)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/api/admin/panels/{id}/inventory", wrapper.GetPanelInventory)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/api/admin/panels/{id}/sync", wrapper.SyncPanel)
 	})
 	r.Group(func(r chi.Router) {
 		r.Post(options.BaseURL+"/api/admin/panels/{id}/remove", wrapper.RemovePanel)

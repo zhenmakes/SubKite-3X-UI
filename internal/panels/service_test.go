@@ -29,7 +29,16 @@ func (r reader) Status(ctx context.Context, base, key string) (xui.Snapshot, err
 	return r(ctx, base, key)
 }
 
+func (reader) Inventory(context.Context, string, string) (xui.Inventory, error) {
+	panic("unexpected inventory request")
+}
+
 func panelService(t *testing.T, pool *db.DB, client reader) (*panels.Service, string) {
+	t.Helper()
+	return serviceWithReader(t, pool, client)
+}
+
+func serviceWithReader(t *testing.T, pool *db.DB, client panels.Reader) (*panels.Service, string) {
 	t.Helper()
 	ctx := t.Context()
 	require.NoError(t, auth.New(pool, false).EnsureAdmin(ctx, "admin@example.test", rand.Text()))

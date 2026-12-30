@@ -8,6 +8,7 @@ import { useNavigate } from '@tanstack/react-router'
 import { ArrowRight, ShieldCheck } from 'lucide-react'
 import { operations, setSession, type SiteSettings } from './api/client'
 import { allowedRole } from './entry'
+import { adminLocation, useAdminSection } from './admin-sections'
 import { Kite } from './kite'
 import { CredentialFields } from './sign-in'
 import { useCredentials } from './credentials'
@@ -17,6 +18,7 @@ import './setup.css'
 
 export function AdminLogin({site}: {site?: SiteSettings}) {
   const form = useCredentials()
+  const section = useAdminSection()
   const navigate = useNavigate()
   const {formState: {isSubmitting}, setError, setValue, handleSubmit} = form
   const submit = handleSubmit(async input => {
@@ -24,7 +26,7 @@ export function AdminLogin({site}: {site?: SiteSettings}) {
       const user = await operations.login(input)
       if (!allowedRole(user.role)) throw new Error('此页面仅限管理员或客服使用。')
       await setSession(user)
-      await navigate({href: '/admin', replace: true})
+      await navigate({...adminLocation(user.role === 'admin' ? section.id : 'overview'), replace: true})
     } catch (err) {
       setValue('password', '')
       setError('root', {message: err instanceof Error ? err.message : '未能登录，请重试。'})

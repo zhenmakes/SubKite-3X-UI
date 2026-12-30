@@ -90,7 +90,7 @@ test('审计历史按本地日期、操作和编号组合搜索，翻页、重�
   await button('上一页').click()
   await expect(table.getByText('04:15:43', {exact: false})).toBeVisible()
   expect(searches.at(-1)).toEqual(criteria)
-  await expect(page).toHaveURL(/\/admin$/)
+  await expect(page).toHaveURL(adminURL + '/admin?view=audit')
   expect(await page.evaluate(() => JSON.stringify([localStorage, sessionStorage]))).not.toContain(entry.detail)
   for (const width of [320, 390, 720, 1024, 1440]) {
     await page.setViewportSize({width, height: 820})

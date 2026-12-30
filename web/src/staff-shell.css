@@ -1,0 +1,97 @@
+/*
+SubKite  Copyright (C) 2026  zhenmakes
+Licensed under AGPLNC-1.0 (PerryLink edition, revised 2026-12-21;
+LicenseRef-PerryLink-AGPLNC-1.0).
+See LICENSE and NOTICE for the full terms.  No license is granted to
+Anthropic, PBC or any other Excluded Party.  There is NO WARRANTY.
+*/
+
+/* In the drawer the account actions stay at the bottom even on mobile. */
+.staff-drawer .theme-menu { top: auto; bottom: calc(100% + 8px) }
+
+@layer components {
+  .staff-shell { flex-direction: row }
+  .staff-sidebar {
+    display: flex; flex-direction: column; gap: 12px; padding: 16px 12px 12px;
+    height: 100dvh; background: var(--panel); border-right: 1px solid var(--border);
+  }
+  .staff-desktop { position: sticky; top: 0; flex: none; width: 232px; z-index: 10 }
+  .staff-brand { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding-left: 8px }
+  .staff-brand .logo { min-width: 0; gap: 9px; font-size: 20px; letter-spacing: -.65px }
+  .staff-brand img { width: 29px; height: 29px }
+  .staff-brand .logo span { overflow: hidden; text-overflow: ellipsis }
+  .staff-icon {
+    display: grid; flex: none; place-items: center;
+    width: 32px; height: 32px; border-radius: 7px; color: var(--muted);
+  }
+  .staff-icon:hover, .staff-link:hover { background: var(--hover); color: var(--text) }
+
+  .staff-nav {
+    flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain;
+    scrollbar-width: thin; scrollbar-color: var(--outline) transparent; padding-block: 7px;
+  }
+  .staff-group { display: grid; gap: 2px }
+  .staff-group + .staff-group { margin-top: 20px }
+  .staff-group-label { color: var(--muted); padding: 0 11px 5px; font-size: 12px; font-weight: 500; line-height: 18px }
+  .staff-link {
+    display: flex; align-items: center; gap: 11px; min-height: 36px; padding: 7px 11px;
+    border-radius: 7px; font-size: 14px; font-weight: 470; line-height: 1.45; white-space: nowrap;
+    color: color-mix(in srgb, var(--text) 80%, var(--muted));
+  }
+  .staff-link svg { width: 17px; height: 17px; color: var(--muted) }
+  .staff-link:hover svg { color: inherit }
+  .staff-link[aria-current=page] { color: var(--accent); background: var(--tint); font-weight: 580 }
+  .staff-link[aria-current=page] svg { color: inherit }
+  .staff-link:focus-visible { outline-offset: -2px }
+  .staff-sidebar .session-controls {
+    flex: none; width: 100%; border-top: 1px solid var(--border); padding-top: 12px; gap: 3px;
+  }
+  .staff-sidebar .account-shortcut { flex: 1; min-width: 0 }
+  .staff-sidebar .account-identity, .staff-sidebar .account-caption { display: block }
+  .staff-sidebar .account-name { max-width: none }
+  .staff-sidebar .account-shortcut.active .account-caption { color: var(--accent) }
+  .staff-sidebar .logout { order: 1 }
+  .staff-desktop[data-collapsed=true] { width: 68px; padding-inline: 10px }
+  .staff-desktop[data-collapsed=true] .staff-brand { padding: 0; flex-direction: column; gap: 13px }
+  .staff-desktop[data-collapsed=true] :is(.logo span, .staff-link span, .staff-group-label, .account-identity) { display: none }
+  .staff-desktop[data-collapsed=true] .staff-group + .staff-group {
+    margin-top: 9px; padding-top: 9px; border-top: 1px solid var(--border);
+  }
+  .staff-desktop[data-collapsed=true] .staff-link { justify-content: center; min-height: 39px }
+  .staff-desktop[data-collapsed=true] .session-controls { flex-direction: column; gap: 5px }
+
+  .staff-heading h1 { flex: 1 }
+  .staff-heading .help-link { min-height: 34px; padding-inline: 9px; border-radius: 7px }
+  .staff-heading .help-link:hover { background: var(--hover) }
+  .staff-trigger { display: none }
+  .staff-backdrop { position: fixed; inset: 0; background: #05060b88; z-index: 50 }
+  .staff-drawer {
+    position: fixed; inset: 0 auto 0 0; width: min(292px, 88vw); z-index: 51;
+    padding-top: max(12px, env(safe-area-inset-top)); padding-bottom: max(12px, env(safe-area-inset-bottom));
+    box-shadow: 8px 0 32px #03041224;
+  }
+  .staff-drawer .staff-link { min-height: 42px }
+  .staff-drawer :is(.staff-icon, .logout, .theme-toggle) { width: 40px; height: 40px; display: grid; place-items: center }
+
+  @media (prefers-reduced-motion: no-preference) {
+    .staff-drawer[data-state=open] { animation: staff-slide .18s ease-out }
+    @keyframes staff-slide { from { transform: translateX(-100%) } }
+  }
+  @media (width > 880px) {
+    .staff-shell .container-wrap { width: min(1280px, 100% - clamp(44px, 6vw, 88px)) }
+    .staff-shell .main-content { padding-top: 32px }
+  }
+  @media (max-width: 880px) {
+    .staff-desktop { display: none }
+    .staff-trigger { display: grid; color: var(--text); width: 40px; height: 40px; margin-left: -6px }
+    .staff-heading { gap: 8px; margin-bottom: 18px }
+    .staff-heading h1 { font-size: 21px }
+    .staff-shell .main-content { padding-top: 14px }
+  }
+  @media (max-height: 740px) {
+    .staff-sidebar { gap: 6px; padding-block: 10px }
+    .staff-group + .staff-group { margin-top: 12px }
+    .staff-desktop .staff-link { min-height: 33px; padding-block: 5px }
+    .staff-sidebar .session-controls { padding-top: 8px }
+  }
+}

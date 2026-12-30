@@ -5,6 +5,7 @@
 // Anthropic, PBC or any other Excluded Party.  There is NO WARRANTY.
 
 import { adminURL } from './portals'
+import { goToAdminView, openAdminMenu } from './admin-nav'
 import { expect, test } from '@playwright/test'
 import { randomUUID } from 'node:crypto'
 import type { components } from '../src/api/schema'
@@ -38,9 +39,9 @@ test('管理员仅操作本次测试创建的订阅，暂停后可恢复', async
   catch { throw new Error('管理员密码输入框不可用') }
   await login.getByRole('button', {name:'登录',exact:true}).click()
   const dialog = page.getByRole('dialog')
-  await page.getByRole('button', {name:'订阅管理'}).click()
+  await goToAdminView(page, '订阅管理')
   const nav = page.getByRole('navigation', {name:'主导航'})
-  await expect(nav).toHaveCSS('flex-direction', 'column')
+  await expect(nav).toBeInViewport()
   await page.getByRole('button', {name:'外观主题'}).click()
   await expect(page.getByRole('menu')).toBeInViewport({ratio: 1})
   await page.getByRole('menuitemradio', {name:'浅色'}).click()
@@ -50,7 +51,8 @@ test('管理员仅操作本次测试创建的订阅，暂停后可恢复', async
   for (const [action, expected] of [['暂停','paused'],['恢复','active']]) {
     if (action === '恢复') {
       await page.setViewportSize({width: 390, height: 844})
-      await expect(nav).toHaveCSS('flex-direction', 'row')
+      await expect(nav).toBeHidden()
+      await expect(page.getByRole('button', {name: '打开导航菜单'})).toBeVisible()
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
     }
     await row.getByRole('button', {name:action}).click()
@@ -59,5 +61,8 @@ test('管理员仅操作本次测试创建的订阅，暂停后可恢复', async
     await dialog.getByRole('button', {name:'完成'}).click()
     await expect.poll(status).toBe(expected)
   }
+  const menu = await openAdminMenu(page)
+  await expect(menu.getByRole('link', {name: '订阅管理'})).toHaveAttribute('aria-current', 'page')
   await page.getByRole('button', {name:'退出登录'}).click()
+  await expect(page.getByRole('heading', {name: '登录管理后台'})).toBeVisible()
 })

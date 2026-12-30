@@ -11,10 +11,11 @@ import { ChevronDown, Plus, Route, Trash2 } from 'lucide-react'
 import { useForm, useWatch } from 'react-hook-form'
 import type { z } from 'zod'
 import {
-  LineConflict, operations, refresh, useAdminLines, useAdminPanels, useAdminPlans,
+  LineConflict, operations, PanelConflict, refresh, useAdminLines, useAdminPanels, useAdminPlans, usePanelInventory,
   type AdminLine, type LineInput, type User,
 } from './api/admin'
 import { lineInput } from './line-input'
+import { inventoryRows, mappingRevision, panelAvailable } from './inventory'
 import { Records, RecordItem } from './records'
 import { Button, Failure, Loader, Modal, Notice } from './ui'
 
@@ -91,7 +92,7 @@ function LineDialog({user, action: {kind, line}, lines, close}: {
   const panels = useAdminPanels(user, !remove && !toggle)
   const [conflict, setConflict] = useState(false)
   const schema = lineInput(remove || toggle ? [] : lines, line)
-  const {register, handleSubmit, control, setValue, setError, formState: {errors, isSubmitting}} =
+  const {register, handleSubmit, control, setValue, setError, clearErrors, formState: {errors, isSubmitting}} =
     useForm<z.input<typeof schema>, unknown, LineInput>({
       resolver: zodResolver(schema),
       defaultValues: {
@@ -101,8 +102,20 @@ function LineDialog({user, action: {kind, line}, lines, close}: {
       },
     })
   const panelId = useWatch({control, name: 'panelId'})
+  const inboundId = useWatch({control, name: 'inboundId'})
+  const [selectedRevision, setSelectedRevision] = useState<number>()
+  const panel = !toggle && !remove ? panels.data?.find(item => item.id === panelId) : undefined
+  const available = panel && panelAvailable(panel)
+  const manual = available && !panel.inventory
+  const snapshot = usePanelInventory(user, available && !manual ? panel : undefined)
+  const inventory = snapshot.isSuccess && !snapshot.isFetching ? snapshot.data : undefined
+  const choices = inventory ? inventoryRows(inventory, lines, line) : []
+  const selected = choices.find(row => row.id === Number(inboundId))
+  const binding = mappingRevision({panelId, inboundId: Number(inboundId), selectedRevision, saved: line, lines, inventory,
+    panel: panels.error || panels.isFetching ? undefined : panel})
   const submit = handleSubmit(async body => {
-    if (conflict) return
+    if (conflict || binding.blocked) return
+    if (binding.panelRevision !== undefined) body.panelRevision = binding.panelRevision
     try {
       if (kind === 'remove') await operations.removeLine(line.code, line.revision, body.reason)
       else if (line) await operations.updateLine(line.code, body)
@@ -110,7 +123,7 @@ function LineDialog({user, action: {kind, line}, lines, close}: {
       await refresh()
       close()
     } catch (error) {
-      if (error instanceof LineConflict) setConflict(true)
+      if (error instanceof LineConflict || error instanceof PanelConflict) setConflict(true)
       setError('root', {message: error instanceof Error ? error.message : '操作未完成，请重试。'})
     }
   })
@@ -131,24 +144,49 @@ function LineDialog({user, action: {kind, line}, lines, close}: {
             <input id="line-name" {...register('name')} aria-invalid={!!errors.name} placeholder="用户可见的名称，最多 48 字"/>
             {errors.name && <small role="alert">{errors.name.message}</small>}
           </div>
-          <div className="line-mapping">
+          <div className={'line-mapping' + (panelId && !manual ? ' inventory-mapping' : '')}>
             <div className="field">
               <label htmlFor="line-panel">关联主控</label>
-              <select id="line-panel" value={panelId} {...register('panelId', {onChange: () => setValue('inboundId', '')})}>
+              <select id="line-panel" value={panelId} {...register('panelId', {onChange: () => {
+                setValue('inboundId', '')
+                setSelectedRevision(undefined)
+                clearErrors('inboundId')
+              }})}>
                 <option value="">纯模拟 · 不关联主控</option>
                 {line?.panelId && !panels.data?.some(panel => panel.id === line.panelId) &&
-                  <option value={line.panelId}>{line.panelName}</option>}
-                {panels.data?.map(panel => <option value={panel.id} key={panel.id}>
-                  {panel.name}{!panel.enabled && '（已停用）'}
+                  <option value={line.panelId} disabled>{line.panelName}</option>}
+                {panels.data?.map(panel => <option value={panel.id} key={panel.id} disabled={!panelAvailable(panel)}>
+                  {panel.name}{!panel.enabled ? '（已停用）' : !panelAvailable(panel) ? '（同步失败）' : ''}
                 </option>)}
               </select>
             </div>
-            {panelId && <div className="field">
-              <label htmlFor="line-inbound">入站 ID</label>
-              <input id="line-inbound" {...register('inboundId')} aria-invalid={!!errors.inboundId} placeholder="正整数" inputMode="numeric"/>
+            {panelId && <div key={panelId} className="field">
+              {manual ? <>
+                <label htmlFor="line-inbound">入站 ID</label>
+                <input id="line-inbound" {...register('inboundId', {onChange: () => setSelectedRevision(undefined)})}
+                  aria-invalid={!!errors.inboundId} placeholder="正整数" inputMode="numeric"/>
+              </> : <>
+                <label htmlFor="line-inbound">关联入站</label>
+                <select id="line-inbound" value={inboundId} disabled={!inventory} aria-invalid={!!errors.inboundId}
+                  {...register('inboundId', {onChange: () => setSelectedRevision(inventory?.revision)})}>
+                  <option value="">请选择入站</option>
+                  {inboundId && !selected && <option value={inboundId} disabled>#{inboundId} · 原关联</option>}
+                  {choices.map(row => <option key={row.id} value={row.id} disabled={!!row.reason}>{row.label}</option>)}
+                </select>
+                {inventory && !choices.some(row => !row.reason) && <p>当前没有可新关联的入站。</p>}
+                {selected && <p>{selected.label}</p>}
+                {inboundId && selectedRevision !== undefined && inventory && inventory.revision !== selectedRevision &&
+                  <p role="alert">资源已更新，请重新选择入站。</p>}
+                {available && snapshot.isFetching && <p role="status">正在读取本地快照…</p>}
+                {available && snapshot.error && <Failure error={snapshot.error}
+                  retry={snapshot.error instanceof PanelConflict ? panels.refetch : snapshot.refetch}/>}
+                {panels.data && !available && <p>此主控不可新关联。可保留原有入站，或选择「纯模拟」解除关联。</p>}
+                {inventory && inboundId && !selected && <p>原入站已不在快照中。可以保留、改选或解除关联。</p>}
+              </>}
               {errors.inboundId && <small role="alert">{errors.inboundId.message}</small>}
             </div>}
           </div>
+          {manual && <p>此主控尚未同步资源，暂可手动填写入站 ID。同步后可从本地快照选择。</p>}
           {panels.error ? <Failure error={panels.error} retry={panels.refetch}/>
             : !panels.data ? <p role="status">正在加载主控…</p>
             : !panels.data.length && <p>尚无已登记的主控，可先保存纯模拟线路。</p>}
@@ -166,7 +204,7 @@ function LineDialog({user, action: {kind, line}, lines, close}: {
       </Notice>}
       <div className="actions justify-end">
         <Button variant="outline" disabled={isSubmitting} onClick={close}>取消</Button>
-        <Button type="submit" disabled={conflict} loading={isSubmitting} variant={remove ? 'danger' : 'primary'}>
+        <Button type="submit" disabled={conflict || binding.blocked} loading={isSubmitting} variant={remove ? 'danger' : 'primary'}>
           {remove || toggle ? '确认' + title : line ? '保存修改' : '保存线路'}
         </Button>
       </div>

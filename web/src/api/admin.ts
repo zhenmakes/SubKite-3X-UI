@@ -5,7 +5,7 @@
 // Anthropic, PBC or any other Excluded Party.  There is NO WARRANTY.
 
 import { useInfiniteQuery, useQuery } from '@tanstack/react-query'
-import { api, query, unwrap, type AuditSearchInput, type LineInput, type Model, type PanelInput,
+import { api, PanelConflict, query, unwrap, type AuditSearchInput, type LineInput, type Model, type Panel, type PanelInput,
   type UpdateSettingsRequest, type UsageInput, type User } from './client'
 
 export * from './client'
@@ -77,6 +77,24 @@ export function useAdminPanels(user: User, enabled = true) {
   })
 }
 
+export function usePanelInventory(user: User, panel?: Panel) {
+  return useQuery({
+    enabled: user.role === 'admin' && !!panel?.inventory?.syncedAt,
+    queryKey: ['admin', user.id, 'inventory', panel?.id, panel?.revision],
+    queryFn: async ({signal}) => {
+      if (!panel) throw new Error('请选择主控。')
+      const result = await unwrap(api.GET('/api/admin/panels/{id}/inventory', {params: {path: {id: panel.id}}, signal}))
+      if (result.panelId !== panel.id || result.revision !== panel.revision) {
+        throw new PanelConflict('主控信息已变化，请重新载入后核对。')
+      }
+      return result
+    },
+    staleTime: 0,
+    gcTime: 0,
+    refetchOnWindowFocus: false,
+  })
+}
+
 export function useAdminSettings(user: User) {
   return useQuery({
     queryKey: ['admin', user.id, 'settings'],
@@ -123,6 +141,8 @@ export const operations = {
     unwrap(api.POST('/api/admin/panels/{id}', {params: {path: {id}}, body})),
   checkPanel: (id: string, revision: number) =>
     unwrap(api.POST('/api/admin/panels/{id}/check', {params: {path: {id}}, body: {revision}})),
+  syncPanel: (id: string, revision: number) =>
+    unwrap(api.POST('/api/admin/panels/{id}/sync', {params: {path: {id}}, body: {revision}})),
   removePanel: (id: string, revision: number, reason: string) =>
     unwrap(api.POST('/api/admin/panels/{id}/remove', {params: {path: {id}}, body: {revision, reason}})),
   updateSettings: (body: UpdateSettingsRequest) => unwrap(api.POST('/api/admin/settings', {body})),

@@ -7,6 +7,7 @@
 import { expect, test, type Page } from '@playwright/test'
 import type { Order, PaymentReview } from '../src/api/client'
 import { adminURL, userURL } from './portals'
+import { goToAdminView } from './admin-nav'
 
 const createdAt = '2026-12-01T01:02:03Z'
 const order: Order = {
@@ -82,13 +83,15 @@ test('付款核对按完整订单号筛选和游标加载，模拟退回须先�
   })
   await page.goto(adminURL + '/admin')
   await expect(page.getByText('¥25.50', {exact: true})).toBeVisible()
-  await button(page, '全部订单').click()
+  await goToAdminView(page, '订单管理')
   const active = page.getByRole('row').filter({hasText: order.id})
   await expect(active).toContainText('已交付')
   await expect(active).toContainText('1 笔待处理')
   await active.getByRole('button', {name: '查看核对'}).press('Enter')
+  await expect(page.getByRole('heading', {level: 1, name: '付款核对'})).toBeVisible()
   const search = page.getByRole('searchbox', {name: '完整订单号'})
   await expect(search).toHaveValue(order.id)
+  await expect(page).toHaveURL(adminURL + '/admin?view=reviews')
   const articles = page.getByRole('article')
   await expect(articles).toHaveCount(1)
   await expect(articles).toContainText('回执少 CNY ¥0.01')
@@ -106,7 +109,7 @@ test('付款核对按完整订单号筛选和游标加载，模拟退回须先�
   for (const width of [1440, 1250, 1160, 1000, 881, 810, 740, 570, 480, 390, 320]) {
     await page.setViewportSize({width, height: 840})
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth &&
-      document.querySelector('.admin-tabs')!.scrollWidth <= document.querySelector('.admin-tabs')!.clientWidth),
+      [...document.querySelectorAll('nav[aria-label="主导航"]')].every(el => el.scrollWidth <= el.clientWidth)),
     '宽度 ' + width).toBe(true)
   }
   const dialog = page.getByRole('dialog')
@@ -167,6 +170,7 @@ test('客服工作台无付款核对入口或请求', async ({page}) => {
   page.on('request', req => { if (req.url().includes('/payment-reviews')) requests.push(req.url()) })
   await page.goto(adminURL + '/admin')
   await expect(page.getByRole('heading', {name: '暂无工单'})).toBeVisible()
-  await expect(button(page, '付款核对')).toHaveCount(0)
+  await expect(page.getByRole('link', {name: '客服工作台'})).toBeVisible()
+  await expect(page.getByRole('link', {name: '付款核对'})).toHaveCount(0)
   expect(requests).toEqual([])
 })

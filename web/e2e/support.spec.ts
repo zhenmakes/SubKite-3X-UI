@@ -9,6 +9,7 @@ import { randomUUID } from 'node:crypto'
 import type { Order, Subscription } from '../src/api/client'
 import { expectApi } from './api-check'
 import { adminURL, userURL } from './portals'
+import { goToAdminView, openAdminMenu } from './admin-nav'
 
 function button(page: Page, name: string) {
   return page.getByRole('button', {name, exact: true})
@@ -53,7 +54,7 @@ test('管理员授予和撤销客服，客服只处理工单并查看关联进�
     })
 
     await page.goto(adminURL + '/admin')
-    await button(page, '用户管理').click()
+    await goToAdminView(page, '用户管理')
     await page.getByRole('searchbox').fill(agent.email)
     const row = page.getByRole('row').filter({hasText: agent.email})
     const reason = '工单权限验收-' + randomUUID()
@@ -81,12 +82,14 @@ test('管理员授予和撤销客服，客服只处理工单并查看关联进�
     await expectApi('登录客服', signIn(adminURL))
     await expectApi('检查管理权限', staff.request.get('/api/admin/users'), 403)
     await staff.goto('/admin')
-    const workspace = staff.getByRole('link', {name: '客服工作台'})
-    await expect(staff.getByRole('heading', {name: '客服工作台'})).toBeVisible()
-    await expect(staff.getByRole('group', {name: '管理视图'})).toHaveCount(0)
-    await expect(staff.getByRole('link', {name: '运营管理'})).toHaveCount(0)
+    await expect(staff.getByRole('heading', {level: 1, name: '客服工作台'})).toBeVisible()
+    const menu = await openAdminMenu(staff)
+    const workspace = menu.getByRole('link', {name: '客服工作台'})
+    await expect(menu.getByRole('link', {name: '运营总览'})).toHaveCount(0)
+    await expect(menu.getByRole('link', {name: '用户管理'})).toHaveCount(0)
     await expect(staff.getByRole('link', {name: '我的工单'})).toHaveCount(0)
     await workspace.press('Enter')
+    await expect(staff.getByRole('dialog')).toBeHidden()
     const open = (kind: string) => staff.getByRole('button', {name: subject + kind}).click()
     await open('none')
     await expect(staff.getByText('请协助核对状态')).toBeVisible()
@@ -122,7 +125,8 @@ test('管理员授予和撤销客服，客服只处理工单并查看关联进�
     await staff.reload()
     await expect(staff.getByRole('heading', {name: '登录管理后台'})).toBeVisible()
     await expect(workspace).toHaveCount(0)
-    await button(page, '审计日志').click()
+    await expect(button(staff, '打开导航菜单')).toHaveCount(0)
+    await goToAdminView(page, '审计日志')
     await page.getByRole('searchbox').fill(reason)
     const records = page.getByRole('row').filter({hasText: reason})
     await expect(records).toHaveCount(2)
@@ -173,7 +177,7 @@ test('客服权限冲突刷新角色并阻止旧确认，禁用后启用不会�
     return json([])
   })
   await page.goto(adminURL + '/admin')
-  await button(page, '用户管理').click()
+  await goToAdminView(page, '用户管理')
   const row = page.getByRole('row').filter({hasText: target.email})
   await expect(page.getByRole('row').filter({hasText: admin.email}).getByRole('button')).toHaveCount(0)
   await page.setViewportSize({width: 320, height: 840})

@@ -15,25 +15,26 @@ import {
 } from './api/admin'
 import { dateTime } from './domain'
 import { panelInput } from './panel-input'
+import { PanelResources } from './panel-inventory'
 import { Button, Failure, Loader, Modal, Notice } from './ui'
 import './panels.css'
 
 type Action = {kind: 'create'; panel?: never} | {kind: 'edit' | 'toggle' | 'remove'; panel: Panel}
-type Commit = (record: Panel, removed?: boolean) => Promise<void>
+type Commit = (record: Panel, kind?: 'create' | 'remove') => Promise<void>
 
 export function ManagePanels({user}: {user: User}) {
   const {data, error, refetch} = useAdminPanels(user)
   const [action, setAction] = useState<Action>()
   if (!data) return error ? <Failure error={error} retry={refetch}/> : <Loader/>
 
-  const commit: Commit = async (record, removed) => {
+  const commit: Commit = async (record, kind) => {
     const queryKey = ['admin', user.id, 'panels']
     await query.cancelQueries({queryKey})
     if (query.getQueryData<User>(['me'])?.id !== user.id) return
     query.setQueryData<Panel[]>(queryKey, list => {
       if (!list) return list
-      if (removed) return list.filter(item => item.id !== record.id)
-      if (!list.some(item => item.id === record.id)) return [record, ...list]
+      if (kind === 'remove') return list.filter(item => item.id !== record.id)
+      if (!list.some(item => item.id === record.id)) return kind === 'create' ? [record, ...list] : list
       return list.map(item => item.id === record.id && item.revision <= record.revision ? record : item)
     })
     void query.invalidateQueries({queryKey: ['admin', user.id, 'audit']})
@@ -45,15 +46,16 @@ export function ManagePanels({user}: {user: User}) {
       <div className="panel-toolbar">
         <div>
           <h2>3X-UI 主控 <span>{data.length}</span></h2>
-          <p>仅在测试连接时读取远端状态。演示订单仍由模拟面板交付。</p>
+          <p>仅手动测试连接或同步资源时读取远端。查看快照不访问主控，订单仍模拟交付。</p>
         </div>
         {add}
       </div>
-      {data.map(panel => <PanelCard key={panel.id} panel={panel} open={setAction} commit={commit} reload={refetch}/>)}
+      {data.map(panel => <PanelCard key={user.id + '-' + panel.id} user={user} panel={panel}
+        open={setAction} commit={commit} reload={refetch}/>)}
     </> : <section className="surface empty panel-empty">
       <span className="empty-icon"><Server size={23} aria-hidden/></span>
       <h2>添加首个 3X-UI 面板</h2>
-      <p>使用主控地址和 API 令牌，手动检查连接并查看服务状态。<br/>远端配置和当前演示订单不受影响。</p>
+      <p>使用主控地址和 API 令牌，手动测试连接、同步节点与入站。<br/>远端配置和当前演示订单不受影响。</p>
       {add}
     </section>}
     {action && <PanelDialog action={action} close={() => setAction(undefined)} commit={commit} reload={refetch}/>}
@@ -70,24 +72,33 @@ const failures = {
   key_error: '凭据无法解密，请重新填写完整地址和令牌。',
 }
 
-function PanelCard({panel, open, commit, reload}: {
-  panel: Panel; open: (action: Action) => void; commit: Commit; reload: () => Promise<unknown>
+function PanelCard({user, panel, open, commit, reload}: {
+  user: User; panel: Panel; open: (action: Action) => void; commit: Commit; reload: () => Promise<unknown>
 }) {
-  const [checking, setChecking] = useState(false)
+  const [pending, setPending] = useState<'check' | 'sync'>()
+  const [expanded, setExpanded] = useState(false)
   const [error, setError] = useState<Error>()
+  const busy = !!pending || error instanceof PanelConflict
+  const checking = pending === 'check'
   const unchecked = panel.checkStatus === 'unchecked'
   const online = panel.checkStatus === 'online'
   const status = !panel.enabled ? '已停用' : unchecked ? '未测试' : online ? '连接正常' : '检查失败'
   const tone = !panel.enabled || unchecked ? 'off' : online ? 'ok' : 'attention'
-  const check = async () => {
-    setChecking(true)
+  const request = async (kind: 'check' | 'sync') => {
+    if (busy || !panel.enabled) return
+    setPending(kind)
+    if (kind === 'sync') setExpanded(false)
     setError(undefined)
     try {
-      await commit(await operations.checkPanel(panel.id, panel.revision))
+      const perform = kind === 'sync' ? operations.syncPanel : operations.checkPanel
+      const record = await perform(panel.id, panel.revision)
+      if (record.id !== panel.id) throw new PanelConflict('主控信息不一致，请重新载入。')
+      await commit(record)
+      if (kind === 'sync' && record.inventory?.status === 'ready') setExpanded(true)
     } catch (err) {
-      setError(err instanceof Error ? err : new Error('未能完成连接测试，请重试。'))
+      setError(err instanceof Error ? err : new Error('操作未完成，请重试。'))
     } finally {
-      setChecking(false)
+      setPending(undefined)
     }
   }
   return <article className="surface panel-card" aria-label={panel.name}>
@@ -106,16 +117,16 @@ function PanelCard({panel, open, commit, reload}: {
         </div>
       </div>
       <div className="actions">
-        <Button variant="outline" size="sm" disabled={!panel.enabled} loading={checking} onClick={check}>
+        <Button variant="outline" size="sm" disabled={!panel.enabled || busy} loading={checking} onClick={() => request('check')}>
           {!checking && <Activity size={15}/>}{checking ? '正在测试' : '测试连接'}
         </Button>
-        <Button variant="plain" size="sm" disabled={checking} onClick={() => open({kind: 'edit', panel})}>
+        <Button variant="plain" size="sm" disabled={busy} onClick={() => open({kind: 'edit', panel})}>
           <Pencil size={14}/>编辑
         </Button>
-        <Button variant="plain" size="sm" disabled={checking} onClick={() => open({kind: 'toggle', panel})}>
+        <Button variant="plain" size="sm" disabled={busy} onClick={() => open({kind: 'toggle', panel})}>
           {panel.enabled ? '停用' : '启用'}
         </Button>
-        <Button variant="plain" size="sm" disabled={checking} onClick={() => open({kind: 'remove', panel})}
+        <Button variant="plain" size="sm" disabled={busy} onClick={() => open({kind: 'remove', panel})}
           aria-label="移除面板" title="移除面板" className="panel-remove"><Trash2 size={15}/></Button>
       </div>
     </header>
@@ -125,6 +136,8 @@ function PanelCard({panel, open, commit, reload}: {
     {panel.enabled && panel.checkStatus !== 'unchecked' && panel.checkStatus !== 'online' &&
       <Notice warn>{failures[panel.checkStatus] ?? '未能读取状态，请检查面板配置。'}</Notice>}
     {panel.enabled && online && panel.snapshot && <Snapshot data={panel.snapshot}/>}
+    <PanelResources user={user} panel={panel} expanded={expanded} toggle={() => setExpanded(!expanded)}
+      reload={reload} sync={() => request('sync')} syncing={pending === 'sync'} busy={busy}/>
     <footer><Clock3 size={13} aria-hidden/>
       {panel.checkedAt ? <>上次测试 <time dateTime={panel.checkedAt}>{dateTime(panel.checkedAt)}</time>
         {panel.latencyMs >= 0 && <span>· {panel.latencyMs} ms</span>}</>
@@ -165,7 +178,7 @@ function PanelDialog({action: {kind, panel}, close, commit, reload}: {
   const title = remove ? '移除面板' : toggle ? (panel?.enabled ? '停用面板' : '启用面板') : panel ? '编辑面板' : '添加面板'
   const description = remove || toggle ? panel!.name + ' · ' + panel!.origin
     : panel ? '原地址和令牌留空保留。修改地址时，请同时填写新令牌。'
-    : '保存后可手动测试连接。请使用仅具备监控权限的 API 令牌。'
+    : '保存后可手动测试连接或同步资源。请为 API 令牌仅授予所需的读取权限。'
   const [conflict, setConflict] = useState(false)
   const schema = panelInput(panel?.revision ?? 0)
   const {register, handleSubmit, setError, formState: {errors, isSubmitting}} =
@@ -182,9 +195,10 @@ function PanelDialog({action: {kind, panel}, close, commit, reload}: {
     try {
       if (kind === 'remove') {
         await operations.removePanel(panel.id, panel.revision, body.reason)
-        await commit(panel, true)
+        await commit(panel, 'remove')
       } else {
-        await commit(panel ? await operations.updatePanel(panel.id, body) : await operations.createPanel(body))
+        if (panel) await commit(await operations.updatePanel(panel.id, body))
+        else await commit(await operations.createPanel(body), 'create')
       }
       close()
     } catch (err) {
@@ -195,7 +209,7 @@ function PanelDialog({action: {kind, panel}, close, commit, reload}: {
   return <Modal title={title} close={close} description={description} busy={isSubmitting}>
     <form className="form-grid panel-form" onSubmit={submit} noValidate autoComplete="off">
       {remove ? <Notice warn>仅删除本站保存的面板配置和凭据。远端 3X-UI 服务将继续运行。</Notice>
-        : toggle ? <Notice>此操作仅影响本站的连接测试，远端服务不受影响。</Notice>
+        : toggle ? <Notice>停用后不可测试连接、同步资源或新增入站关联。原有关联保留，远端服务不受影响。</Notice>
         : <>
           <div className="field">
             <label htmlFor="panel-name">面板名称</label>
@@ -216,7 +230,7 @@ function PanelDialog({action: {kind, panel}, close, commit, reload}: {
               placeholder={panel ? '已设置，留空保留' : '只粘贴令牌，无需 Bearer 前缀'} aria-invalid={!!errors.token}/>
             {errors.token && <small role="alert">{errors.token.message}</small>}
           </div>
-          <label className="settings-switch">启用连接测试
+          <label className="settings-switch">启用主控
             <input type="checkbox" role="switch" {...register('enabled')}/>
           </label>
         </>}
