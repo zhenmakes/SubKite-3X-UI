@@ -181,7 +181,7 @@ func TestUsageAccessAndState(t *testing.T) {
 		for _, query := range []string{
 			"UPDATE subscriptions SET paused=true",
 			"UPDATE subscriptions SET paused=false,delivered_version=0",
-			"UPDATE subscriptions SET delivered_version=version,expires_at=CURRENT_TIMESTAMP",
+			"UPDATE subscriptions SET delivered_version=version,expires_at='2000-01-01 00:00:00+00:00'",
 		} {
 			execFixture(t, pool, query)
 			_, err = s.ReportUsage(ctx, admin, sub.ID, valid)

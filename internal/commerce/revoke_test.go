@@ -97,7 +97,8 @@ func TestRevokeLinkLifecycle(t *testing.T) {
 func TestRevokeLinkInactive(t *testing.T) {
 	for _, tc := range []struct{ status, query string }{
 		{"paused", "UPDATE subscriptions SET paused=true WHERE id=$1"},
-		{"expired", "UPDATE subscriptions SET expires_at=CURRENT_TIMESTAMP WHERE id=$1"},
+		// The database clock can be slightly ahead of the Go test process.
+		{"expired", "UPDATE subscriptions SET expires_at='2000-01-01 00:00:00+00:00' WHERE id=$1"},
 		{"exhausted", "UPDATE subscriptions SET used_bytes=quota_bytes WHERE id=$1"},
 		{"provisioning", "UPDATE subscriptions SET delivered_version=0 WHERE id=$1"},
 	} {
