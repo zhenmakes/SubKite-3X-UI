@@ -45,6 +45,9 @@ type Order struct {
 	LineSnapshot   string
 	ReviewPending  int32
 	ReviewReturned int32
+	XuiDelivery    bool
+	LegacyPayment  bool
+	GrantedAt      sql.NullTime
 }
 
 type Plan struct {
@@ -97,4 +100,6 @@ type Subscription struct {
 	UsageCheckedAt   sql.NullTime
 	UsageReview      bool
 	LinkRevision     int64
+	XuiDelivery      bool
+	XuiSyncPending   bool
 }

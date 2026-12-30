@@ -19,8 +19,6 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"subkite.local/subscriptions/db"
-	"subkite.local/subscriptions/internal/adapters/demopanel"
-	"subkite.local/subscriptions/internal/commerce"
 	"subkite.local/subscriptions/internal/contract"
 	"subkite.local/subscriptions/internal/testdb"
 )
@@ -34,24 +32,11 @@ type usageFixture struct {
 
 func setupUsage(t *testing.T, pool *db.DB) usageFixture {
 	t.Helper()
-	key, err := pool.AppSecret(t.Context())
-	require.NoError(t, err)
-	orders, err := commerce.New(pool, demopanel.Panel{Pool: pool}, key, true)
-	require.NoError(t, err)
-	startWorker(t, orders)
-	userURL, adminURL := shopOrigins(t, pool, orders, key)
-	admin, owner := newBrowser(t, adminURL), newBrowser(t, userURL)
-	admin.request(t, "POST", "/api/setup", contract.SetupRequest{
-		Email: "operator@example.test", Password: rand.Text(),
-	}, 200)
-	creds := register(t, owner)
-	pending := fetch[contract.Order](t, owner, "POST", "/api/orders", contract.Purchase{
-		PlanID: "duo", Kind: "purchase", RequestID: rand.Text(),
-	})
-	payAndWait(t, owner, pending)
-	sub := onlySubscription(t, owner)
+	f := setupShop(t, pool)
+	grantAndWait(t, f.admin, f.owner, f.purchase(t))
+	sub := onlySubscription(t, f.owner)
 	readyLines(t, sub.Lines)
-	return usageFixture{admin, owner, creds, sub, "/api/admin/subscriptions/" + sub.ID + "/usage"}
+	return usageFixture{f.admin, f.owner, f.creds, sub, "/api/admin/subscriptions/" + sub.ID + "/usage"}
 }
 
 func usageSample(sub contract.Subscription, observed time.Time, first, second string) map[string]any {
@@ -262,7 +247,7 @@ func TestUsageExhaustionAndTopup(t *testing.T) {
 		pending := fetch[contract.Order](t, f.owner, "POST", "/api/orders", contract.Purchase{
 			Kind: "topup", PlanID: f.sub.PlanID, SubscriptionID: &f.sub.ID, RequestID: rand.Text(),
 		})
-		require.Equal(t, f.sub.ID, payAndWait(t, f.owner, pending).SubscriptionID)
+		require.Equal(t, f.sub.ID, grantAndWait(t, f.admin, f.owner, pending).SubscriptionID)
 		restored := onlySubscription(t, f.owner)
 		require.Equal(t, "active", restored.Status)
 		require.Equal(t, f.sub.ExpiresAt, restored.ExpiresAt)

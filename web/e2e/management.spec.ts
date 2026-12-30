@@ -5,6 +5,7 @@
 // Anthropic, PBC or any other Excluded Party.  There is NO WARRANTY.
 
 import { adminURL } from './portals'
+import { submitAndGrant } from './grant'
 import { goToAdminView } from './admin-nav'
 import { expect, test } from '@playwright/test'
 import { randomUUID } from 'node:crypto'
@@ -21,7 +22,7 @@ test('后台显示数据库类型、禁用用户、恢复访问并查询审计',
   await page.goto(adminURL + '/admin')
   const provider = process.env.SUBKITE_DB_DRIVER === 'sqlite' ? 'SQLite' : 'PostgreSQL'
   await expect(page.getByText('数据库 · ' + provider)).toBeVisible()
-  await expect(page.getByText('累计模拟入账')).toBeVisible()
+  await expect(page.getByText('累计实收')).toBeVisible()
   for (const width of [1440, 1024, 390, 320]) {
     await page.setViewportSize({width, height: 840})
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
@@ -98,8 +99,7 @@ test('套餐创建、修改和上下架，用户按套餐购买及续费', async
     await buyer.goto('/')
     await buyer.getByRole('button', {name: new RegExp(name)}).click()
     await buyer.getByRole('button', {name:'立即订阅'}).click()
-    await buyer.getByRole('button', {name:'提交订单'}).click()
-    await buyer.getByRole('button', {name:'模拟支付'}).click()
+    await submitAndGrant(buyer, page.request)
     await buyer.getByRole('link', {name:'查看我的订阅'}).click()
     await expect(buyer.getByText('70 GiB', {exact:true})).toBeVisible()
     await buyer.getByRole('button', {name:'续费'}).click()

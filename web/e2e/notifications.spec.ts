@@ -4,7 +4,8 @@
 // See LICENSE and NOTICE for the full terms.  No license is granted to
 // Anthropic, PBC or any other Excluded Party.  There is NO WARRANTY.
 
-import { expect, test, type Page } from '@playwright/test'
+import { expect, type Page } from '@playwright/test'
+import { test, submitAndGrant } from './grant'
 import { randomUUID } from 'node:crypto'
 import type { Notification } from '../src/api/client'
 
@@ -20,7 +21,7 @@ async function register(page: Page) {
   return password
 }
 
-test('注册、模拟购买、签发订阅后查看通知并标记已读，换账号后不显示旧数据', async ({page}) => {
+test('注册、获赠、签发订阅后查看通知并标记已读，换账号后不显示旧数据', async ({page, grantAdmin}) => {
   const entry = page.getByRole('link', {name: /站内通知/})
   const dialog = page.getByRole('dialog')
   const button = (name: string) => page.getByRole('button', {name, exact: true})
@@ -31,8 +32,7 @@ test('注册、模拟购买、签发订阅后查看通知并标记已读，换�
   await expect(page.getByRole('heading', {name: '暂无通知'})).toBeVisible()
   await page.getByRole('link', {name: '选购套餐'}).click()
   await button('立即订阅').click()
-  await button('提交订单').click()
-  await button('模拟支付').click()
+  await submitAndGrant(page, grantAdmin)
   await dialog.getByRole('link', {name: '查看我的订阅'}).click()
   await expect(entry).toHaveAccessibleName('站内通知，2 条未读')
   await button('获取订阅链接').click()
@@ -44,7 +44,8 @@ test('注册、模拟购买、签发订阅后查看通知并标记已读，换�
   await expect(entry).toHaveAccessibleName('站内通知，3 条未读')
   await entry.press('Enter')
   await expect(page.getByRole('article')).toHaveCount(3)
-  await expect(page.getByText('模拟付款已入账')).toBeVisible()
+  await expect(page.getByRole('article', {name: '管理员已赠送权益'})).toBeVisible()
+  await expect(page.getByRole('article', {name: /付款|入账/})).toHaveCount(0)
   const delivered = page.getByRole('article', {name: '订单已交付'})
   await delivered.getByRole('button', {name: '查看订单'}).click()
   await expect(dialog.getByText('已交付', {exact: true})).toBeVisible()

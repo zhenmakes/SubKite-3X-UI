@@ -8,7 +8,7 @@ import type { Order, PaymentReview } from './api/client'
 import { money } from './domain'
 
 export const reviewStates = [
-  ['', '全部'], ['open', '待核对'], ['checking', '核对中'], ['returned', '已模拟退回'],
+  ['', '全部'], ['open', '待核对'], ['checking', '核对中'], ['returned', '已退回'],
 ]
 
 const categories: Record<string, string> = {
@@ -22,7 +22,7 @@ export function category(code: string) {
 
 export function nextReview(state: string) {
   if (state === 'open') return {action: 'start', title: '开始核对'}
-  if (state === 'checking') return {action: 'return', title: '模拟退回'}
+  if (state === 'checking') return {action: 'record_return', title: '登记已退回'}
 }
 
 // Receipts may name arbitrary currencies with different minor units.
@@ -42,6 +42,6 @@ export function difference(item: PaymentReview) {
 export function reviewSummary(order: Pick<Order, 'reviewPending' | 'reviewReturned'>) {
   const counts = []
   if (order.reviewPending > 0) counts.push(order.reviewPending + ' 笔待处理')
-  if (order.reviewReturned > 0) counts.push(order.reviewReturned + ' 笔已模拟退回')
+  if (order.reviewReturned > 0) counts.push(order.reviewReturned + ' 笔已退回')
   return counts.join(' · ')
 }

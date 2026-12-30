@@ -74,7 +74,6 @@ func newRouter(pool *db.DB, accounts *auth.Service, orders *commerce.Service, ap
 	})
 	if !staff {
 		r.Get("/sub/{token}", a.download)
-		r.Post("/api/demo/receipt", a.receipt)
 	}
 	r.NotFound(func(w http.ResponseWriter, _ *http.Request) { problem(w, 404, "not_found", "未找到该地址") })
 

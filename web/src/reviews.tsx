@@ -35,7 +35,7 @@ function ConfirmReview({item, close}: {item: PaymentReview; close: () => void}) 
   if (!next) return null
   const valid = reasonInput.safeParse(reason)
   const conflict = action.error instanceof ReviewConflict
-  const returning = next.action === 'return'
+  const returning = next.action === 'record_return'
   return <Modal title={next.title} close={close} busy={action.isPending}
     description={'核对单 #' + item.id + ' · ' + category(item.code) + ' · 订单 ' + item.orderId}>
     <form className="form-grid review-form" onSubmit={e => {
@@ -43,9 +43,11 @@ function ConfirmReview({item, close}: {item: PaymentReview; close: () => void}) 
       if (valid.success && !conflict && !action.isPending) action.mutate({action: next.action, reason: valid.data})
     }}>
       <Amounts item={item}/>
-      <Notice warn={returning}>{returning
-        ? '仅模拟退回此笔未入账的异常款项，不发起真实退款，不影响已交付权益。确认后无法撤销。'
-        : '请核对订单和回执信息。开始核对不会入账、交付或退回款项。'}</Notice>
+      <Notice warn={returning}>{item.legacyPayment
+        ? '这是历史模拟记录，不涉及实际资金。操作仅更新核对状态，不会发起退款。'
+        : returning
+          ? '请先确认已在线下完成退回，并填写核对依据。登记后不会发起退款，不影响已交付权益，确认后无法撤销。'
+          : '请核对订单和回执信息。开始核对不会入账、交付或退回款项。'}</Notice>
       <label className="field">操作原因
         <textarea rows={3} value={reason} onChange={e => setReason(e.target.value)} aria-label="操作原因"
           placeholder="请填写 2 至 300 字，原因将记入审计日志" disabled={conflict || action.isPending}/>
@@ -70,13 +72,14 @@ function ReviewRow({item, choose}: {item: PaymentReview; choose: () => void}) {
     <header>
       <span className={'status ' + tone}><i/>{state}</span>
       <h3>{category(item.code)}</h3><span>#{item.id}</span>
+      {item.legacyPayment && <span>历史模拟记录</span>}
     </header>
     <p>{item.planName} <span className="mono">订单 {item.orderId}</span></p>
     <Amounts item={item}/>
     <div className="review-bottom">
       <time dateTime={item.createdAt}>收到 {dateTime(item.createdAt)}</time>
       {item.state !== 'open' && <time dateTime={item.updatedAt}>
-        {item.state === 'returned' ? '模拟退回' : '开始核对'} {dateTime(item.updatedAt)}
+        {item.state === 'returned' ? '登记退回' : '开始核对'} {dateTime(item.updatedAt)}
       </time>}
       {next && <Button variant="outline" size="sm" onClick={choose}>{next.title}</Button>}
     </div>
@@ -112,7 +115,7 @@ export function PaymentReviews({user, initialOrderId}: {user: User; initialOrder
     </div>
     <div className="review-info">
       <span role="status">全站待处理 <strong>{pending ?? '—'}</strong> 笔</span>
-      <span>含待核对和核对中。异常款项不计入营收，仅支持模拟退回。</span>
+      <span>含待核对和核对中。异常款项不计入实收，退回登记不会发起退款。</span>
       {orderId && <span>当前订单 {orderId}</span>}
     </div>
     {list.error && !list.isFetchNextPageError ? <Failure error={list.error} retry={list.refetch}/>

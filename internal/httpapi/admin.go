@@ -33,8 +33,9 @@ func (a *API) AdminOverview(w http.ResponseWriter, r *http.Request) {
                (SELECT COUNT(*) FROM subscriptions s JOIN users u ON u.id=s.owner_id
                 WHERE u.disabled_at IS NULL AND NOT s.paused AND s.expires_at > $1
                   AND s.used_bytes < s.quota_bytes AND s.delivered_version=s.version),
-               COUNT(*), CAST(COALESCE(SUM(amount_minor),0) AS TEXT)
-        FROM payment_events WHERE result='applied' AND currency='CNY'`, time.Now().UTC()).
+               COUNT(*), CAST(COALESCE(SUM(e.amount_minor),0) AS TEXT)
+        FROM payment_events e JOIN orders o ON o.id=e.order_id
+        WHERE e.result='applied' AND e.currency='CNY' AND NOT o.legacy_payment AND o.granted_at IS NULL`, time.Now().UTC()).
 		Scan(&out.Users, &out.DisabledUsers, &out.Orders, &out.AttentionOrders, &out.ActivePlans,
 			&out.ActiveSubscriptions, &out.PaidOrders, &out.RevenueMinor)
 	respond(w, out, err)
@@ -127,6 +128,9 @@ func (a *API) setDisabled(w http.ResponseWriter, r *http.Request, id string, dis
 		}
 		if count != 1 {
 			return commerce.ErrConflict
+		}
+		if err := commerce.RequestOwnerSync(r.Context(), tx, id); err != nil {
+			return err
 		}
 		return adminLog(r, tx, id, action, why)
 	})

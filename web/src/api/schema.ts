@@ -235,7 +235,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** 按编号倒序分页查询模拟付款异常，每页最多 20 条 */
+        /** 按编号倒序分页查询付款异常，每页最多 20 条 */
         get: operations["AdminPaymentReviews"];
         put?: never;
         post?: never;
@@ -254,7 +254,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** 开始核对或模拟退回未入账的异常款项，不发起真实退款 */
+        /** 开始核对或登记已退回的异常款项，仅记录结果，不发起退款 */
         post: operations["ReviewPayment"];
         delete?: never;
         options?: never;
@@ -512,23 +512,6 @@ export interface paths {
         get: operations["GetOrder"];
         put?: never;
         post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/orders/{id}/pay": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** 模拟支付本人订单，仅限本地演示 */
-        post: operations["PayOrder"];
         delete?: never;
         options?: never;
         head?: never;
@@ -912,6 +895,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/admin/orders/{id}/grant": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 管理员按待付款订单的快照赠送权益，保留原价，不产生支付流水 */
+        post: operations["GrantOrder"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/admin/orders/{id}/retry": {
         parameters: {
             query?: never;
@@ -1188,7 +1188,7 @@ export interface components {
             orders: number;
             /** @description 已成功入账的订单数，不含待核对的付款 */
             paidOrders: number;
-            /** @description 模拟入账总额，单位为人民币分 */
+            /** @description 入账总额，单位为人民币分，不含历史模拟记录和赠送 */
             revenueMinor: string;
             /** @description 已交付、未过期且仍可使用的订阅数 */
             activeSubscriptions: number;
@@ -1272,7 +1272,7 @@ export interface components {
         };
         Notification: {
             id: string;
-            /** @description payment.*、delivery.* 关联订单，subscription.* 关联订阅 */
+            /** @description order.granted、payment.*、delivery.* 关联订单，subscription.* 关联订阅 */
             kind: string;
             resourceId: string;
             /** @description 关联资源的公开显示名称 */
@@ -1390,9 +1390,16 @@ export interface components {
             counters: components["schemas"]["UsageCounter"][];
             reason: string;
         };
+        GrantInput: {
+            reason: string;
+            /** @description 显式选择是否写入指定测试主控，续费和加购必须与原订阅一致 */
+            xuiDelivery: boolean;
+        };
         PaymentReview: {
             id: string;
             orderId: string;
+            /** @description 旧版模拟回执，不涉及真实资金 */
+            legacyPayment?: boolean;
             planName: string;
             /** @description duplicate、cancelled、expired、amount、currency、target 或 legacy */
             code: string;
@@ -1413,13 +1420,13 @@ export interface components {
             nextBefore: string;
         };
         PaymentReviewInput: {
-            /** @description start 开始核对，return 模拟退回未入账的款项 */
+            /** @description start 开始核对，record_return 登记已退回的未入账款项 */
             action: string;
             reason: string;
             revision: number;
         };
         OrderEvent: {
-            /** @description order.created、order.cancelled、payment.applied、payment.review、payment.checking、payment.returned、delivery.partial、delivery.failed、delivery.retry 或 delivery.delivered */
+            /** @description order.created、order.cancelled、order.granted、payment.applied、payment.review、payment.checking、payment.returned、delivery.partial、delivery.failed、delivery.retry 或 delivery.delivered */
             kind: string;
             createdAt: string;
         };
@@ -1448,6 +1455,16 @@ export interface components {
             nextBefore: string;
         };
         Order: {
+            /** @description 已批准的 3X-UI 测试订单，或需批准的测试订阅续费与加量 */
+            xuiDelivery?: boolean;
+            /** @description 仅管理员订单列表提供的接收用户编号 */
+            ownerId?: string;
+            /** @description 由管理员赠送，amountMinor 是原价，实收为零 */
+            gifted?: boolean;
+            /** @description 旧版模拟支付记录，不计收入 */
+            legacyPayment?: boolean;
+            /** @description 仅管理员订单列表提示符合测试交付条件的面板显示名 */
+            xuiTestPanel?: string;
             id: string;
             /** @description 新购 purchase、续费 renew 或加量 topup */
             kind: string;
@@ -1460,13 +1477,17 @@ export interface components {
             payBefore: string;
             /** @description 尚未处理的异常回执数 */
             reviewPending: number;
-            /** @description 已模拟退回的异常款项笔数 */
+            /** @description 已登记退回的异常款项笔数 */
             reviewReturned: number;
-            /** @description 订单尚未关联订阅时为空字符串 */
+            /** @description 订单尚未关联订阅时为空字符串，管理员列表的待处理续费和加购显示目标订阅编号 */
             subscriptionId: string;
             lines: components["schemas"]["Line"][];
         };
         Subscription: {
+            /** @description 已绑定 3X-UI 测试客户端，共用累计流量 */
+            xuiDelivery?: boolean;
+            /** @description 客户端启停或流量状态待远端确认 */
+            xuiSyncPending?: boolean;
             id: string;
             planId: string;
             planName: string;
@@ -2373,29 +2394,6 @@ export interface operations {
             default: components["responses"]["ApiError"];
         };
     };
-    PayOrder: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description 模拟支付本人订单，仅限本地演示 */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Order"];
-                };
-            };
-            default: components["responses"]["ApiError"];
-        };
-    };
     CancelOrder: {
         parameters: {
             query?: never;
@@ -2716,7 +2714,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description 模拟业务的累计数据和当前状态 */
+            /** @description 业务累计数据和当前状态 */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -2899,6 +2897,33 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Order"][];
+                };
+            };
+            default: components["responses"]["ApiError"];
+        };
+    };
+    GrantOrder: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["GrantInput"];
+            };
+        };
+        responses: {
+            /** @description 管理员按待付款订单的快照赠送权益，保留原价，不产生支付流水 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Order"];
                 };
             };
             default: components["responses"]["ApiError"];

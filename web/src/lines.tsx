@@ -70,12 +70,12 @@ export function ManageLines({user}: {user: User}) {
   return <div className="line-catalog">
     {error && <Failure error={error} retry={refetch}/>}
     {data.length ? <>
-      <p>主控与入站仅作登记，所有线路仍模拟交付。在售套餐使用的线路不能停用，解除全部套餐引用后才能移除。</p>
+      <p>默认模拟交付。测试交付要求订单全部线路关联同一指定主控上已同步并启用的 VLESS 入站。在售套餐使用的线路不能停用，解除全部套餐引用后才能移除。</p>
       <Records rows={data} columns={columns} placeholder="搜索线路、代码或主控" label="线路管理" action={create}/>
     </> : <section className="surface empty account-empty">
       <span className="empty-icon"><Route size={21} aria-hidden/></span>
       <h2>新建首条线路</h2>
-      <p>启用后即可在套餐中选择。主控映射仅作登记，所有线路仍模拟交付。</p>
+      <p>启用后即可在套餐中选择。关联主控不会自动启用测试交付。</p>
       {create}
     </section>}
     {action && <LineDialog user={user} action={action} lines={data} close={() => setAction(undefined)}/>}
@@ -88,7 +88,7 @@ function LineDialog({user, action: {kind, line}, lines, close}: {
   const remove = kind === 'remove', toggle = kind === 'toggle'
   const title = remove ? '移除线路' : toggle ? (line?.enabled ? '停用线路' : '启用线路') : line ? '编辑线路' : '新建线路'
   const description = remove || toggle ? line!.name + ' · ' + line!.code
-    : '可选登记 3X-UI 主控和入站。保存时不访问远端，订单仍为模拟交付。'
+    : '可选关联 3X-UI 主控和入站。保存时不访问远端，默认模拟交付。'
   const panels = useAdminPanels(user, !remove && !toggle)
   const [conflict, setConflict] = useState(false)
   const schema = lineInput(remove || toggle ? [] : lines, line)

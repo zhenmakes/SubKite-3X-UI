@@ -116,16 +116,16 @@ func checkAdminPlans(t *testing.T, admin, owner *browser) {
 	require.Contains(t, all, withdrawn)
 
 	before := fetch[contract.AdminOverview](t, admin, "GET", "/api/admin/overview", nil)
-	delivered := payAndWait(t, owner, pending)
+	delivered := grantAndWait(t, admin, owner, pending)
 	require.Equal(t, body.PriceMinor, delivered.AmountMinor)
 	subs := fetch[[]contract.Subscription](t, owner, "GET", "/api/subscriptions", nil)
 	require.True(t, slices.ContainsFunc(subs, func(s contract.Subscription) bool {
 		return s.ID == delivered.SubscriptionID && s.PlanID == plan.ID && s.TotalBytes == body.QuotaBytes
 	}))
 	after := fetch[contract.AdminOverview](t, admin, "GET", "/api/admin/overview", nil)
-	require.Equal(t, before.PaidOrders+1, after.PaidOrders)
+	require.Equal(t, before.PaidOrders, after.PaidOrders)
 	require.Equal(t, before.ActiveSubscriptions+1, after.ActiveSubscriptions)
-	require.Equal(t, byteCount(t, before.RevenueMinor)+byteCount(t, body.PriceMinor), byteCount(t, after.RevenueMinor))
+	require.Equal(t, before.RevenueMinor, after.RevenueMinor)
 	events := fetch[[]contract.AuditEntry](t, admin, "GET", "/api/admin/audit", nil)
 	require.LessOrEqual(t, len(events), 100)
 	for _, act := range []string{"plan.created", "plan.published", "plan.updated", "plan.unpublished"} {

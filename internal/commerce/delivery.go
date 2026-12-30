@@ -138,8 +138,38 @@ func (s *Service) deliver(ctx context.Context, a Deliver) error {
 	if err != nil {
 		return ErrUnavailable
 	}
+	var lease *clientLease
+	if d.sub.XuiDelivery != d.order.XuiDelivery {
+		return ErrConflict
+	}
+	if d.sub.XuiDelivery {
+		if !s.samePanel(d.order.LineSnapshot) {
+			return river.JobSnooze(time.Minute)
+		}
+		lease, err = s.claimClient(ctx, d.sub.ID, false)
+		if err != nil {
+			return err
+		}
+		if lease == nil {
+			return river.JobSnooze(10 * time.Second)
+		}
+		defer lease.release()
+		ctx, cancel := context.WithTimeout(ctx, 40*time.Second)
+		defer cancel()
+		return s.runDelivery(ctx, a, d, items, lease)
+	}
+	return s.runDelivery(ctx, a, d, items, nil)
+}
+
+func (s *Service) runDelivery(ctx context.Context, a Deliver, d delivery, items []lines.Item, lease *clientLease) error {
 	for {
-		ready, err := s.ensureLines(ctx, d.sub, items)
+		var ready bool
+		var err error
+		if lease == nil {
+			ready, err = s.ensureLines(ctx, d.sub, items)
+		} else {
+			ready, err = s.ensureTestClient(ctx, d, a, items, lease)
+		}
 		if err != nil {
 			return err
 		}
@@ -199,7 +229,11 @@ func (s *Service) finishDelivery(ctx context.Context, tx *sql.Tx, d delivery, it
 		delays := []time.Duration{15 * time.Second, time.Minute, 3 * time.Minute, 8 * time.Minute}
 		if d.attempt < len(delays) {
 			status = "partial"
-			next = sql.NullTime{Time: d.order.PaidAt.Time.UTC().Add(delays[d.attempt]), Valid: true}
+			base := d.order.PaidAt
+			if d.order.GrantedAt.Valid {
+				base = d.order.GrantedAt
+			}
+			next = sql.NullTime{Time: base.Time.UTC().Add(delays[d.attempt]), Valid: true}
 			if err = s.enqueue(ctx, tx, d.order.ID, d.version, d.attempt+1, next.Time); err != nil {
 				return err
 			}
@@ -234,6 +268,9 @@ func (s *Service) Retry(ctx context.Context, actor, id, reason string) (order st
 			d.version != d.sub.Version || d.sub.DeliveredVersion == d.sub.Version {
 			return ErrConflict
 		}
+		if d.sub.XuiDelivery && !s.samePanel(d.sub.LineSnapshot) {
+			return ErrDisabled
+		}
 		// Invalidate any existing delayed message without losing its audit trail.
 		if _, e = tx.ExecContext(ctx, "UPDATE delivery_tasks SET attempt=attempt+1,next_run=CURRENT_TIMESTAMP WHERE order_id=$1", id); e != nil {
 			return e
@@ -261,12 +298,25 @@ func (s *Service) Pause(ctx context.Context, actor, id, reason string, paused bo
 		if prev.Paused == paused {
 			return ErrConflict
 		}
-		if !paused && prev.ExpiresAt.Valid && (!time.Now().Before(prev.ExpiresAt.Time) || prev.UsedBytes >= prev.QuotaBytes) {
+		// Recovering a trusted reading does not grant access on its own.
+		// Removing a test pause from a depleted subscription leaves it
+		// exhausted. The worker keeps the client off until an approved top-up.
+		if !paused && (prev.XuiDelivery && prev.UsageReview || prev.ExpiresAt.Valid &&
+			(!time.Now().Before(prev.ExpiresAt.Time) || !prev.XuiDelivery && prev.UsedBytes >= prev.QuotaBytes)) {
 			return ErrDisabled
 		}
 		sub, e = q.ActivateSubscription(ctx, store.ActivateSubscriptionParams{ID: id, Paused: paused})
 		if e != nil {
 			return e
+		}
+		if sub.XuiDelivery {
+			if !s.samePanel(sub.LineSnapshot) {
+				return ErrDisabled
+			}
+			if e = requestSync(ctx, tx, id); e != nil {
+				return e
+			}
+			sub.XuiSyncPending = true
 		}
 		action := "subscription.resume"
 		if paused {

@@ -7,7 +7,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { ChevronLeft, ChevronRight, RotateCcw, Search, SearchX } from 'lucide-react'
 import { useAuditSearch, type AuditEntry, type User } from './api/admin'
-import { actionNames, auditDetail, auditInput, emptyFilters, type AuditFilters } from './audit-input'
+import { actionNames, auditAction, auditDetail, auditInput, emptyFilters, type AuditFilters } from './audit-input'
 import { dateTime } from './domain'
 import { RecordItem } from './records'
 import { Button, Failure, Loader, Notice } from './ui'
@@ -19,7 +19,7 @@ function AuditTable({rows}: {rows: AuditEntry[]}) {
       {['操作 / 对象编号', '操作人', '时间', '操作原因或详情'].map(name => <th key={name} scope="col">{name}</th>)}
     </tr></thead>
     <tbody>{rows.map(entry => <tr key={entry.id}>
-      <td data-col="item"><RecordItem name={actionNames[entry.action] ?? entry.action} id={entry.subject}/></td>
+      <td data-col="item"><RecordItem name={auditAction(entry)} id={entry.subject}/></td>
       <td data-label="操作人">{entry.actor || '系统'}</td>
       <td data-label="时间"><time dateTime={entry.createdAt}>{dateTime(entry.createdAt, true)}</time></td>
       <td data-label="操作原因或详情">{auditDetail(entry)}</td>

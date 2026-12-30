@@ -18,6 +18,8 @@ import (
 	"time"
 	_ "time/tzdata"
 	"unicode"
+
+	"github.com/google/uuid"
 )
 
 type Config struct {
@@ -27,6 +29,7 @@ type Config struct {
 	AdminSecure         bool
 	Secure, LocalProxy  bool
 	SetupToken          string
+	XUITestPanelID      string
 	Secret              []byte
 }
 
@@ -72,6 +75,13 @@ func Load(get Lookup) (Config, error) {
 	var c Config
 	if m := get("SUBKITE_MODE"); m != "" && m != "demo" {
 		return c, errors.New("SUBKITE_MODE only supports demo")
+	}
+	if id := get("SUBKITE_XUI_TEST_PANEL_ID"); id != "" {
+		u, err := uuid.Parse(id)
+		if err != nil || u == uuid.Nil || u.String() != id {
+			return c, errors.New("SUBKITE_XUI_TEST_PANEL_ID must be a SubKite panel UUID or empty")
+		}
+		c.XUITestPanelID = id
 	}
 	if tz := get("TZ"); tz != "" {
 		if _, err := time.LoadLocation(tz); err != nil {

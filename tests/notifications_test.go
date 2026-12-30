@@ -19,8 +19,6 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"subkite.local/subscriptions/db"
-	"subkite.local/subscriptions/internal/adapters/demopanel"
-	"subkite.local/subscriptions/internal/commerce"
 	"subkite.local/subscriptions/internal/contract"
 	"subkite.local/subscriptions/internal/testdb"
 )
@@ -185,36 +183,25 @@ func TestNotificationsPaginationAndRead(t *testing.T) {
 func TestNotificationsCheckoutAndPrivacy(t *testing.T) {
 	testdb.Each(t, func(t *testing.T, pool *db.DB) {
 		ctx := t.Context()
-		key, err := pool.AppSecret(ctx)
-		require.NoError(t, err)
-		orders, err := commerce.New(pool, demopanel.Panel{Pool: pool}, key, true)
-		require.NoError(t, err)
-		startWorker(t, orders)
-		userURL, adminURL := shopOrigins(t, pool, orders, key)
-		admin, owner := newBrowser(t, adminURL), newBrowser(t, userURL)
-		admin.request(t, "POST", "/api/setup", contract.SetupRequest{
-			Email: "operator@example.test", Password: rand.Text(),
-		}, 200)
-		credentials := register(t, owner)
-		pending := fetch[contract.Order](t, owner, "POST", "/api/orders", contract.Purchase{
-			PlanID: "duo", Kind: "purchase", RequestID: rand.Text(),
-		})
+		f := setupShop(t, pool)
+		admin, owner, credentials := f.admin, f.owner, f.creds
+		pending := f.purchase(t)
 		checkUnread(t, owner, 0)
 
-		// Reject the notification write. The payment must still be retryable.
-		_, err = pool.ExecContext(ctx, "ALTER TABLE notifications RENAME TO unavailable_notifications")
+		// Reject the notification write. The grant must still be retryable.
+		_, err := pool.ExecContext(ctx, "ALTER TABLE notifications RENAME TO unavailable_notifications")
 		require.NoError(t, err)
 		path := "/api/orders/" + pending.ID
-		owner.request(t, "POST", path+"/pay", nil, 500)
+		admin.request(t, "POST", grantPath(pending.ID), grantInput(grantReason, false), 500)
 		_, err = pool.ExecContext(ctx, "ALTER TABLE unavailable_notifications RENAME TO notifications")
 		require.NoError(t, err)
 		require.Equal(t, "pending", fetch[contract.Order](t, owner, "GET", path, nil).Status)
 		require.Empty(t, fetch[[]contract.Subscription](t, owner, "GET", "/api/subscriptions", nil))
 		checkUnread(t, owner, 0)
 
-		// payAndWait deliberately submits payment twice. Each order transition
+		// grantAndWait deliberately submits a grant twice. Each order transition
 		// generates one event, while separate link rotations each generate one.
-		order := payAndWait(t, owner, pending)
+		order := grantAndWait(t, admin, owner, pending)
 		subID := order.SubscriptionID
 		action := "/api/admin/subscriptions/" + subID
 		reason := contract.Reason{Reason: "private-note-" + rand.Text()}
@@ -238,13 +225,13 @@ func TestNotificationsCheckoutAndPrivacy(t *testing.T) {
 		want := []struct{ kind, resource string }{
 			{"subscription.link", subID}, {"subscription.link", subID},
 			{"subscription.resume", subID}, {"subscription.pause", subID},
-			{"delivery.delivered", order.ID}, {"payment.applied", order.ID},
+			{"delivery.delivered", order.ID}, {"order.granted", order.ID},
 		}
 		checkUnread(t, owner, len(want))
 		data := owner.request(t, "GET", notificationsPath, nil, 200)
 		for _, private := range []string{
 			"/sub/", strings.TrimPrefix(old, "/sub/"), strings.TrimPrefix(current, "/sub/"),
-			reason.Reason, credentials.Password, credentials.Email, "operator@example.test", "demo-" + order.ID,
+			reason.Reason, credentials.Password, credentials.Email, "operator@example.test", grantReason,
 		} {
 			require.False(t, bytes.Contains(data, []byte(private)), "private data in notification feed")
 		}

@@ -16,6 +16,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"subkite.local/subscriptions/db"
+	"subkite.local/subscriptions/internal/adapters/demopanel"
 	"subkite.local/subscriptions/internal/auth"
 	"subkite.local/subscriptions/internal/commerce"
 	"subkite.local/subscriptions/internal/contract"
@@ -36,6 +37,35 @@ func shopOrigins(t *testing.T, pool *db.DB, orders *commerce.Service, key []byte
 	user = serveTestSite(t, httpapi.New(pool, auth.New(pool, false), orders, key))
 	admin = serveTestSite(t, httpapi.NewAdmin(pool, auth.NewStaff(pool, false), orders, key))
 	return user, admin
+}
+
+type shopFixture struct {
+	admin, owner, guest *browser
+	creds               contract.Credentials
+	orders              *commerce.Service
+}
+
+// Share the same worker and database across the two independent HTTP sites.
+func setupShop(t *testing.T, pool *db.DB) shopFixture {
+	t.Helper()
+	key, err := pool.AppSecret(t.Context())
+	require.NoError(t, err)
+	orders, err := commerce.New(pool, demopanel.Panel{Pool: pool}, key, true)
+	require.NoError(t, err)
+	startWorker(t, orders)
+	userURL, adminURL := shopOrigins(t, pool, orders, key)
+	admin, owner := newBrowser(t, adminURL), newBrowser(t, userURL)
+	admin.request(t, "POST", "/api/setup", contract.SetupRequest{
+		Email: "operator@example.test", Password: rand.Text(),
+	}, 200)
+	return shopFixture{admin, owner, newBrowser(t, userURL), register(t, owner), orders}
+}
+
+func (f shopFixture) purchase(t *testing.T) contract.Order {
+	t.Helper()
+	return fetch[contract.Order](t, f.owner, "POST", "/api/orders", contract.Purchase{
+		PlanID: "duo", Kind: "purchase", RequestID: rand.Text(),
+	})
 }
 
 func userOrigin(t *testing.T, pool *db.DB) string {

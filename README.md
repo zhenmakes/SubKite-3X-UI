@@ -4,7 +4,7 @@
 
 SubKite 是一套自托管的订阅管理系统。用户可以选购套餐、查看订单、续费和管理订阅。运营人员可以管理用户与套餐，跟踪订单交付进度，并通过审计日志核对变更。
 
-> **项目状态**　当前版本用于开发与评估。付款和服务交付均为模拟流程，不会实际扣款或开通外部服务。请使用测试数据，并将演示环境限制在受信任的网络内。
+> **项目状态**　当前版本用于开发与评估。暂未接入在线支付。用户可提交或取消订单，管理员可按订单赠送权益。默认交付直连样例。可选的[主控测试交付](deploy/README.md#主控测试交付)会在管理员逐单批准后写入真实客户端。仅在获授权的隔离环境中启用，使用测试数据和专用令牌。
 
 ## 选择入口
 
@@ -21,18 +21,19 @@ SubKite 是一套自托管的订阅管理系统。用户可以选购套餐、查
 | --- | --- |
 | 用户中心 | 邮箱注册与登录、订单查询、订阅额度与有效期、下载链接签发、重置与撤销 |
 | 账号安全 | 修改密码、查看有效登录会话、退出单台设备或其他所有设备 |
-| 站内通知 | 查看付款、交付、订阅状态和下载链接变更，筛选未读，单条或批量标记已读 |
-| 套餐与订单 | 多套餐并排比较与选购、续费、流量加购、取消待付款订单、模拟支付、订单进度时间线 |
+| 站内通知 | 查看赠送、付款、交付、订阅状态和下载链接变更，筛选未读，单条或批量标记已读 |
+| 套餐与订单 | 多套餐并排比较与选购、续费、流量加购、取消待处理订单、管理员赠送权益、订单进度时间线 |
 | 工单中心 | 提交问题、关联本人订单或订阅，查看回复和结单记录。客服与管理员可筛选、回复、关闭工单并查看关联业务进度 |
 | 模拟用量 | 按线路核对累计计数，显示共享额度、可信采集时间和异常提示。额度用尽时停止订阅下载 |
-| 付款核对 | 按订单和状态筛选异常模拟回执，逐笔核对与模拟退回，保留原有订阅权益 |
+| 付款核对 | 按订单和状态筛选异常回执，逐笔核对并登记退回结果，保留原有订阅权益 |
 | 运营后台 | 运营总览、客服授权、用户禁用与恢复、套餐编辑与上下架、订阅暂停与恢复、按操作类型和日期查询审计历史 |
 | 系统设置 | 站点名称与 Logo、自助注册开关、暂停与恢复下单、SMTP 配置校验与保存（暂不发送邮件） |
 | 面板管理 | 登记多个 3X-UI 主控，手动测试连接、同步远程节点和入站，查看本地快照 |
-| 线路管理 | 维护模拟线路，可从已同步的清单选择入站。每个套餐可选择 1 至 16 条线路并调整顺序 |
+| 线路管理 | 维护线路，可从已同步的清单选择入站。每个套餐可选择 1 至 16 条线路并调整顺序 |
+| 主控测试交付 | 同一测试主控的多个 VLESS 入站共用一个客户端和额度。后台汇总用量，用户可下载 Mihomo 或通用 Base64 配置 |
 | 交付管理 | 逐条跟踪交付进度、失败重试与人工补单 |
 
-新购订单保存下单时的价格、期限、额度和线路顺序。即使运营人员后来调整了套餐，已有订单仍按原约定交付，续费和加购流量也沿用原订阅的线路。付款确认和交付任务在同一笔数据库事务中提交。重复的付款通知或交付重试不会重复增加订阅权益。
+新购订单保存下单时的价格、期限、额度和线路顺序。即使运营人员后来调整了套餐，已有订单仍按原约定交付，续费和加购流量也沿用原订阅的线路。赠送原因、权益变更、站内通知和交付任务在同一笔数据库事务中提交。重复确认和交付重试不会重复增加权益。赠送不产生付款流水，历史模拟订单不计入实收。
 
 ## 部署方式
 
@@ -57,9 +58,11 @@ docker compose ps
 
 1. 等待应用就绪，在运行 Docker 的电脑上打开[管理后台](http://localhost:9090/)。
 2. 按安装向导创建首位管理员，完成后自动登录后台。已有管理员的数据库会跳过向导。升级后，原管理员需在后台重新登录。
-3. 使用预置套餐，或在[线路管理](deploy/README.md#线路管理)中新建模拟线路，再到「套餐管理」中选线并上架。另开[用户中心](http://localhost:8080/)注册普通测试账号，体验购买、模拟支付与订阅交付。无需退出后台。
+3. 使用预置套餐，或在[线路管理](deploy/README.md#线路管理)中新建模拟线路，再到「套餐管理」中选线并上架。另开[用户中心](http://localhost:8080/)注册普通测试账号，提交订单。在后台「订单管理」核对用户编号和订单号，选择「赠送权益」，填写原因并确认。回到用户中心查看交付进度。
 4. 管理员可在[系统设置](deploy/README.md#系统设置)中调整站点信息和注册开关，无需修改 `.env`。
-5. 如有获授权的 3X-UI 测试主控，可在[面板管理](deploy/README.md#面板管理)中登记。仅点击「测试连接」或「同步资源」时会向主控发送只读请求。查看清单和选择入站使用本地快照。模拟购买和交付无需配置主控。
+5. 本地交付无需主控。可在[面板管理](deploy/README.md#面板管理)登记 3X-UI 测试主控，手动测试连接或同步资源。查看清单和选择入站使用本地快照。
+
+`SUBKITE_XUI_TEST_PANEL_ID` 默认留空。要测试真实客户端，请先阅读[启用条件与停用步骤](deploy/README.md#主控测试交付)。只有管理员在赠送时明确选择测试主控，系统才会写入真实客户端。测试订阅的续费和加购也须逐单批准。清空变量或撤销下载链接都不会停用已导入的客户端。
 
 所有部署方式共用 [compose.yaml](compose.yaml)。用户中心使用 `WEB_PORT`、`WEB_URL`，兼容旧的 `APP_PORT`、`APP_URL`。管理后台单独使用 `ADMIN_PORT`、`ADMIN_URL`，首次安装限制以管理端地址为准。可参考 [.env.example](.env.example) 配置可选的 `.env`。请勿提交实际环境配置、凭据或数据库文件。
 
@@ -87,7 +90,7 @@ SubKite 采用源码可用许可 [AGPLNC-1.0](LICENSE)（PerryLink 版，2026-12
 
 SubKite is a self-hosted subscription management system. Customers can compare plans side by side, track order timelines, renew subscriptions, and manage access. Operators can manage accounts and plans, track fulfillment, and review changes in the audit log.
 
-> **Project status**　This release is intended for development and evaluation. It simulates payments and fulfillment. It does not collect funds or activate external services. Use test data and keep the demo on a trusted network.
+> **Project status**　This release is for development and evaluation. Online payments are unavailable. Customers can place or cancel orders. Administrators can grant the requested benefits at no charge. The default profile uses direct connections. Optional [test fulfillment](deploy/README.md#主控测试交付) writes real client configurations after an administrator approves each order. Use only an authorized, isolated test environment with synthetic data and a dedicated token.
 
 ### Choose a portal
 
@@ -104,18 +107,19 @@ Each portal requires its own sign-in. Support staff can use the same account in 
 | --- | --- |
 | Customer portal | Email registration and sign-in, order history, subscription allowances and expiration dates, download link issuance, rotation and revocation |
 | Account security | Change the password, review active sessions, and sign out another session or all other sessions |
-| Inbox | Follow payment, fulfillment, subscription and download link updates, filter unread messages, and mark one or all as read |
-| Plans and orders | Plan selection, renewals, data top-ups, cancellation of unpaid orders, simulated checkout |
+| Inbox | Follow grants, payments, fulfillment, subscription and download link updates, filter unread messages, and mark one or all as read |
+| Plans and orders | Plan selection, renewals, data top-ups, cancellation of unpaid orders, administrator grants |
 | Support tickets | Open a ticket about an order or subscription, follow replies and review the resolution. Support staff and administrators can review linked service status, filter, reply to and close tickets |
 | Simulated usage | Check cumulative per-line readings against the shared allowance, show the last trusted sample and flag anomalies. Exhausted subscriptions cannot download a configuration |
-| Payment review | Filter unusual demo receipts by order and status, investigate and simulate returns without changing existing entitlements |
+| Payment review | Review unusual receipts and record completed returns without transferring funds or changing existing entitlements |
 | Administration | Dashboard, support access controls, account suspension and reactivation, plan editing and publication, subscription controls, searchable audit history by action and date |
 | System settings | Site name and logo, self-registration controls, pause or resume new orders, SMTP configuration and validation (email delivery is not yet available) |
 | Panel management | Register multiple 3X-UI panels, test connections, manually sync remote nodes and inbounds, and view local snapshots |
-| Line management | Manage simulated lines, optionally select inbounds from a synced inventory, and order 1 to 16 lines per plan |
+| Line management | Manage lines, select inbounds from a synced inventory, and order 1 to 16 lines per plan |
+| Test fulfillment | One client shares an allowance across VLESS inbounds on a single test panel. SubKite reads aggregate usage and offers Mihomo and Base64 downloads |
 | Fulfillment | Track progress for each line, retry failed tasks automatically, and recover orders manually |
 
-Each new purchase records the price, term, allowance, and ordered list of lines at checkout. Later plan changes leave existing orders intact. Renewals and top-ups keep the original subscription’s lines. Payment confirmation and the fulfillment job commit in one database transaction. Duplicate payment notifications and retries do not grant the same entitlement twice.
+Each new purchase records the price, term, allowance, and ordered list of lines at checkout. Later plan changes leave existing orders intact. Renewals and top-ups keep the original subscription’s lines. Each grant commits the reason, entitlement, notification and fulfillment job in one transaction. Retries cannot issue the same entitlement twice. Grants create no payment records. Revenue excludes historical simulated receipts.
 
 ### Deployment
 
@@ -140,9 +144,11 @@ docker compose ps
 
 1. Wait for the application to become healthy, then open the [staff portal](http://localhost:9090/) on the Docker host.
 2. Create the first administrator in the setup wizard. The wizard signs you in to the staff portal. Databases with an existing administrator skip this step. After upgrading, existing administrators must sign in again on the staff portal.
-3. Use the sample plan or add simulated lines in [Line management](deploy/README.md#线路管理), then select them in the plan editor and publish the plan. Open the [customer portal](http://localhost:8080/) in another tab and register a separate test account to try checkout, simulated payments, and fulfillment. You can stay signed in to the staff portal.
+3. Use the sample plan or add simulated lines in [Line management](deploy/README.md#线路管理), then select them in the plan editor and publish the plan. Open the [customer portal](http://localhost:8080/) in another tab and register a separate test account to place an order. In the staff portal, verify the customer and order IDs, choose the grant action, enter a reason and confirm. Track fulfillment in the customer portal.
 4. Administrators can change the site name, logo, and registration policy in [System settings](deploy/README.md#系统设置) without editing `.env`.
-5. If you have permission to use a 3X-UI test panel, add it in [Panel management](deploy/README.md#面板管理). Only manual connection tests and resource syncs send read-only requests to the panel. Viewing the inventory and selecting inbounds use the local snapshot. Simulated checkout and fulfillment work without a panel.
+5. Local fulfillment works without a panel. You can add an authorized 3X-UI test panel in [Panel management](deploy/README.md#面板管理) to test the connection or sync resources manually. Viewing the inventory and selecting inbounds use the local snapshot.
+
+`SUBKITE_XUI_TEST_PANEL_ID` is empty by default. Before enabling real clients, review the [requirements and shutdown procedure](deploy/README.md#主控测试交付). An administrator must explicitly select the test panel when granting a new subscription. Test subscriptions require administrator approval for each renewal and top-up. Clearing the variable or revoking a download link leaves previously imported clients in place.
 
 All deployment options use [compose.yaml](compose.yaml). Set `WEB_PORT` and `WEB_URL` for the customer portal. The legacy names `APP_PORT` and `APP_URL` still work. The staff portal uses `ADMIN_PORT` and `ADMIN_URL`. Its address determines the local access rules for setup. Use [.env.example](.env.example) as a template for an optional `.env` file. Keep environment files, credentials, and databases out of version control.
 

@@ -29,7 +29,7 @@ func revokeFixture(t *testing.T, pool *db.DB) (*Service, store.Order, store.Subs
 	ctx := t.Context()
 	o, err := s.Create(ctx, Purchase{Owner: owner, Kind: "purchase", Plan: "duo", Request: rand.Text()})
 	require.NoError(t, err)
-	o, err = s.Pay(ctx, o.ID, owner)
+	o, err = s.payForTest(ctx, o.ID, owner)
 	require.NoError(t, err)
 	require.NoError(t, s.deliver(ctx, Deliver{Order: o.ID, Version: 1}))
 	sub, err := store.New(pool).FindSubscription(ctx, o.SubscriptionID.String)

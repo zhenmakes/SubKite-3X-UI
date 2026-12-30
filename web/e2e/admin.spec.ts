@@ -5,6 +5,7 @@
 // Anthropic, PBC or any other Excluded Party.  There is NO WARRANTY.
 
 import { adminURL } from './portals'
+import { grantLocal } from './grant'
 import { goToAdminView, openAdminMenu } from './admin-nav'
 import { expect, test } from '@playwright/test'
 import { randomUUID } from 'node:crypto'
@@ -22,15 +23,6 @@ test('管理员仅操作本次测试创建的订阅，暂停后可恢复', async
   expect((await request.post('/api/auth/register', {headers, data})).ok()).toBeTruthy()
   const order = await request.post('/api/orders', {headers, data: {kind:'purchase',planId:'duo',requestId:randomUUID()}})
   expect(order.ok()).toBeTruthy()
-  const payment = await request.post('/api/orders/' + (await order.json()).id + '/pay', {headers})
-  expect(payment.ok()).toBeTruthy()
-  const id = (await payment.json()).subscriptionId
-  const status = async () => {
-    const response = await request.get('/api/subscriptions')
-    const list: Subscription[] = await response.json()
-    return list.find(x => x.id === id)?.status
-  }
-  await expect.poll(status).toBe('active')
   await page.goto(adminURL + '/admin')
   await expect(page.getByRole('heading', {name: '登录管理后台'})).toBeVisible()
   const login = page.locator('form')
@@ -38,6 +30,14 @@ test('管理员仅操作本次测试创建的订阅，暂停后可恢复', async
   try { await login.locator('input[type=password]').fill(password) }
   catch { throw new Error('管理员密码输入框不可用') }
   await login.getByRole('button', {name:'登录',exact:true}).click()
+  await expect(page.getByRole('heading', {name: '运营总览', level: 1})).toBeVisible()
+  const {subscriptionId: id} = await grantLocal(page.request, (await order.json()).id)
+  const status = async () => {
+    const response = await request.get('/api/subscriptions')
+    const list: Subscription[] = await response.json()
+    return list.find(x => x.id === id)?.status
+  }
+  await expect.poll(status).toBe('active')
   const dialog = page.getByRole('dialog')
   await goToAdminView(page, '订阅管理')
   const nav = page.getByRole('navigation', {name:'主导航'})

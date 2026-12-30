@@ -106,7 +106,7 @@ function SettingsEditor({user, current, loading, reload}: {
             <p id="ordering-help" aria-live="polite">
               {dirtyFields.orderingPaused && '保存后，'}
               {paused
-                ? '用户无法新购、续费或加购流量。待付款订单仍可付款或取消，已付款订单继续交付。'
+                ? '用户无法新购、续费或加购流量。待处理订单仍可取消，已开通的权益继续交付。'
                 : '用户可以新购、续费和加购流量。'}
             </p>
           </div>

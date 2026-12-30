@@ -11,7 +11,7 @@ import (
 )
 
 const activateSubscription = `-- name: ActivateSubscription :one
-UPDATE subscriptions SET paused=$2, updated_at=CURRENT_TIMESTAMP WHERE id=$1 RETURNING id, owner_id, plan_id, plan_name, quota_bytes, used_bytes, expires_at, version, delivered_version, paused, link_hash, jp, us, updated_at, line_snapshot, usage_snapshot, usage_at, usage_checked_at, usage_review, link_revision
+UPDATE subscriptions SET paused=$2, updated_at=CURRENT_TIMESTAMP WHERE id=$1 RETURNING id, owner_id, plan_id, plan_name, quota_bytes, used_bytes, expires_at, version, delivered_version, paused, link_hash, jp, us, updated_at, line_snapshot, usage_snapshot, usage_at, usage_checked_at, usage_review, link_revision, xui_delivery, xui_sync_pending
 `
 
 type ActivateSubscriptionParams struct {
@@ -43,6 +43,8 @@ func (q *Queries) ActivateSubscription(ctx context.Context, arg ActivateSubscrip
 		&i.UsageCheckedAt,
 		&i.UsageReview,
 		&i.LinkRevision,
+		&i.XuiDelivery,
+		&i.XuiSyncPending,
 	)
 	return i, err
 }
@@ -51,7 +53,7 @@ const applyIncrease = `-- name: ApplyIncrease :one
 UPDATE subscriptions SET quota_bytes=quota_bytes + CAST($1 AS bigint),
     expires_at=$2, line_snapshot=$3,
     version=version+1,updated_at=CURRENT_TIMESTAMP WHERE id=$4
-RETURNING id, owner_id, plan_id, plan_name, quota_bytes, used_bytes, expires_at, version, delivered_version, paused, link_hash, jp, us, updated_at, line_snapshot, usage_snapshot, usage_at, usage_checked_at, usage_review, link_revision
+RETURNING id, owner_id, plan_id, plan_name, quota_bytes, used_bytes, expires_at, version, delivered_version, paused, link_hash, jp, us, updated_at, line_snapshot, usage_snapshot, usage_at, usage_checked_at, usage_review, link_revision, xui_delivery, xui_sync_pending
 `
 
 type ApplyIncreaseParams struct {
@@ -90,6 +92,8 @@ func (q *Queries) ApplyIncrease(ctx context.Context, arg ApplyIncreaseParams) (S
 		&i.UsageCheckedAt,
 		&i.UsageReview,
 		&i.LinkRevision,
+		&i.XuiDelivery,
+		&i.XuiSyncPending,
 	)
 	return i, err
 }
@@ -117,9 +121,9 @@ func (q *Queries) AvailablePlan(ctx context.Context, id string) (Plan, error) {
 }
 
 const createOrder = `-- name: CreateOrder :one
-INSERT INTO orders(id, owner_id, request_id, kind, plan_id, plan_name, amount_minor, currency, days, quota_bytes, target_id, line_snapshot)
-VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)
-ON CONFLICT(owner_id,request_id) DO NOTHING RETURNING id, owner_id, request_id, kind, plan_id, plan_name, amount_minor, currency, days, quota_bytes, target_id, subscription_id, status, jp, us, created_at, pay_before, paid_at, line_snapshot, review_pending, review_returned
+INSERT INTO orders(id, owner_id, request_id, kind, plan_id, plan_name, amount_minor, currency, days, quota_bytes, target_id, line_snapshot, xui_delivery)
+VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)
+ON CONFLICT(owner_id,request_id) DO NOTHING RETURNING id, owner_id, request_id, kind, plan_id, plan_name, amount_minor, currency, days, quota_bytes, target_id, subscription_id, status, jp, us, created_at, pay_before, paid_at, line_snapshot, review_pending, review_returned, xui_delivery, legacy_payment, granted_at
 `
 
 type CreateOrderParams struct {
@@ -135,6 +139,7 @@ type CreateOrderParams struct {
 	QuotaBytes   int64
 	TargetID     string
 	LineSnapshot string
+	XuiDelivery  bool
 }
 
 func (q *Queries) CreateOrder(ctx context.Context, arg CreateOrderParams) (Order, error) {
@@ -151,6 +156,7 @@ func (q *Queries) CreateOrder(ctx context.Context, arg CreateOrderParams) (Order
 		arg.QuotaBytes,
 		arg.TargetID,
 		arg.LineSnapshot,
+		arg.XuiDelivery,
 	)
 	var i Order
 	err := row.Scan(
@@ -175,12 +181,15 @@ func (q *Queries) CreateOrder(ctx context.Context, arg CreateOrderParams) (Order
 		&i.LineSnapshot,
 		&i.ReviewPending,
 		&i.ReviewReturned,
+		&i.XuiDelivery,
+		&i.LegacyPayment,
+		&i.GrantedAt,
 	)
 	return i, err
 }
 
 const createSubscription = `-- name: CreateSubscription :one
-INSERT INTO subscriptions(id,owner_id,plan_id,plan_name,quota_bytes,line_snapshot) VALUES ($1,$2,$3,$4,$5,$6) RETURNING id, owner_id, plan_id, plan_name, quota_bytes, used_bytes, expires_at, version, delivered_version, paused, link_hash, jp, us, updated_at, line_snapshot, usage_snapshot, usage_at, usage_checked_at, usage_review, link_revision
+INSERT INTO subscriptions(id,owner_id,plan_id,plan_name,quota_bytes,line_snapshot,xui_delivery) VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING id, owner_id, plan_id, plan_name, quota_bytes, used_bytes, expires_at, version, delivered_version, paused, link_hash, jp, us, updated_at, line_snapshot, usage_snapshot, usage_at, usage_checked_at, usage_review, link_revision, xui_delivery, xui_sync_pending
 `
 
 type CreateSubscriptionParams struct {
@@ -190,6 +199,7 @@ type CreateSubscriptionParams struct {
 	PlanName     string
 	QuotaBytes   int64
 	LineSnapshot string
+	XuiDelivery  bool
 }
 
 func (q *Queries) CreateSubscription(ctx context.Context, arg CreateSubscriptionParams) (Subscription, error) {
@@ -200,6 +210,7 @@ func (q *Queries) CreateSubscription(ctx context.Context, arg CreateSubscription
 		arg.PlanName,
 		arg.QuotaBytes,
 		arg.LineSnapshot,
+		arg.XuiDelivery,
 	)
 	var i Subscription
 	err := row.Scan(
@@ -223,12 +234,14 @@ func (q *Queries) CreateSubscription(ctx context.Context, arg CreateSubscription
 		&i.UsageCheckedAt,
 		&i.UsageReview,
 		&i.LinkRevision,
+		&i.XuiDelivery,
+		&i.XuiSyncPending,
 	)
 	return i, err
 }
 
 const findOrder = `-- name: FindOrder :one
-SELECT id, owner_id, request_id, kind, plan_id, plan_name, amount_minor, currency, days, quota_bytes, target_id, subscription_id, status, jp, us, created_at, pay_before, paid_at, line_snapshot, review_pending, review_returned FROM orders WHERE id=$1
+SELECT id, owner_id, request_id, kind, plan_id, plan_name, amount_minor, currency, days, quota_bytes, target_id, subscription_id, status, jp, us, created_at, pay_before, paid_at, line_snapshot, review_pending, review_returned, xui_delivery, legacy_payment, granted_at FROM orders WHERE id=$1
 `
 
 func (q *Queries) FindOrder(ctx context.Context, id string) (Order, error) {
@@ -256,12 +269,15 @@ func (q *Queries) FindOrder(ctx context.Context, id string) (Order, error) {
 		&i.LineSnapshot,
 		&i.ReviewPending,
 		&i.ReviewReturned,
+		&i.XuiDelivery,
+		&i.LegacyPayment,
+		&i.GrantedAt,
 	)
 	return i, err
 }
 
 const findSubscription = `-- name: FindSubscription :one
-SELECT id, owner_id, plan_id, plan_name, quota_bytes, used_bytes, expires_at, version, delivered_version, paused, link_hash, jp, us, updated_at, line_snapshot, usage_snapshot, usage_at, usage_checked_at, usage_review, link_revision FROM subscriptions WHERE id=$1
+SELECT id, owner_id, plan_id, plan_name, quota_bytes, used_bytes, expires_at, version, delivered_version, paused, link_hash, jp, us, updated_at, line_snapshot, usage_snapshot, usage_at, usage_checked_at, usage_review, link_revision, xui_delivery, xui_sync_pending FROM subscriptions WHERE id=$1
 `
 
 func (q *Queries) FindSubscription(ctx context.Context, id string) (Subscription, error) {
@@ -288,12 +304,14 @@ func (q *Queries) FindSubscription(ctx context.Context, id string) (Subscription
 		&i.UsageCheckedAt,
 		&i.UsageReview,
 		&i.LinkRevision,
+		&i.XuiDelivery,
+		&i.XuiSyncPending,
 	)
 	return i, err
 }
 
 const listOrders = `-- name: ListOrders :many
-SELECT id, owner_id, request_id, kind, plan_id, plan_name, amount_minor, currency, days, quota_bytes, target_id, subscription_id, status, jp, us, created_at, pay_before, paid_at, line_snapshot, review_pending, review_returned FROM orders WHERE CAST($1 AS boolean) OR owner_id=$2
+SELECT id, owner_id, request_id, kind, plan_id, plan_name, amount_minor, currency, days, quota_bytes, target_id, subscription_id, status, jp, us, created_at, pay_before, paid_at, line_snapshot, review_pending, review_returned, xui_delivery, legacy_payment, granted_at FROM orders WHERE CAST($1 AS boolean) OR owner_id=$2
 ORDER BY created_at DESC
 `
 
@@ -333,6 +351,9 @@ func (q *Queries) ListOrders(ctx context.Context, arg ListOrdersParams) ([]Order
 			&i.LineSnapshot,
 			&i.ReviewPending,
 			&i.ReviewReturned,
+			&i.XuiDelivery,
+			&i.LegacyPayment,
+			&i.GrantedAt,
 		); err != nil {
 			return nil, err
 		}
@@ -348,7 +369,7 @@ func (q *Queries) ListOrders(ctx context.Context, arg ListOrdersParams) ([]Order
 }
 
 const listSubscriptions = `-- name: ListSubscriptions :many
-SELECT id, owner_id, plan_id, plan_name, quota_bytes, used_bytes, expires_at, version, delivered_version, paused, link_hash, jp, us, updated_at, line_snapshot, usage_snapshot, usage_at, usage_checked_at, usage_review, link_revision FROM subscriptions WHERE CAST($1 AS boolean) OR owner_id=$2
+SELECT id, owner_id, plan_id, plan_name, quota_bytes, used_bytes, expires_at, version, delivered_version, paused, link_hash, jp, us, updated_at, line_snapshot, usage_snapshot, usage_at, usage_checked_at, usage_review, link_revision, xui_delivery, xui_sync_pending FROM subscriptions WHERE CAST($1 AS boolean) OR owner_id=$2
 ORDER BY updated_at DESC
 `
 
@@ -387,6 +408,8 @@ func (q *Queries) ListSubscriptions(ctx context.Context, arg ListSubscriptionsPa
 			&i.UsageCheckedAt,
 			&i.UsageReview,
 			&i.LinkRevision,
+			&i.XuiDelivery,
+			&i.XuiSyncPending,
 		); err != nil {
 			return nil, err
 		}
@@ -402,7 +425,7 @@ func (q *Queries) ListSubscriptions(ctx context.Context, arg ListSubscriptionsPa
 }
 
 const lockOrder = `-- name: LockOrder :one
-SELECT id, owner_id, request_id, kind, plan_id, plan_name, amount_minor, currency, days, quota_bytes, target_id, subscription_id, status, jp, us, created_at, pay_before, paid_at, line_snapshot, review_pending, review_returned FROM orders WHERE id=$1 FOR UPDATE
+SELECT id, owner_id, request_id, kind, plan_id, plan_name, amount_minor, currency, days, quota_bytes, target_id, subscription_id, status, jp, us, created_at, pay_before, paid_at, line_snapshot, review_pending, review_returned, xui_delivery, legacy_payment, granted_at FROM orders WHERE id=$1 FOR UPDATE
 `
 
 func (q *Queries) LockOrder(ctx context.Context, id string) (Order, error) {
@@ -430,12 +453,15 @@ func (q *Queries) LockOrder(ctx context.Context, id string) (Order, error) {
 		&i.LineSnapshot,
 		&i.ReviewPending,
 		&i.ReviewReturned,
+		&i.XuiDelivery,
+		&i.LegacyPayment,
+		&i.GrantedAt,
 	)
 	return i, err
 }
 
 const lockSubscription = `-- name: LockSubscription :one
-SELECT id, owner_id, plan_id, plan_name, quota_bytes, used_bytes, expires_at, version, delivered_version, paused, link_hash, jp, us, updated_at, line_snapshot, usage_snapshot, usage_at, usage_checked_at, usage_review, link_revision FROM subscriptions WHERE id=$1 FOR UPDATE
+SELECT id, owner_id, plan_id, plan_name, quota_bytes, used_bytes, expires_at, version, delivered_version, paused, link_hash, jp, us, updated_at, line_snapshot, usage_snapshot, usage_at, usage_checked_at, usage_review, link_revision, xui_delivery, xui_sync_pending FROM subscriptions WHERE id=$1 FOR UPDATE
 `
 
 func (q *Queries) LockSubscription(ctx context.Context, id string) (Subscription, error) {
@@ -462,12 +488,14 @@ func (q *Queries) LockSubscription(ctx context.Context, id string) (Subscription
 		&i.UsageCheckedAt,
 		&i.UsageReview,
 		&i.LinkRevision,
+		&i.XuiDelivery,
+		&i.XuiSyncPending,
 	)
 	return i, err
 }
 
 const ownedOrder = `-- name: OwnedOrder :one
-SELECT id, owner_id, request_id, kind, plan_id, plan_name, amount_minor, currency, days, quota_bytes, target_id, subscription_id, status, jp, us, created_at, pay_before, paid_at, line_snapshot, review_pending, review_returned FROM orders WHERE id=$1 AND owner_id=$2
+SELECT id, owner_id, request_id, kind, plan_id, plan_name, amount_minor, currency, days, quota_bytes, target_id, subscription_id, status, jp, us, created_at, pay_before, paid_at, line_snapshot, review_pending, review_returned, xui_delivery, legacy_payment, granted_at FROM orders WHERE id=$1 AND owner_id=$2
 `
 
 type OwnedOrderParams struct {
@@ -500,6 +528,9 @@ func (q *Queries) OwnedOrder(ctx context.Context, arg OwnedOrderParams) (Order, 
 		&i.LineSnapshot,
 		&i.ReviewPending,
 		&i.ReviewReturned,
+		&i.XuiDelivery,
+		&i.LegacyPayment,
+		&i.GrantedAt,
 	)
 	return i, err
 }
@@ -527,7 +558,7 @@ func (q *Queries) PlanForPurchase(ctx context.Context, id string) (Plan, error) 
 }
 
 const previousRequest = `-- name: PreviousRequest :one
-SELECT id, owner_id, request_id, kind, plan_id, plan_name, amount_minor, currency, days, quota_bytes, target_id, subscription_id, status, jp, us, created_at, pay_before, paid_at, line_snapshot, review_pending, review_returned FROM orders WHERE owner_id=$1 AND request_id=$2
+SELECT id, owner_id, request_id, kind, plan_id, plan_name, amount_minor, currency, days, quota_bytes, target_id, subscription_id, status, jp, us, created_at, pay_before, paid_at, line_snapshot, review_pending, review_returned, xui_delivery, legacy_payment, granted_at FROM orders WHERE owner_id=$1 AND request_id=$2
 `
 
 type PreviousRequestParams struct {
@@ -560,12 +591,15 @@ func (q *Queries) PreviousRequest(ctx context.Context, arg PreviousRequestParams
 		&i.LineSnapshot,
 		&i.ReviewPending,
 		&i.ReviewReturned,
+		&i.XuiDelivery,
+		&i.LegacyPayment,
+		&i.GrantedAt,
 	)
 	return i, err
 }
 
 const subscriptionByLink = `-- name: SubscriptionByLink :one
-SELECT s.id, s.owner_id, s.plan_id, s.plan_name, s.quota_bytes, s.used_bytes, s.expires_at, s.version, s.delivered_version, s.paused, s.link_hash, s.jp, s.us, s.updated_at, s.line_snapshot, s.usage_snapshot, s.usage_at, s.usage_checked_at, s.usage_review, s.link_revision FROM subscriptions s JOIN users u ON u.id=s.owner_id
+SELECT s.id, s.owner_id, s.plan_id, s.plan_name, s.quota_bytes, s.used_bytes, s.expires_at, s.version, s.delivered_version, s.paused, s.link_hash, s.jp, s.us, s.updated_at, s.line_snapshot, s.usage_snapshot, s.usage_at, s.usage_checked_at, s.usage_review, s.link_revision, s.xui_delivery, s.xui_sync_pending FROM subscriptions s JOIN users u ON u.id=s.owner_id
 WHERE s.link_hash=$1 AND u.disabled_at IS NULL
 `
 
@@ -593,6 +627,8 @@ func (q *Queries) SubscriptionByLink(ctx context.Context, linkHash []byte) (Subs
 		&i.UsageCheckedAt,
 		&i.UsageReview,
 		&i.LinkRevision,
+		&i.XuiDelivery,
+		&i.XuiSyncPending,
 	)
 	return i, err
 }

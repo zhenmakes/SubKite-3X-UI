@@ -12,7 +12,7 @@ import {
   useAudit, useOrders, useOverview, type Order, type User,
 } from './api/admin'
 import { dateTime, money } from './domain'
-import { actionNames } from './audit-input'
+import { auditAction } from './audit-input'
 import { AuditLog } from './audit'
 import { AdminOrders, AdminSubscriptions } from './admin-records'
 import { Failure, Loader, Notice } from './ui'
@@ -56,7 +56,7 @@ function Overview({user, open}: {user: User; open: (tab: AdminView) => void}) {
   if (!data) return <Loader/>
 
   const metrics = [
-    {label: '累计模拟入账', value: money(data.revenueMinor, 'CNY'), detail: `${data.paidOrders} 笔已付款`, icon: Wallet, tab: 'orders'},
+    {label: '累计实收', value: money(data.revenueMinor, 'CNY'), detail: `${data.paidOrders} 笔已付款`, icon: Wallet, tab: 'orders'},
     {label: '普通用户', value: data.users, detail: `${data.disabledUsers} 个已禁用`, icon: Users, tab: 'users'},
     {label: '有效订阅', value: data.activeSubscriptions, detail: `${data.activePlans} 个在售套餐`, icon: Layers3, tab: 'subscriptions'},
     {label: '待跟进订单', value: data.attentionOrders, detail: `共 ${data.orders} 笔订单`, icon: ListChecks, tab: 'orders'},
@@ -91,7 +91,7 @@ function Overview({user, open}: {user: User; open: (tab: AdminView) => void}) {
 
 const buckets = [
   ['已交付', 'var(--ok)'], ['交付中', 'var(--accent)'], ['待跟进', 'var(--warn)'],
-  ['待付款', 'var(--muted)'], ['已关闭', 'var(--outline)'],
+  ['待处理', 'var(--muted)'], ['已关闭', 'var(--outline)'],
 ] as const
 function bucket(order: Order) {
   if (order.reviewPending > 0) return 2
@@ -133,7 +133,7 @@ function RecentEvents({user}: {user: User}) {
   if (!data) return <Loader/>
   if (!data.length) return <p className="subtext my-auto py-12 text-center">暂无操作记录</p>
   return <ol className="recent-events">{data.slice(0, 5).map(event => <li key={event.id}>
-    <span>{actionNames[event.action] ?? event.action}</span>
+    <span>{auditAction(event)}</span>
     <span title={event.actor}>{event.actor || '系统'}</span>
     <time dateTime={event.createdAt}>{dateTime(event.createdAt)}</time>
   </li>)}</ol>

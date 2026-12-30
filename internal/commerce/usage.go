@@ -99,7 +99,7 @@ func (sample usageSample) increase(sub store.Subscription, items []lines.Item) (
 
 // Acquire both account locks in a stable order, compatible with the
 // notification and audit foreign keys. The actor may own the subscription.
-func (s *Service) usageAccess(ctx context.Context, tx *sql.Tx, actor, owner string) error {
+func (s *Service) adminAccess(ctx context.Context, tx *sql.Tx, actor, owner string) error {
 	rows, err := tx.QueryContext(ctx, s.pool.ForNoKeyUpdate(`SELECT id,role,disabled_at IS NULL
 		FROM users WHERE id=$1 OR id=$2 ORDER BY id`), actor, owner)
 	if err != nil {
@@ -170,8 +170,11 @@ func (s *Service) ReportUsage(ctx context.Context, actor, id string, input Usage
 		if err != nil {
 			return err
 		}
-		if err = s.usageAccess(ctx, tx, actor, sub.OwnerID); err != nil {
+		if err = s.adminAccess(ctx, tx, actor, sub.OwnerID); err != nil {
 			return err
+		}
+		if sub.XuiDelivery {
+			return ErrDisabled
 		}
 		items, err := lines.Decode(sub.LineSnapshot)
 		if err != nil {

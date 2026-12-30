@@ -72,8 +72,8 @@ function UserChange({action: {mode, target}, close}: {action: UserAction; close:
     submit={reason => operations.setSupport(target.id, {enabled: !support, revision: target.supportRevision, reason})}/>
   return <ConfirmChange title={target.disabledAt ? '启用用户' : '禁用用户'} description={target.email}
     warning={target.disabledAt
-      ? '启用后用户需要重新登录，仍在有效期内的订阅可恢复下载。客服权限不会自动恢复。'
-      : '该用户将退出登录，并暂时无法登录和下载订阅。订阅的有效期继续计算。' +
+      ? '启用后用户需要重新登录，仍在有效期内的订阅可恢复下载。客服权限不会自动恢复。测试订阅的客户端状态将异步同步到主控。'
+      : '该用户将退出登录，并暂时无法登录和下载订阅。订阅的有效期继续计算。测试订阅将异步停用真实客户端。' +
         (support ? '同时撤销客服权限，重新启用时不会自动恢复。' : '')}
     danger={!target.disabledAt} close={close}
     submit={reason => operations[target.disabledAt ? 'enable' : 'disable'](target.id, reason)}/>
@@ -194,7 +194,7 @@ function PlanEditor({plan, lines, close}: {plan?: AdminPlan; lines: AdminLine[];
     }
   })
   return <Modal title={plan ? '编辑套餐' : '新建套餐'} close={close} busy={isSubmitting}
-    description={plan ? '仅影响后续下单。已有订阅续费或加购时保留原线路。' : '选择模拟线路并设置价格。可保存为下架状态，稍后上架。'}>
+    description={plan ? '仅影响后续下单。已有订阅续费或加购时保留原线路。' : '选择线路并设置价格。可保存为下架状态，稍后上架。'}>
     <form className="form-grid plan-form" onSubmit={submit} noValidate>
       <div className="plan-fields">
         {fields.map(([key, label, placeholder, inputMode]) => <label className="field" key={key}>

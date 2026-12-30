@@ -107,7 +107,9 @@ func (a *API) AdminTicketContext(w http.ResponseWriter, r *http.Request, id stri
 		out.Status = commerce.OrderStatus(order, time.Now())
 		out.Lines = publicLines(order.LineSnapshot)
 		out.UpdatedAt = date(order.CreatedAt.Time)
-		if order.PaidAt.Valid {
+		if order.GrantedAt.Valid {
+			out.UpdatedAt = date(order.GrantedAt.Time)
+		} else if order.PaidAt.Valid {
 			out.UpdatedAt = date(order.PaidAt.Time)
 		}
 	case "subscription":

@@ -27,7 +27,7 @@ func TestOrderingPause(t *testing.T) {
 		buy := Purchase{Owner: owner, Kind: "purchase", Plan: "duo", Request: rand.Text()}
 		first, err := s.Create(ctx, buy)
 		require.NoError(t, err)
-		first, err = s.Pay(ctx, first.ID, owner)
+		first, err = s.payForTest(ctx, first.ID, owner)
 		require.NoError(t, err)
 		require.NoError(t, s.deliver(ctx, Deliver{Order: first.ID, Version: 1}))
 		sub := first.SubscriptionID.String
@@ -64,7 +64,7 @@ func TestOrderingPause(t *testing.T) {
 		require.NoError(t, err)
 		require.Equal(t, "cancelled", cancelled.Status)
 		for i, o := range pending {
-			_, err = s.Pay(ctx, o.ID, owner)
+			_, err = s.payForTest(ctx, o.ID, owner)
 			require.NoError(t, err)
 			require.NoError(t, s.deliver(ctx, Deliver{Order: o.ID, Version: int32(i + 1)}))
 			got, err := store.New(pool).FindOrder(ctx, o.ID)

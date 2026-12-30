@@ -7,17 +7,19 @@
 import { useRef } from 'react'
 import { History, RefreshCw } from 'lucide-react'
 import { refresh, useOrderEvents, type Order, type User } from './api/client'
-import { dateTime, money } from './domain'
+import { dateTime, money, orderSource } from './domain'
 import { Button, Details, Failure, Modal, Status } from './ui'
 import './order-timeline.css'
 
 const labels: Record<string, string> = {
   'order.created': '订单已创建',
   'order.cancelled': '订单已取消',
-  'payment.applied': '模拟付款已入账',
+  'order.xui_approved': '管理员已批准测试交付',
+  'order.granted': '管理员已赠送权益',
+  'payment.applied': '付款已入账',
   'payment.review': '异常款项待核对',
   'payment.checking': '已开始核对异常款项',
-  'payment.returned': '异常款项已模拟退回',
+  'payment.returned': '异常款项已登记退回',
   'delivery.partial': '订单交付待重试',
   'delivery.failed': '订单交付失败',
   'delivery.retry': '已安排重新交付',
@@ -25,7 +27,7 @@ const labels: Record<string, string> = {
 }
 
 function eventTone(kind: string) {
-  if (kind === 'delivery.delivered' || kind === 'payment.applied') return 'success'
+  if (['order.granted', 'delivery.delivered', 'payment.applied'].includes(kind)) return 'success'
   if (['delivery.failed', 'delivery.partial', 'payment.review'].includes(kind)) return 'attention'
   return 'normal'
 }
@@ -55,7 +57,10 @@ export function OrderTimeline({user, order}: {user: User; order: Order}) {
       : !items.length ? <p role="status">暂无进度记录</p> : <>
         <ol ref={rows} tabIndex={items.length > 5 ? 0 : undefined} aria-label="按时间倒序排列的进度记录">
           {items.map(({kind, createdAt}, index) => <li data-tone={eventTone(kind)} key={index} tabIndex={-1}>
-            <span>{Object.hasOwn(labels, kind) ? labels[kind] : '订单状态已更新'}</span>
+            <span>{order.legacyPayment && kind === 'payment.applied' ? '历史模拟入账'
+              : order.legacyPayment && kind === 'payment.returned' ? '历史模拟退回'
+              : order.xuiDelivery && kind === 'delivery.delivered' ? '测试交付已完成'
+              : Object.hasOwn(labels, kind) ? labels[kind] : '订单状态已更新'}</span>
             <time dateTime={createdAt}>{dateTime(createdAt, true)}</time>
           </li>)}
         </ol>
@@ -71,7 +76,10 @@ export function AdminProgress({user, order, close}: {user: User; order: Order; c
   return <Modal title="订单详情" description={order.planName + ' · ' + order.id} close={close}>
     <Details rows={[
       ['订单状态', <Status value={order.status}/>],
-      ['订单金额', money(order.amountMinor, order.currency)],
+      ...(order.ownerId ? [['用户编号', order.ownerId] as [string, string]] : []),
+      ...(order.xuiDelivery ? [['交付方式', '真实测试交付'] as [string, string]] : []),
+      ...(orderSource(order) ? [['订单类型', orderSource(order)] as [string, string]] : []),
+      ['订单原价', money(order.amountMinor, order.currency)],
     ]}/>
     <OrderTimeline user={user} order={order}/>
   </Modal>

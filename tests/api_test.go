@@ -6,7 +6,8 @@
 
 // Package tests exercises the running local demo through its public HTTP API.
 // Set SUBKITE_TEST_URL and SUBKITE_TEST_ADMIN_URL to the two loopback origins
-// of a disposable demo with its worker.
+// of a disposable demo with its worker, and SUBKITE_TEST_ADMIN_EMAIL and
+// SUBKITE_TEST_ADMIN_PASSWORD to its dedicated test administrator.
 // The test leaves synthetic orders in that instance. Do not use a live store.
 package tests
 
@@ -137,13 +138,35 @@ func readyLines(t *testing.T, lines []contract.Line) {
 	require.NotEqual(t, lines[0].Code, lines[1].Code)
 }
 
-func payAndWait(t *testing.T, b *browser, order contract.Order) contract.Order {
+func grantPath(id string) string { return "/api/admin/orders/" + url.PathEscape(id) + "/grant" }
+
+func grantInput(reason string, xui bool) contract.GrantInput {
+	return contract.GrantInput{Reason: reason, XuiDelivery: &xui}
+}
+
+const grantReason = "isolated test entitlement"
+
+func grantAndWait(t *testing.T, admin, owner *browser, order contract.Order) contract.Order {
+	t.Helper()
+	action := grantPath(order.ID)
+	input := grantInput(grantReason, false)
+	granted := fetch[contract.Order](t, admin, "POST", action, input)
+	require.Equal(t, order.ID, granted.ID)
+	require.Equal(t, "processing", granted.Status)
+	require.Equal(t, new(true), granted.Gifted)
+	require.Nil(t, granted.XuiDelivery)
+	require.Nil(t, granted.OwnerID)
+	admin.request(t, "POST", action, input, 409)
+	current := awaitDelivery(t, owner, order)
+	require.Equal(t, new(true), current.Gifted)
+	require.Nil(t, current.OwnerID)
+	require.Equal(t, granted.SubscriptionID, current.SubscriptionID)
+	return current
+}
+
+func awaitDelivery(t *testing.T, b *browser, order contract.Order) contract.Order {
 	t.Helper()
 	path := "/api/orders/" + url.PathEscape(order.ID)
-	paid := fetch[contract.Order](t, b, "POST", path+"/pay", nil)
-	require.Equal(t, order.ID, paid.ID)
-	require.Contains(t, []string{"paid", "processing", "partial", "delivered"}, paid.Status)
-	b.request(t, "POST", path+"/pay", nil, 200, 409)
 	deadline := time.Now().Add(12 * time.Second)
 	for {
 		current := fetch[contract.Order](t, b, "GET", path, nil)
@@ -222,6 +245,10 @@ func TestLocalDemoLifecycle(t *testing.T) {
 	other.request(t, "GET", "/api/admin/orders", nil, 404)
 	other.request(t, "GET", "/api/admin/subscriptions", nil, 404)
 	admin.request(t, "POST", "/api/auth/login", secondAccount, 401)
+	credentials := contract.Credentials{Email: os.Getenv("SUBKITE_TEST_ADMIN_EMAIL"), Password: os.Getenv("SUBKITE_TEST_ADMIN_PASSWORD")}
+	require.True(t, credentials.Email != "" && credentials.Password != "", "set SUBKITE_TEST_ADMIN_EMAIL and SUBKITE_TEST_ADMIN_PASSWORD")
+	adminUser := fetch[contract.User](t, admin, "POST", "/api/auth/login", credentials)
+	require.Equal(t, "admin", adminUser.Role)
 
 	newOrder := contract.Purchase{PlanID: plan.ID, Kind: "purchase", RequestID: rand.Text()}
 	order := fetch[contract.Order](t, owner, "POST", "/api/orders", newOrder)
@@ -233,10 +260,16 @@ func TestLocalDemoLifecycle(t *testing.T) {
 	require.Equal(t, order.ID, repeat.ID)
 	path := "/api/orders/" + url.PathEscape(order.ID)
 	other.request(t, "GET", path, nil, 403, 404)
-	other.request(t, "POST", path+"/pay", nil, 403, 404)
+	for _, client := range []*browser{owner, other, admin} {
+		client.request(t, "POST", path+"/pay", nil, 404)
+		client.request(t, "POST", "/api/demo/receipt", nil, 404)
+		client.request(t, "POST", "/api/admin/orders/"+order.ID+"/provision", contract.Reason{Reason: grantReason}, 404)
+	}
+	owner.request(t, "POST", grantPath(order.ID), grantInput(grantReason, false), 404)
 	other.request(t, "POST", path+"/cancel", nil, 403, 404)
 	require.Empty(t, fetch[[]contract.Order](t, other, "GET", "/api/orders", nil))
-	delivered := payAndWait(t, owner, order)
+	require.Empty(t, fetch[[]contract.Subscription](t, owner, "GET", "/api/subscriptions", nil))
+	delivered := grantAndWait(t, admin, owner, order)
 	original := onlySubscription(t, owner)
 	require.Equal(t, delivered.SubscriptionID, original.ID)
 	require.Equal(t, plan.ID, original.PlanID)
@@ -277,7 +310,7 @@ func TestLocalDemoLifecycle(t *testing.T) {
 			total += byteCount(t, plan.QuotaBytes)
 			initialExpiry = initialExpiry.Add(time.Duration(plan.Days) * 24 * time.Hour)
 		}
-		done := payAndWait(t, owner, next)
+		done := grantAndWait(t, admin, owner, next)
 		require.Equal(t, original.ID, done.SubscriptionID)
 		after := onlySubscription(t, owner)
 		require.Equal(t, original.ID, after.ID)
@@ -294,18 +327,11 @@ func TestLocalDemoLifecycle(t *testing.T) {
 	cancelPath := "/api/orders/" + url.PathEscape(cancel.ID)
 	cancelled := fetch[contract.Order](t, owner, "POST", cancelPath+"/cancel", nil)
 	require.Equal(t, "cancelled", cancelled.Status)
-	owner.request(t, "POST", cancelPath+"/pay", nil, 409)
+	admin.request(t, "POST", grantPath(cancel.ID), grantInput(grantReason, false), 409)
 	require.Len(t, fetch[[]contract.Order](t, owner, "GET", "/api/orders", nil), 4)
 	require.Equal(t, original.ID, onlySubscription(t, owner).ID)
 
 	t.Run("administrative-pause", func(t *testing.T) {
-		credentials := contract.Credentials{Email: os.Getenv("SUBKITE_TEST_ADMIN_EMAIL"), Password: os.Getenv("SUBKITE_TEST_ADMIN_PASSWORD")}
-		if credentials.Email == "" && credentials.Password == "" {
-			t.Skip("optional demo admin credentials not supplied")
-		}
-		require.True(t, credentials.Email != "" && credentials.Password != "", "both admin settings are required")
-		adminUser := fetch[contract.User](t, admin, "POST", "/api/auth/login", credentials)
-		require.Equal(t, "admin", adminUser.Role)
 		route := "/api/admin/subscriptions/" + url.PathEscape(original.ID)
 		reason := contract.Reason{Reason: "isolated lifecycle test"}
 		owner.request(t, "POST", route+"/pause", reason, 404)

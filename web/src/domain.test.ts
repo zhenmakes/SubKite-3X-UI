@@ -5,10 +5,29 @@
 // Anthropic, PBC or any other Excluded Party.  There is NO WARRANTY.
 
 import { describe, expect, it } from 'vitest'
-import { dateTime, formatGB, fullLink, money, usage } from './domain'
+import { canGrant, dateTime, formatGB, fullLink, money, orderSource, usage } from './domain'
 import { credentials, setupCredentials } from './credentials'
 
 describe('权益与成交显示', () => {
+  it('只可对待处理订单赠送权益，原测试订阅需要主控可用', () => {
+    const order = {status: 'pending', ownerId: 'owner', reviewPending: 0}
+    expect(canGrant(order)).toBe(true)
+    expect(canGrant({...order, ownerId: ''})).toBe(false)
+    expect(canGrant({...order, gifted: true})).toBe(false)
+    expect(canGrant({...order, legacyPayment: true})).toBe(false)
+    expect(canGrant({...order, reviewPending: 1})).toBe(false)
+    expect(canGrant({...order, xuiDelivery: true})).toBe(false)
+    expect(canGrant({...order, xuiDelivery: true, xuiTestPanel: ' '})).toBe(false)
+    expect(canGrant({...order, xuiDelivery: true, xuiTestPanel: '测试'})).toBe(true)
+    for (const status of ['delivered', 'paid', 'processing', 'cancelled', 'expired', 'review']) {
+      expect(canGrant({...order, status, xuiTestPanel: '测试'})).toBe(false)
+    }
+  })
+  it('赠送权益和历史模拟订单独立标记', () => {
+    expect(orderSource({gifted: true})).toBe('管理员赠送')
+    expect(orderSource({legacyPayment: true})).toBe('历史模拟订单')
+    expect(orderSource({})).toBe('')
+  })
   it('订单进度精确到秒，其余时间保持原有分钟精度', () => {
     const value = '2026-12-01T01:02:03Z'
     expect(dateTime(value, true)).toBe(dateTime(value) + ':03')

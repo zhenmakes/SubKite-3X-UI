@@ -38,6 +38,7 @@ services:
     command: ["all"]
     environment:
       SUBKITE_MODE: demo
+      SUBKITE_XUI_TEST_PANEL_ID: "${SUBKITE_XUI_TEST_PANEL_ID:-}"
       SUBKITE_ADDR: ":8081"
       SUBKITE_ADMIN_ADDR: ":9091"
       SUBKITE_LOCAL_PROXY: "true"

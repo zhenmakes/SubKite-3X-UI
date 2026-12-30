@@ -25,7 +25,7 @@ function Package({plan, paused}: {plan: Plan; paused: boolean}) {
     else show({view: 'confirm', intent: {kind: 'purchase', plan}})
   }
   const features = [
-    {icon: <MousePointerClick/>, title: '模拟线路', detail: '在客户端手动选线，所有选项均为直连。'},
+    {icon: <MousePointerClick/>, title: '手动选线', detail: '默认模拟交付，模拟线路使用直连。'},
     {icon: <CirclePlus/>, title: '按需加量', detail: `${money(plan.topupMinor, plan.currency)} 增加 ${formatGB(plan.topupBytes)}，原有到期时间不变。`},
     {icon: <Repeat2/>, title: '余量保留', detail: '到期前续费，剩余流量会与新额度合并。'},
   ]
@@ -55,7 +55,7 @@ function Package({plan, paused}: {plan: Plan; paused: boolean}) {
         <Button size="lg" className="buy" onClick={buy} disabled={paused || session.isPending || session.isError}>
           {paused ? '暂停下单' : <>立即订阅 <ArrowRight size={19}/></>}
         </Button>
-        <p className="price-caption">演示套餐 · 模拟支付，不会实际扣款</p>
+        <p className="price-caption">暂未开放在线支付，提交订单不会自动开通</p>
       </section>
     </article>
     {session.error && <Failure error={session.error} retry={session.refetch}/>}
@@ -69,12 +69,13 @@ function Package({plan, paused}: {plan: Plan; paused: boolean}) {
 }
 
 const faq = [
-  ['购买后如何获取订阅链接？', '模拟付款完成后，在「我的订阅」中找到对应套餐，点击「获取订阅链接」并验证登录密码。链接仅在签发时展示，请立即复制保存。'],
+  ['购买后如何获取订阅链接？', '订单交付后，在「我的订阅」中找到对应套餐，点击「获取订阅链接」并验证登录密码。链接仅在签发时展示，请立即复制保存。'],
   ['如何停用旧的下载链接？', '在「我的订阅」中撤销链接并验证当前密码。撤销后，旧链接无法继续下载，已下载的副本仍会保留。需要新地址时可在订阅恢复可用后重新签发。'],
-  ['流量如何计算？', '同一订阅的所有线路共享额度。演示用量由管理员录入，首次从零起算，之后按各线路累计读数的增量相加。若有一条线路计数回退，整批读数暂不计入，下一次仍与最后可信读数比较。1 GiB 等于 1,073,741,824 字节。有效期内流量不会按自然月重置。'],
+  ['流量如何计算？', '同一订阅的所有线路共享额度。测试订阅读取主控汇总用量。模拟用量由管理员录入，首次从零起算，之后按各线路累计读数的增量相加。若有一条线路计数回退，整批读数暂不计入，下一次仍与最后可信读数比较。1 GiB 等于 1,073,741,824 字节。有效期内流量不会按自然月重置。'],
+  ['测试交付与模拟交付有什么区别？', '本地模拟交付使用直连线路。仅在指定测试环境，管理员可选择真实测试交付，签发客户端配置。续费和加购沿用原订阅的交付方式。'],
   ['续费和加购流量有什么区别？', '有效期内续费会从原到期时间起顺延，同时增加套餐额度。加购流量只增加可用额度。两者都保留原来的线路、用量及订阅地址。'],
   ['套餐到期后还能使用吗？', '套餐到期后服务停止，需重新购买。若仍在有效期内但已用完流量，可加购流量或续费。'],
-  ['为什么付款后仍显示交付中？', '系统需要逐条核对线路。你可以关闭支付窗口，稍后在「订单记录」查看进度，无需再次付款。'],
+  ['下单后何时开通？', '暂未开放在线支付。管理员赠送权益后，系统会逐条核对线路。可在「订单记录」查看交付进度，或在订单待处理时取消。'],
 ]
 
 function FAQ({all = false}: { all?: boolean }) {
@@ -116,7 +117,7 @@ export function PlansPage() {
             <span>{money(plan.priceMinor, plan.currency)} · {plan.days} 天 · {formatGB(plan.quotaBytes)}</span>
           </button>)}
         </div>}
-        {site?.orderingPaused && <Notice warn>本站已暂停下单。待付款订单仍可在「订单记录」中支付或取消。</Notice>}
+        {site?.orderingPaused && <Notice warn>本站已暂停下单。待处理订单仍可在「订单记录」中取消。</Notice>}
         <Package plan={selected} paused={!!site?.orderingPaused}/>
       </>}
     <FAQ/>
@@ -126,9 +127,9 @@ export function PlansPage() {
 export function GuidePage() {
   const {data: site} = useSite()
   const steps = [
-    {icon: <ShoppingBag/>, label: '选购套餐', info: (site?.registrationEnabled ? '注册或登录' : '登录') + '后，核对套餐、期限与金额并提交订单。模拟支付只在本地演示，不会产生实际扣款。'},
+    {icon: <ShoppingBag/>, label: '选购套餐', info: (site?.registrationEnabled ? '注册或登录' : '登录') + '后，核对套餐、期限与金额并提交订单。暂未开放在线支付，提交订单不会自动开通。'},
     {icon: <CalendarClock/>, label: '等待交付', info: '在订单记录中查看进度。所有线路就绪后，前往「我的订阅」，使用登录密码获取一次性展示的订阅链接。'},
-    {icon: <MonitorSmartphone/>, label: '导入与选线', info: '在 Clash Verge 的订阅页粘贴链接并导入。在代理页打开 PROXY 策略组，手动选择线路。所有模拟选项均使用直连，不提供真实代理。'},
+    {icon: <MonitorSmartphone/>, label: '导入与选线', info: '在 Clash Verge 的订阅页粘贴链接并导入，再手动选择线路。模拟线路均使用直连。标为「真实测试交付」的订阅提供 Mihomo 和通用 Base64 链接，请勿转发。'},
   ]
   return <>
     <header className="section-head"><h1>使用指南</h1><Button asChild><Link to="/">选购套餐 <ArrowRight size={16}/></Link></Button></header>

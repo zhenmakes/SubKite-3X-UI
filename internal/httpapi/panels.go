@@ -24,7 +24,7 @@ func panelResponse(w http.ResponseWriter, data any, err error) {
 	case errors.Is(err, panels.ErrDuplicate):
 		problem(w, 409, "panel_name_taken", "面板名称已存在，请使用其他名称")
 	case errors.Is(err, panels.ErrInUse):
-		problem(w, 409, "panel_in_use", "请先解除线路与该面板的关联")
+		problem(w, 409, "panel_in_use", "面板仍关联线路或测试客户端，无法移除、停用或更换地址")
 	case errors.Is(err, panels.ErrDisabled):
 		problem(w, 409, "panel_disabled", "请先启用该面板")
 	case errors.Is(err, panels.ErrKey):

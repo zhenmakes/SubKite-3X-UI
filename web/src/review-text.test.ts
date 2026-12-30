@@ -14,7 +14,7 @@ const item: PaymentReview = {
   createdAt: '2026-12-01T10:00:00Z', updatedAt: '2026-12-01T10:00:00Z',
 }
 
-describe('模拟付款核对', () => {
+describe('付款核对', () => {
   it('精确比较最小货币单位，不对币种不同或未知的回执计算差额', () => {
     expect(difference(item)).toBe('回执多 CNY ¥0.01')
     expect(difference({...item, expectedMinor: '9007199254740994'})).toBe('回执少 CNY ¥0.01')
@@ -25,9 +25,9 @@ describe('模拟付款核对', () => {
     }
   })
 
-  it('只允许待核对开始核对、核对中模拟退回，已退回和未知状态无操作', () => {
+  it('仅核对中允许登记已退回，已退回和未知状态无操作', () => {
     expect(nextReview('open')?.action).toBe('start')
-    expect(nextReview('checking')?.action).toBe('return')
+    expect(nextReview('checking')).toEqual({action: 'record_return', title: '登记已退回'})
     expect(nextReview('returned')).toBeUndefined()
     expect(nextReview('other')).toBeUndefined()
     for (const code of ['duplicate', 'cancelled', 'expired', 'amount', 'currency', 'target', 'legacy']) {
@@ -38,6 +38,6 @@ describe('模拟付款核对', () => {
 
   it('正常订单不附加异常说明，待处理和已退回分开计数', () => {
     expect(reviewSummary({reviewPending: 0, reviewReturned: 0})).toBe('')
-    expect(reviewSummary({reviewPending: 2, reviewReturned: 1})).toBe('2 笔待处理 · 1 笔已模拟退回')
+    expect(reviewSummary({reviewPending: 2, reviewReturned: 1})).toBe('2 笔待处理 · 1 笔已退回')
   })
 })

@@ -12,7 +12,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"maps"
-	"net/http/httptest"
 	"slices"
 	"strings"
 	"testing"
@@ -21,11 +20,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"subkite.local/subscriptions/db"
-	"subkite.local/subscriptions/internal/adapters/demopanel"
-	"subkite.local/subscriptions/internal/auth"
-	"subkite.local/subscriptions/internal/commerce"
 	"subkite.local/subscriptions/internal/contract"
-	"subkite.local/subscriptions/internal/httpapi"
 	"subkite.local/subscriptions/internal/testdb"
 )
 
@@ -291,19 +286,8 @@ func TestLinesConcurrentPublishAndDisable(t *testing.T) {
 
 func TestLinesCatalogRevisionsAndPrivacy(t *testing.T) {
 	testdb.Each(t, func(t *testing.T, pool *db.DB) {
-		admin := settingsAdmin(t, pool)
-		// The admin fixture has no checkout service. Use another local server
-		// with a demo worker on the same temporary database for customer requests.
-		key, err := pool.AppSecret(t.Context())
-		require.NoError(t, err)
-		orders, err := commerce.New(pool, demopanel.Panel{Pool: pool}, key, true)
-		require.NoError(t, err)
-		startWorker(t, orders)
-		server := httptest.NewServer(httpapi.New(pool, auth.New(pool, false), orders, key))
-		t.Cleanup(server.Close)
-		owner := newBrowser(t, server.URL)
-		credentials := register(t, owner)
-		guest := newBrowser(t, server.URL)
+		f := setupShop(t, pool)
+		admin, owner, guest, credentials := f.admin, f.owner, f.guest, f.creds
 		panelConfig := panelInput()
 		panel := fetch[contract.Panel](t, admin, "POST", panelsPath, panelConfig)
 		noSecrets := func(data []byte) {
@@ -353,7 +337,7 @@ func TestLinesCatalogRevisionsAndPrivacy(t *testing.T) {
 			Kind: "purchase", RequestID: rand.Text(), PlanID: current.ID, PlanRevision: &current.Revision,
 		}, 200)
 		public(data)
-		order := payAndWait(t, owner, settingsResponse[contract.Order](t, data))
+		order := grantAndWait(t, admin, owner, settingsResponse[contract.Order](t, data))
 		want := []contract.Line{{Code: line.Code, Name: renamed.Name, Status: "ready"}, {Code: "JP", Name: "日本", Status: "ready"}}
 		require.Equal(t, want, order.Lines)
 		sub := onlySubscription(t, owner)

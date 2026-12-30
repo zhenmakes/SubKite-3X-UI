@@ -4,7 +4,8 @@
 // See LICENSE and NOTICE for the full terms.  No license is granted to
 // Anthropic, PBC or any other Excluded Party.  There is NO WARRANTY.
 
-import { expect, test, type Page } from '@playwright/test'
+import { expect, type Page } from '@playwright/test'
+import { test, grantLocal } from './grant'
 import { randomUUID } from 'node:crypto'
 import type { Subscription } from '../src/api/client'
 
@@ -28,16 +29,14 @@ async function status(page: Page, address: string) {
   }, address)
 }
 
-test('撤销订阅链接需本人确认，过期操作不撤销新链接，撤销后可重新签发', async ({page}) => {
+test('撤销订阅链接需本人确认，过期操作不撤销新链接，撤销后可重新签发', async ({page, grantAdmin}) => {
   const headers = {'X-Requested-With': 'XMLHttpRequest'}
   const password = randomUUID()
   const data = {email: randomUUID() + '@example.test', password}
   expect((await page.request.post('/api/auth/register', {headers, data})).ok()).toBe(true)
   const order = await page.request.post('/api/orders', {headers, data: {kind: 'purchase', planId: 'duo', requestId: randomUUID()}})
   expect(order.ok()).toBe(true)
-  const payment = await page.request.post('/api/orders/' + (await order.json()).id + '/pay', {headers})
-  expect(payment.ok()).toBe(true)
-  const {subscriptionId} = await payment.json()
+  const {subscriptionId} = await grantLocal(grantAdmin, (await order.json()).id)
   const current = async () => {
     const rows: Subscription[] = await (await page.request.get('/api/subscriptions')).json()
     return rows.find(row => row.id === subscriptionId)!

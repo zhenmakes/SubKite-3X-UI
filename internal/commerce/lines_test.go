@@ -64,7 +64,7 @@ func TestPartialDeliveryRollbackAndExhaustedRetries(t *testing.T) {
 		s, user, p := setup(t, pool)
 		o, err := s.Create(ctx, Purchase{Owner: user, Plan: "duo", Kind: "purchase", Request: rand.Text()})
 		require.NoError(t, err)
-		o, err = s.Pay(ctx, o.ID, user)
+		o, err = s.payForTest(ctx, o.ID, user)
 		require.NoError(t, err)
 		job := Deliver{Order: o.ID, Version: 1}
 		p.offline = "US"
@@ -120,7 +120,7 @@ func TestSingleLineActivationReplay(t *testing.T) {
 		execFixture(t, pool, "INSERT INTO plan_lines(plan_id,line_code,position) VALUES ('duo','LAB',1)")
 		o, err := s.Create(ctx, Purchase{Owner: user, Plan: "duo", Kind: "purchase", Request: rand.Text()})
 		require.NoError(t, err)
-		o, err = s.Pay(ctx, o.ID, user)
+		o, err = s.payForTest(ctx, o.ID, user)
 		require.NoError(t, err)
 		job := Deliver{Order: o.ID, Version: 1}
 		// Interleave workers deterministically. The second worker completes
@@ -182,7 +182,7 @@ func TestReplayConfirmsAppliedLines(t *testing.T) {
 		s, user, p := setup(t, pool)
 		o, err := s.Create(ctx, Purchase{Owner: user, Plan: "duo", Kind: "purchase", Request: rand.Text()})
 		require.NoError(t, err)
-		o, err = s.Pay(ctx, o.ID, user)
+		o, err = s.payForTest(ctx, o.ID, user)
 		require.NoError(t, err)
 		job := Deliver{Order: o.ID, Version: 1}
 		// Commit JP at the simulated panel, then interrupt the worker before
@@ -257,7 +257,7 @@ func TestThreeLinesKeepOriginalBindings(t *testing.T) {
 		require.NoError(t, err)
 		require.Equal(t, []lines.Item{{Code: "JP", Name: "新名称", Status: "pending"}}, items)
 
-		o, err = s.Pay(ctx, o.ID, user)
+		o, err = s.payForTest(ctx, o.ID, user)
 		require.NoError(t, err)
 		checkProgress(t, pool, o.ID, "processing", want)
 		// Fail only at activation. The automatic retry must skip both
@@ -292,7 +292,7 @@ func TestThreeLinesKeepOriginalBindings(t *testing.T) {
 			increase, err := s.Create(ctx, buy)
 			require.NoError(t, err)
 			require.Equal(t, o.LineSnapshot, increase.LineSnapshot)
-			_, err = s.Pay(ctx, increase.ID, user)
+			_, err = s.payForTest(ctx, increase.ID, user)
 			require.NoError(t, err)
 			want[0].Status, want[1].Status, want[2].Status = "pending", "pending", "pending"
 			sub = checkProgress(t, pool, increase.ID, "processing", want)

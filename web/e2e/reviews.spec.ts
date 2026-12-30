@@ -47,7 +47,7 @@ async function mockSite(page: Page, role: 'admin' | 'user' | 'support') {
   })
 }
 
-test('付款核对按完整订单号筛选和游标加载，模拟退回须先核对，冲突禁止覆盖', async ({page}) => {
+test('付款核对按完整订单号筛选和游标加载，登记退回须先核对，冲突禁止覆盖', async ({page}) => {
   await mockSite(page, 'admin')
   const rows: PaymentReview[] = Array.from({length: 21}, (_, i) => ({
     id: String(9007199254741999n - BigInt(i)), orderId: i ? 'other-' + i : order.id, planName: order.planName,
@@ -114,23 +114,23 @@ test('付款核对按完整订单号筛选和游标加载，模拟退回须先�
   }
   const dialog = page.getByRole('dialog')
   const reason = dialog.getByRole('textbox', {name: '操作原因'})
-  for (const name of ['开始核对', '模拟退回']) {
+  for (const name of ['开始核对', '登记已退回']) {
     await first.getByRole('button', {name}).click()
     const confirm = dialog.getByRole('button', {name: '确认' + name})
     await expect(confirm).toBeDisabled()
     await reason.fill('一')
     await expect(confirm).toBeDisabled()
-    if (name === '模拟退回') await expect(dialog).toContainText('不发起真实退款')
+    if (name === '登记已退回') await expect(dialog).toContainText('不会发起退款')
     await reason.fill('  已核对测试记录  ')
     await confirm.click()
     await expect(dialog).toBeHidden()
   }
   expect(posts).toEqual([
     {revision: 2, action: 'start', reason: '已核对测试记录'},
-    {revision: 3, action: 'return', reason: '已核对测试记录'},
+    {revision: 3, action: 'record_return', reason: '已核对测试记录'},
   ])
   await expect(first.getByRole('button')).toHaveCount(0)
-  await button(page, '已模拟退回').click()
+  await button(page, '已退回').click()
   await expect(articles).toHaveCount(1)
   await expect(page.getByText(/全站待处理/)).toContainText('20')
   await button(page, '待核对').click()
@@ -141,27 +141,45 @@ test('付款核对按完整订单号筛选和游标加载，模拟退回须先�
   await expect(dialog.getByRole('button', {name: '确认开始核对'})).toBeDisabled()
   await dialog.getByRole('button', {name: '返回列表'}).click()
   await button(page, '核对中').click()
-  await expect(second.getByRole('button', {name: '模拟退回'})).toBeVisible()
+  await expect(second.getByRole('button', {name: '登记已退回'})).toBeVisible()
 })
 
-test('已交付订单单列异常款，全部模拟退回的订单无交付，通知可定位订单', async ({page}) => {
+test('已交付订单单列异常款，全部退回的订单无交付，通知可定位订单', async ({page}) => {
   await mockSite(page, 'user')
   await page.goto('/orders')
   const active = page.getByRole('row').filter({hasText: order.id})
   await expect(active).toContainText('已交付')
-  await expect(active).toContainText('1 笔待处理 · 2 笔已模拟退回')
+  await expect(active).toContainText('1 笔待处理 · 2 笔已退回')
   const closed = page.getByRole('row').filter({hasText: returned.id})
-  await expect(closed.getByText('已模拟退回', {exact: true})).toBeVisible()
+  await expect(closed.getByText('已退回', {exact: true})).toBeVisible()
   await closed.getByRole('button', {name: '详情'}).click()
   const dialog = page.getByRole('dialog')
   await expect(dialog).toContainText('本单未入账、未交付')
   await expect(dialog.getByRole('link', {name: '查看我的订阅'})).toHaveCount(0)
   await page.keyboard.press('Escape')
   await page.getByRole('link', {name: /站内通知/}).click()
-  await page.getByRole('article', {name: '异常款项已模拟退回'}).getByRole('button', {name: '查看订单'}).click()
+  await page.getByRole('article', {name: '异常款项已登记退回'}).getByRole('button', {name: '查看订单'}).click()
   await expect(dialog).toContainText(order.id)
   await expect(dialog).toContainText('不影响原订单权益')
   await expect(dialog.getByRole('link', {name: '查看我的订阅'})).toBeVisible()
+})
+
+test('历史模拟订单保留独立标记，不展示为实收或管理员赠送', async ({page}) => {
+  await mockSite(page, 'user')
+  const history = {...order, legacyPayment: true, reviewPending: 0}
+  await page.route('/api/orders', route => route.fulfill({json: [history]}))
+  await page.route('/api/orders/' + history.id, route => route.fulfill({json: history}))
+  await page.route('/api/orders/' + history.id + '/events', route => route.fulfill({json: {
+    items: [{kind: 'payment.returned', createdAt}, {kind: 'payment.applied', createdAt}], nextBefore: '',
+  }}))
+  await page.goto('/orders')
+  await expect(page.getByRole('row').filter({hasText: history.id})).toContainText('历史模拟订单')
+  await button(page, '详情').click()
+  const dialog = page.getByRole('dialog')
+  await expect(dialog).toContainText('不涉及真实资金')
+  await expect(dialog).toContainText('历史模拟退回')
+  await expect(dialog).toContainText('历史模拟入账')
+  await expect(dialog).not.toContainText(/管理员赠送|付款已入账/)
 })
 
 test('客服工作台无付款核对入口或请求', async ({page}) => {

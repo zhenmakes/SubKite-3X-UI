@@ -212,7 +212,13 @@ export function useOrders(user: User) {
   return useQuery({
     queryKey: ['orders', user.id, adminEntry],
     queryFn: ({signal}) => adminEntry ? unwrap(api.GET('/api/admin/orders', {signal})) : unwrap(api.GET('/api/orders', {signal})),
-    refetchInterval: q => q.state.data?.some(o => isDelivering(o.status)) ? 2500 : false,
+    refetchInterval: q => {
+      const rows = q.state.data
+      if (rows?.some(o => isDelivering(o.status))) return 2500
+      if (rows?.some(o => o.status === 'pending')) return 10_000
+      // Keep the staff list current even when it opened before the first order.
+      return adminEntry ? 30_000 : false
+    },
   })
 }
 
@@ -240,7 +246,10 @@ export function useOrder(user: User, id: string) {
     refetchInterval: q => {
       const order = q.state.data
       if (!order) return false
-      if (order.status === 'pending') return Math.max(1000, Date.parse(order.payBefore) - Date.now() + 500)
+      if (order.status === 'pending') {
+        const untilExpiry = Math.max(1000, Date.parse(order.payBefore) - Date.now() + 500)
+        return Math.min(5000, untilExpiry)
+      }
       return isDelivering(order.status) ? 2000 : false
     },
     staleTime: 0,
@@ -251,7 +260,11 @@ export function useSubscriptions(user: User) {
   return useQuery({
     queryKey: ['subscriptions', user.id, adminEntry],
     queryFn: ({signal}) => adminEntry ? unwrap(api.GET('/api/admin/subscriptions', {signal})) : unwrap(api.GET('/api/subscriptions', {signal})),
-    refetchInterval: q => q.state.data?.some(s => isDelivering(s.status)) ? 2500 : false,
+    refetchInterval: q => {
+      if (q.state.data?.some(s => isDelivering(s.status))) return 2500
+      if (q.state.data?.some(s => s.xuiSyncPending)) return 5000
+      return q.state.data?.some(s => s.xuiDelivery) ? 60_000 : false
+    },
     staleTime: 0,
   })
 }

@@ -44,14 +44,16 @@ func TestReviewUpgradePreservesReceipts(t *testing.T) {
     ('second','problem',1000,'CNY','review'),('third','problem',500,'CNY','review')`)
 		for range 2 {
 			require.NoError(t, db.Migrate(ctx, pool))
-			var count, paidPending, issuePending, returned, credited int
+			var count, paidPending, issuePending, returned, credited, legacy int
 			require.NoError(t, pool.QueryRowContext(ctx, `SELECT
        (SELECT COUNT(*) FROM payment_reviews WHERE code='legacy' AND state='open' AND revision=1),
        (SELECT review_pending FROM orders WHERE id='paid' AND status='delivered'),
        (SELECT review_pending FROM orders WHERE id='problem' AND status='review'),
        (SELECT SUM(review_returned) FROM orders),
-       (SELECT SUM(amount_minor) FROM payment_events WHERE result='applied')`).
-				Scan(&count, &paidPending, &issuePending, &returned, &credited))
+       (SELECT SUM(amount_minor) FROM payment_events WHERE result='applied'),
+       (SELECT COUNT(*) FROM orders WHERE legacy_payment AND granted_at IS NULL)`).
+				Scan(&count, &paidPending, &issuePending, &returned, &credited, &legacy))
+			require.Equal(t, 2, legacy)
 			require.Equal(t, 3, count)
 			require.Equal(t, 1, paidPending)
 			require.Equal(t, 2, issuePending)

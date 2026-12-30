@@ -20,6 +20,7 @@ import (
 
 	"subkite.local/subscriptions/db"
 	"subkite.local/subscriptions/internal/adapters/demopanel"
+	"subkite.local/subscriptions/internal/adapters/xui"
 	"subkite.local/subscriptions/internal/auth"
 	"subkite.local/subscriptions/internal/commerce"
 	"subkite.local/subscriptions/internal/config"
@@ -78,6 +79,9 @@ func run(ctx context.Context, args []string) error {
 	if err != nil {
 		return err
 	}
+	if cfg.XUITestPanelID != "" {
+		orders.EnableXUITest(cfg.XUITestPanelID, xui.Client{})
+	}
 	var endpoints []endpoint
 	if cmd != "worker" {
 		// Finish both binds before starting either HTTP service or the worker.
@@ -99,6 +103,12 @@ func run(ctx context.Context, args []string) error {
 	if cmd != "api" {
 		if err = orders.Start(context.Background()); err != nil {
 			return err
+		}
+		if cfg.XUITestPanelID != "" {
+			syncCtx, cancel := context.WithCancel(ctx)
+			done := make(chan struct{})
+			go func() { defer close(done); orders.RunClientSync(syncCtx) }()
+			defer func() { cancel(); <-done }()
 		}
 		defer func() {
 			timeout, cancel := context.WithTimeout(context.Background(), 12*time.Second)

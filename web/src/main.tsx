@@ -8,7 +8,7 @@ import { lazy, StrictMode, Suspense, useEffect } from 'react'
 import { createRoot } from 'react-dom/client'
 import { QueryClientProvider } from '@tanstack/react-query'
 import { createRootRoute, createRoute, createRouter, lazyRouteComponent, Link, Outlet, RouterProvider, useRouterState } from '@tanstack/react-router'
-import { Bell, BookOpen, FlaskConical, Layers3, LayoutGrid, MessagesSquare, ReceiptText } from 'lucide-react'
+import { Bell, BookOpen, Layers3, LayoutGrid, MessagesSquare, ReceiptText } from 'lucide-react'
 import '@fontsource-variable/inter'
 import './style.css'
 import './plans.css'
@@ -102,7 +102,6 @@ function Layout() {
       </main>
       <footer className="container-wrap site-footer">
         <Legal/>
-        <span className="flex items-center gap-2"><FlaskConical size={14}/>本地演示 · 流量直连</span>
       </footer>
     </div>
     {hasOverlay && <Suspense fallback={<div className="modal-overlay" role="status" aria-label="正在加载"/>}><Dialogs user={user}/></Suspense>}

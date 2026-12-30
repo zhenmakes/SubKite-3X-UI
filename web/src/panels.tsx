@@ -8,7 +8,7 @@ import { useState } from 'react'
 import { zodResolver } from '@hookform/resolvers/zod'
 import { useForm } from 'react-hook-form'
 import type { z } from 'zod'
-import { Activity, Clock3, LockKeyhole, Pencil, Plus, Server, Trash2 } from 'lucide-react'
+import { Activity, Check, Clock3, Copy, LockKeyhole, Pencil, Plus, Server, Trash2 } from 'lucide-react'
 import {
   operations, PanelConflict, query, useAdminPanels,
   type Panel, type PanelInput, type PanelSnapshot, type User,
@@ -46,7 +46,7 @@ export function ManagePanels({user}: {user: User}) {
       <div className="panel-toolbar">
         <div>
           <h2>3X-UI 主控 <span>{data.length}</span></h2>
-          <p>仅手动测试连接或同步资源时读取远端。查看快照不访问主控，订单仍模拟交付。</p>
+          <p>默认在本地模拟交付。仅测试环境可将面板 ID 配置为 <code>SUBKITE_XUI_TEST_PANEL_ID</code>，在赠送权益时逐单确认写入。查看快照不访问主控。</p>
         </div>
         {add}
       </div>
@@ -55,7 +55,7 @@ export function ManagePanels({user}: {user: User}) {
     </> : <section className="surface empty panel-empty">
       <span className="empty-icon"><Server size={23} aria-hidden/></span>
       <h2>添加首个 3X-UI 面板</h2>
-      <p>使用主控地址和 API 令牌，手动测试连接、同步节点与入站。<br/>远端配置和当前演示订单不受影响。</p>
+      <p>使用主控地址和 API 令牌，手动测试连接、同步节点与入站。<br/>添加面板不会自动启用测试交付。</p>
       {add}
     </section>}
     {action && <PanelDialog action={action} close={() => setAction(undefined)} commit={commit} reload={refetch}/>}
@@ -142,8 +142,27 @@ function PanelCard({user, panel, open, commit, reload}: {
       {panel.checkedAt ? <>上次测试 <time dateTime={panel.checkedAt}>{dateTime(panel.checkedAt)}</time>
         {panel.latencyMs >= 0 && <span>· {panel.latencyMs} ms</span>}</>
         : panel.enabled ? '尚未测试连接' : '启用后可测试连接'}
+      <PanelID id={panel.id}/>
     </footer>
   </article>
+}
+
+function PanelID({id}: {id: string}) {
+  const [copied, setCopied] = useState<boolean>()
+  async function copy() {
+    try {
+      await navigator.clipboard.writeText(id)
+      setCopied(true)
+    } catch { setCopied(false) }
+  }
+  return <>
+    <button type="button" className="help-link ml-auto min-h-7" onClick={copy} aria-live="polite">
+      {copied ? <><Check size={14} aria-hidden/>已复制面板 ID</> : <><Copy size={14} aria-hidden/>复制面板 ID</>}
+    </button>
+    {copied === false && <label className="w-full" role="alert">无法使用剪贴板，请手动复制面板 ID
+      <input className="mono mt-1" readOnly value={id} aria-label="面板 ID" onFocus={e => e.currentTarget.select()}/>
+    </label>}
+  </>
 }
 
 const xray = {running: '运行中', stopped: '已停止', error: '异常', unknown: '未知'}
@@ -177,8 +196,8 @@ function PanelDialog({action: {kind, panel}, close, commit, reload}: {
   const remove = kind === 'remove', toggle = kind === 'toggle'
   const title = remove ? '移除面板' : toggle ? (panel?.enabled ? '停用面板' : '启用面板') : panel ? '编辑面板' : '添加面板'
   const description = remove || toggle ? panel!.name + ' · ' + panel!.origin
-    : panel ? '原地址和令牌留空保留。修改地址时，请同时填写新令牌。'
-    : '保存后可手动测试连接或同步资源。请为 API 令牌仅授予所需的读取权限。'
+    : panel ? '原地址和令牌留空保留。已绑定测试客户端时不可更换地址。更新令牌后请重新同步资源。'
+    : '保存后可手动测试连接或同步资源。只读同步无需写入权限，请按用途授予最小权限。'
   const [conflict, setConflict] = useState(false)
   const schema = panelInput(panel?.revision ?? 0)
   const {register, handleSubmit, setError, formState: {errors, isSubmitting}} =
@@ -208,8 +227,8 @@ function PanelDialog({action: {kind, panel}, close, commit, reload}: {
   })
   return <Modal title={title} close={close} description={description} busy={isSubmitting}>
     <form className="form-grid panel-form" onSubmit={submit} noValidate autoComplete="off">
-      {remove ? <Notice warn>仅删除本站保存的面板配置和凭据。远端 3X-UI 服务将继续运行。</Notice>
-        : toggle ? <Notice>停用后不可测试连接、同步资源或新增入站关联。原有关联保留，远端服务不受影响。</Notice>
+      {remove ? <Notice warn>仅删除本站保存的面板配置和凭据。仍关联线路或测试客户端时无法移除。</Notice>
+        : toggle ? <Notice>停用后不可测试连接、同步资源或新增入站关联。原有关联保留。已绑定测试客户端的主控无法停用。</Notice>
         : <>
           <div className="field">
             <label htmlFor="panel-name">面板名称</label>

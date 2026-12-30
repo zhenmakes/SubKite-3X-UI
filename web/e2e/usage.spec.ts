@@ -8,6 +8,7 @@ import { expect, test, type Page } from '@playwright/test'
 import { randomUUID } from 'node:crypto'
 import type { Order, Subscription, UsageInput } from '../src/api/client'
 import { expectApi } from './api-check'
+import { grantLocal, submitAndGrant } from './grant'
 import { adminURL, userURL } from './portals'
 import { goToAdminView } from './admin-nav'
 
@@ -29,7 +30,7 @@ test('管理员模拟累计流量采集，回退整批不计，耗尽提醒后�
     const {id} = await expectApi<Order>('创建订单', buyer.request.post('/api/orders', {
       headers, data: {kind: 'purchase', planId: 'duo', requestId: randomUUID()},
     }))
-    const {subscriptionId} = await expectApi<Order>('模拟付款', buyer.request.post('/api/orders/' + id + '/pay', {headers}))
+    const {subscriptionId} = await grantLocal(page.request, id)
     const current = async () => {
       const rows = await expectApi<Subscription[]>('查询订阅', buyer.request.get('/api/subscriptions'))
       return rows.find(s => s.id === subscriptionId)!
@@ -88,8 +89,7 @@ test('管理员模拟累计流量采集，回退整批不计，耗尽提醒后�
     await expect(buyer.getByRole('meter')).toHaveAttribute('aria-valuenow', '100')
     await expect(button(buyer, '获取订阅链接')).toHaveCount(0)
     await button(buyer, '加购流量').click()
-    await button(buyer, '提交订单').click()
-    await button(buyer, '模拟支付').click()
+    await submitAndGrant(buyer, page.request)
     await buyer.getByRole('link', {name: '查看我的订阅'}).click()
     await expect(button(buyer, '获取订阅链接')).toBeVisible()
     expect(await current()).toMatchObject({status: 'active', usedBytes: initial.totalBytes, usageCounters: exhausted.usageCounters})

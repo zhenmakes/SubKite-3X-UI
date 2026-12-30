@@ -44,7 +44,7 @@ func sendReceipt(t *testing.T, s *Service, receipt DemoReceipt) (store.Order, er
 	t.Helper()
 	raw, err := json.Marshal(receipt)
 	require.NoError(t, err)
-	return s.Receive(t.Context(), raw, hex.EncodeToString(sign(s.key, raw)))
+	return s.Receive(t.Context(), mockChannel(s.key), raw, signedHeader(hex.EncodeToString(sign(s.key, raw))))
 }
 
 func checkReview(t *testing.T, pool *db.DB, receipt DemoReceipt, code, state string, revision int) int64 {
@@ -117,7 +117,7 @@ func TestReviewUnavailableTarget(t *testing.T) {
 	testdb.Each(t, func(t *testing.T, pool *db.DB) {
 		ctx := t.Context()
 		s, admin, o := reviewFixture(t, pool)
-		paid, err := s.Pay(ctx, o.ID, o.OwnerID)
+		paid, err := s.payForTest(ctx, o.ID, o.OwnerID)
 		require.NoError(t, err)
 		require.NoError(t, s.deliver(ctx, Deliver{Order: o.ID, Version: 1}))
 		subID := paid.SubscriptionID.String
@@ -125,12 +125,12 @@ func TestReviewUnavailableTarget(t *testing.T) {
 		require.NoError(t, err)
 		paused, err := s.Pause(ctx, admin, subID, "测试停用", true)
 		require.NoError(t, err)
-		got, err := s.Pay(ctx, renew.ID, o.OwnerID)
+		got, err := s.payForTest(ctx, renew.ID, o.OwnerID)
 		require.NoError(t, err)
 		require.Equal(t, "review", got.Status)
 		id := checkReview(t, pool, DemoReceipt{Transaction: "demo-" + renew.ID, Order: renew.ID}, "target", "open", 1)
 		require.NoError(t, s.ReviewPayment(ctx, admin, id, 1, "start", "核实目标"))
-		require.NoError(t, s.ReviewPayment(ctx, admin, id, 2, "return", "目标已停用"))
+		require.NoError(t, s.ReviewPayment(ctx, admin, id, 2, "record_return", "目标已停用"))
 		checkReviewOrder(t, pool, renew.ID, "returned", 0, 1)
 		current, err := store.New(pool).FindSubscription(ctx, subID)
 		require.NoError(t, err)
@@ -156,7 +156,7 @@ func TestReviewAccessAndTransitions(t *testing.T) {
 			revision       int
 			action, reason string
 		}{
-			{0, 1, "start", "开始核实"}, {id, 0, "start", "开始核实"}, {id, 1, "refund", "未知动作"},
+			{0, 1, "start", "开始核实"}, {id, 0, "start", "开始核实"}, {id, 1, "refund", "未知动作"}, {id, 1, "return", "旧模拟动作"},
 			{id, 1, "start", "  "}, {id, 1, "start", "单"}, {id, 1, "start", strings.Repeat("字", 301)}, {id, 1, "start", "x\x00y"},
 		} {
 			require.ErrorIs(t, s.ReviewPayment(ctx, admin, bad.id, bad.revision, bad.action, bad.reason), ErrInvalid)
@@ -168,18 +168,18 @@ func TestReviewAccessAndTransitions(t *testing.T) {
 		execFixture(t, pool, "UPDATE users SET disabled_at=CURRENT_TIMESTAMP WHERE id=$1", admin)
 		require.ErrorIs(t, s.ReviewPayment(ctx, admin, id, 1, "start", "开始核实"), sql.ErrNoRows)
 		execFixture(t, pool, "UPDATE users SET disabled_at=NULL WHERE id=$1", admin)
-		require.ErrorIs(t, s.ReviewPayment(ctx, admin, id, 1, "return", "跳过核实"), ErrConflict)
+		require.ErrorIs(t, s.ReviewPayment(ctx, admin, id, 1, "record_return", "跳过核实"), ErrConflict)
 		require.NoError(t, s.ReviewPayment(ctx, admin, id, 1, "start", "开始核实"))
 		require.ErrorIs(t, s.ReviewPayment(ctx, admin, id, 2, "start", "重复核实"), ErrConflict)
-		require.ErrorIs(t, s.ReviewPayment(ctx, admin, id, 1, "return", "旧版操作"), ErrConflict)
+		require.ErrorIs(t, s.ReviewPayment(ctx, admin, id, 1, "record_return", "旧版操作"), ErrConflict)
 		checkReview(t, pool, first, "amount", "checking", 2)
 		checkReviewOrder(t, pool, o.ID, "review", 2, 0)
-		require.NoError(t, s.ReviewPayment(ctx, admin, id, 2, "return", "确认退回"))
-		require.ErrorIs(t, s.ReviewPayment(ctx, admin, id, 3, "return", "重复退回"), ErrConflict)
+		require.NoError(t, s.ReviewPayment(ctx, admin, id, 2, "record_return", "确认退回"))
+		require.ErrorIs(t, s.ReviewPayment(ctx, admin, id, 3, "record_return", "重复退回"), ErrConflict)
 		checkReview(t, pool, first, "amount", "returned", 3)
 		checkReviewOrder(t, pool, o.ID, "review", 1, 1)
 		require.NoError(t, s.ReviewPayment(ctx, admin, id2, 1, "start", "开始核实"))
-		require.NoError(t, s.ReviewPayment(ctx, admin, id2, 2, "return", "确认退回"))
+		require.NoError(t, s.ReviewPayment(ctx, admin, id2, 2, "record_return", "确认退回"))
 		checkReviewOrder(t, pool, o.ID, "returned", 0, 2)
 		replay, err := sendReceipt(t, s, first)
 		require.NoError(t, err)
@@ -204,7 +204,7 @@ func TestReviewExtraReceiptPreservesEntitlement(t *testing.T) {
 	testdb.Each(t, func(t *testing.T, pool *db.DB) {
 		ctx := t.Context()
 		s, admin, o := reviewFixture(t, pool)
-		paid, err := s.Pay(ctx, o.ID, o.OwnerID)
+		paid, err := s.payForTest(ctx, o.ID, o.OwnerID)
 		require.NoError(t, err)
 		extra := reviewReceipt(o)
 		extra.Amount = strconv.FormatInt(o.AmountMinor, 10)
@@ -224,7 +224,7 @@ func TestReviewExtraReceiptPreservesEntitlement(t *testing.T) {
 		checkReviewOrder(t, pool, o.ID, "delivered", 2, 0)
 		for _, key := range []int64{id, id2} {
 			require.NoError(t, s.ReviewPayment(ctx, admin, key, 1, "start", "核对额外回执"))
-			require.NoError(t, s.ReviewPayment(ctx, admin, key, 2, "return", "退回多收款项"))
+			require.NoError(t, s.ReviewPayment(ctx, admin, key, 2, "record_return", "退回多收款项"))
 		}
 		complete := checkReviewOrder(t, pool, o.ID, "delivered", 0, 2)
 		require.Equal(t, paid.PaidAt, complete.PaidAt)
@@ -290,7 +290,7 @@ func TestReviewAtomicityAndConcurrency(t *testing.T) {
 			require.Equal(t, successes, accepted)
 		}
 		race(func() error {
-			_, err := s.Receive(ctx, raw, sig)
+			_, err := s.Receive(ctx, mockChannel(s.key), raw, signedHeader(sig))
 			return err
 		}, 8)
 		id := checkReview(t, pool, receipt, "amount", "open", 1)
@@ -298,12 +298,12 @@ func TestReviewAtomicityAndConcurrency(t *testing.T) {
 		count(t, s, "payment_reviews", 1)
 		race(func() error { return s.ReviewPayment(ctx, admin, id, 1, "start", "核实金额") }, 1)
 		restore = failAudit("payment.returned")
-		require.Error(t, s.ReviewPayment(ctx, admin, id, 2, "return", "确认退回"))
+		require.Error(t, s.ReviewPayment(ctx, admin, id, 2, "record_return", "确认退回"))
 		restore()
 		checkReview(t, pool, receipt, "amount", "checking", 2)
 		checkReviewOrder(t, pool, o.ID, "review", 1, 0)
 		checkNotifications(t, pool, o, "payment.review")
-		race(func() error { return s.ReviewPayment(ctx, admin, id, 2, "return", "确认退回") }, 1)
+		race(func() error { return s.ReviewPayment(ctx, admin, id, 2, "record_return", "确认退回") }, 1)
 		checkReview(t, pool, receipt, "amount", "returned", 3)
 		checkReviewOrder(t, pool, o.ID, "returned", 0, 1)
 		checkNotifications(t, pool, o, "payment.review", "payment.returned")
@@ -319,7 +319,7 @@ func TestReviewAtomicityAndConcurrency(t *testing.T) {
 		require.NoError(t, s.ReviewPayment(ctx, admin, extraID, 1, "start", "核对额外回执"))
 		var wg sync.WaitGroup
 		var returnErr error
-		wg.Go(func() { returnErr = s.ReviewPayment(ctx, admin, extraID, 2, "return", "退回额外款项") })
+		wg.Go(func() { returnErr = s.ReviewPayment(ctx, admin, extraID, 2, "record_return", "退回额外款项") })
 		latest := reviewReceipt(o)
 		_, err = sendReceipt(t, s, latest)
 		wg.Wait()

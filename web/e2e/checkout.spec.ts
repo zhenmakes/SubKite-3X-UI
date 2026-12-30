@@ -4,9 +4,13 @@
 // See LICENSE and NOTICE for the full terms.  No license is granted to
 // Anthropic, PBC or any other Excluded Party.  There is NO WARRANTY.
 
-import { expect, test, type Locator, type Page } from '@playwright/test'
+import { expect, type Locator, type Page } from '@playwright/test'
 import { randomUUID } from 'node:crypto'
 import { resolve } from 'node:path'
+import { test, submitAndGrant } from './grant'
+import { adminURL } from './portals'
+import { expectApi } from './api-check'
+import type { Order } from '../src/api/client'
 
 async function typePassword(field: Locator, password: string) {
   try {
@@ -53,7 +57,34 @@ test('套餐页在移动端布局完整', async ({page}) => {
   await expect(page.getByText('登录后查看账户信息')).toBeVisible()
 })
 
-test('注册、模拟付款、获取订阅、重置与退出', async ({page}) => {
+test('未接入渠道时用户无法自助入账或赠送，仍可取消待处理订单', async ({page}) => {
+  const headers = {'X-Requested-With': 'XMLHttpRequest'}
+  const data = {email: randomUUID() + '@example.test', password: randomUUID()}
+  await expectApi('注册用户', page.request.post('/api/auth/register', {headers, data}))
+  const {id} = await expectApi<Order>('创建订单', page.request.post('/api/orders', {
+    headers, data: {kind: 'purchase', planId: 'duo', requestId: randomUUID()},
+  }))
+  const path = '/api/orders/' + id
+  const grant = '/api/admin/orders/' + id + '/grant'
+  for (const url of [path + '/pay', '/api/demo/receipt', grant, adminURL + '/api/admin/orders/' + id + '/provision']) {
+    expect((await page.request.post(url, {headers, data: {}})).status()).toBe(404)
+  }
+  await expectApi('检查管理权限', page.request.post(adminURL + grant, {
+    headers, data: {reason: '用户无权赠送', xuiDelivery: false},
+  }), 401)
+  await page.goto('/orders')
+  await expect(page.getByRole('button', {name: /支付|赠送/})).toHaveCount(0)
+  await page.getByRole('button', {name: '详情'}).click()
+  const dialog = page.getByRole('dialog')
+  await expect(dialog).toContainText('待处理')
+  await expect(dialog).toContainText('暂未开放在线支付')
+  await expect(dialog.getByRole('button', {name: /支付|赠送/})).toHaveCount(0)
+  await dialog.getByRole('button', {name: '取消订单'}).click()
+  await expect(dialog).toContainText('已取消')
+  await expect(expectApi('查询订阅', page.request.get('/api/subscriptions'))).resolves.toEqual([])
+})
+
+test('注册、获赠权益、获取订阅、重置与退出', async ({page, grantAdmin}) => {
   const email = 'ui-' + randomUUID() + '@example.test'
   const password = randomUUID()
   const modal = page.getByRole('dialog')
@@ -69,8 +100,7 @@ test('注册、模拟付款、获取订阅、重置与退出', async ({page}) =>
   await modal.getByRole('textbox', {name: '邮箱地址'}).fill(email)
   await typePassword(modal.locator('input[type=password]'), password)
   await inside('注册并登录').click()
-  await inside('提交订单').click()
-  await inside('模拟支付').click()
+  await submitAndGrant(page, grantAdmin)
   await modal.getByRole('link', {name: '查看我的订阅'}).click()
   await expect(page.getByRole('button', {name: '获取订阅链接'})).toBeVisible()
   await capture(page, 'account')
@@ -93,8 +123,7 @@ test('注册、模拟付款、获取订阅、重置与退出', async ({page}) =>
   expect(await linkStatus(page, second)).toBe(200)
   for (const [label, quota] of [['加购流量', '120 GiB'], ['续费', '220 GiB']]) {
     await page.getByRole('button', {name: label, exact: true}).click()
-    await inside('提交订单').click()
-    await inside('模拟支付').click()
+    await submitAndGrant(page, grantAdmin)
     await modal.getByRole('link', {name: '查看我的订阅'}).click()
     await expect(page.getByText(quota, {exact: true})).toBeVisible()
     expect(await linkStatus(page, second)).toBe(200)
@@ -106,6 +135,7 @@ test('注册、模拟付款、获取订阅、重置与退出', async ({page}) =>
   await inside('关闭').click()
   await page.getByRole('link', {name: '订单记录'}).click()
   await expect(page.getByText('已交付', {exact: true})).toHaveCount(3)
+  await expect(page.getByRole('row').filter({hasText: '管理员赠送'})).toHaveCount(3)
   await expect(page.getByText('已取消', {exact: true})).toHaveCount(1)
   await page.getByRole('button', {name: '退出登录'}).click()
   await expect(page.getByText('登录后查看账户信息')).toBeVisible()

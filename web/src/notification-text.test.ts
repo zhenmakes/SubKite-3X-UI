@@ -9,6 +9,12 @@ import { isDelivering, isRetryable, statusText } from './domain'
 import { notificationText } from './notification-text'
 
 describe('站内通知', () => {
+  it('赠送通知指向订单，明确免费且仍需交付', () => {
+    const grant = notificationText('order.granted')
+    expect(grant).toMatchObject({title: '管理员已赠送权益', resource: 'order', tone: 'success'})
+    expect(grant.detail).toContain('免费')
+    expect(grant.detail).toContain('交付进度')
+  })
   it('付款和交付通知指向订单，交付重试不承诺线路已开通', () => {
     for (const kind of ['payment.applied', 'payment.review', 'payment.returned', 'delivery.delivered', 'delivery.partial', 'delivery.failed']) {
       expect(notificationText(kind).resource).toBe('order')

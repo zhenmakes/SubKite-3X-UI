@@ -181,7 +181,7 @@ type AdminOverview struct {
 	// PaidOrders 已成功入账的订单数，不含待核对的付款
 	PaidOrders int `json:"paidOrders"`
 
-	// RevenueMinor 模拟入账总额，单位为人民币分
+	// RevenueMinor 入账总额，单位为人民币分，不含历史模拟记录和赠送
 	RevenueMinor string `json:"revenueMinor"`
 
 	// Users 所有普通用户，包括已禁用的账号
@@ -327,6 +327,14 @@ type Error struct {
 	Message string `json:"message"`
 }
 
+// GrantInput defines model for GrantInput.
+type GrantInput struct {
+	Reason string `json:"reason"`
+
+	// XuiDelivery 显式选择是否写入指定测试主控，续费和加购必须与原订阅一致
+	XuiDelivery *bool `json:"xuiDelivery"`
+}
+
 // Line defines model for Line.
 type Line struct {
 	Code   string `json:"code"`
@@ -379,7 +387,7 @@ type Notification struct {
 	CreatedAt string `json:"createdAt"`
 	ID        string `json:"id"`
 
-	// Kind payment.*、delivery.* 关联订单，subscription.* 关联订阅
+	// Kind order.granted、payment.*、delivery.* 关联订单，subscription.* 关联订阅
 	Kind string `json:"kind"`
 
 	// Label 关联资源的公开显示名称
@@ -402,32 +410,47 @@ type Order struct {
 	AmountMinor string `json:"amountMinor"`
 	CreatedAt   string `json:"createdAt"`
 	Currency    string `json:"currency"`
-	ID          string `json:"id"`
+
+	// Gifted 由管理员赠送，amountMinor 是原价，实收为零
+	Gifted *bool  `json:"gifted,omitempty"`
+	ID     string `json:"id"`
 
 	// Kind 新购 purchase、续费 renew 或加量 topup
-	Kind      string `json:"kind"`
-	Lines     []Line `json:"lines"`
-	PayBefore string `json:"payBefore"`
-	PlanName  string `json:"planName"`
+	Kind string `json:"kind"`
+
+	// LegacyPayment 旧版模拟支付记录，不计收入
+	LegacyPayment *bool  `json:"legacyPayment,omitempty"`
+	Lines         []Line `json:"lines"`
+
+	// OwnerID 仅管理员订单列表提供的接收用户编号
+	OwnerID   *string `json:"ownerId,omitempty"`
+	PayBefore string  `json:"payBefore"`
+	PlanName  string  `json:"planName"`
 
 	// ReviewPending 尚未处理的异常回执数
 	ReviewPending int `json:"reviewPending"`
 
-	// ReviewReturned 已模拟退回的异常款项笔数
+	// ReviewReturned 已登记退回的异常款项笔数
 	ReviewReturned int `json:"reviewReturned"`
 
 	// Status pending、paid、processing、partial、failed、delivered、cancelled、expired、review 或 returned
 	Status string `json:"status"`
 
-	// SubscriptionID 订单尚未关联订阅时为空字符串
+	// SubscriptionID 订单尚未关联订阅时为空字符串，管理员列表的待处理续费和加购显示目标订阅编号
 	SubscriptionID string `json:"subscriptionId"`
+
+	// XuiDelivery 已批准的 3X-UI 测试订单，或需批准的测试订阅续费与加量
+	XuiDelivery *bool `json:"xuiDelivery,omitempty"`
+
+	// XuiTestPanel 仅管理员订单列表提示符合测试交付条件的面板显示名
+	XuiTestPanel *string `json:"xuiTestPanel,omitempty"`
 }
 
 // OrderEvent defines model for OrderEvent.
 type OrderEvent struct {
 	CreatedAt string `json:"createdAt"`
 
-	// Kind order.created、order.cancelled、payment.applied、payment.review、payment.checking、payment.returned、delivery.partial、delivery.failed、delivery.retry 或 delivery.delivered
+	// Kind order.created、order.cancelled、order.granted、payment.applied、payment.review、payment.checking、payment.returned、delivery.partial、delivery.failed、delivery.retry 或 delivery.delivered
 	Kind string `json:"kind"`
 }
 
@@ -567,6 +590,9 @@ type PaymentReview struct {
 	ExpectedCurrency string `json:"expectedCurrency"`
 	ExpectedMinor    string `json:"expectedMinor"`
 	ID               string `json:"id"`
+
+	// LegacyPayment 旧版模拟回执，不涉及真实资金
+	LegacyPayment    *bool  `json:"legacyPayment,omitempty"`
 	OrderID          string `json:"orderId"`
 	PlanName         string `json:"planName"`
 	ReceivedCurrency string `json:"receivedCurrency"`
@@ -580,7 +606,7 @@ type PaymentReview struct {
 
 // PaymentReviewInput defines model for PaymentReviewInput.
 type PaymentReviewInput struct {
-	// Action start 开始核对，return 模拟退回未入账的款项
+	// Action start 开始核对，record_return 登记已退回的未入账款项
 	Action   string `json:"action"`
 	Reason   string `json:"reason"`
 	Revision int    `json:"revision"`
@@ -810,6 +836,12 @@ type Subscription struct {
 
 	// Version 当前权益目标版本
 	Version int `json:"version"`
+
+	// XuiDelivery 已绑定 3X-UI 测试客户端，共用累计流量
+	XuiDelivery *bool `json:"xuiDelivery,omitempty"`
+
+	// XuiSyncPending 客户端启停或流量状态待远端确认
+	XuiSyncPending *bool `json:"xuiSyncPending,omitempty"`
 }
 
 // SupportChange defines model for SupportChange.
@@ -1042,6 +1074,9 @@ type UpdateLineJSONRequestBody = LineInput
 // RemoveLineJSONRequestBody defines body for RemoveLine for application/json ContentType.
 type RemoveLineJSONRequestBody = LineRemoval
 
+// GrantOrderJSONRequestBody defines body for GrantOrder for application/json ContentType.
+type GrantOrderJSONRequestBody = GrantInput
+
 // RetryOrderJSONRequestBody defines body for RetryOrder for application/json ContentType.
 type RetryOrderJSONRequestBody = Reason
 
@@ -1149,6 +1184,9 @@ type ServerInterface interface {
 	// AdminOrderEvents 管理员按记录倒序查看指定订单的进度，每页最多 30 条
 	// (GET /api/admin/orders/{id}/events)
 	AdminOrderEvents(w http.ResponseWriter, r *http.Request, id ResourceID, params AdminOrderEventsParams)
+	// GrantOrder 管理员按待付款订单的快照赠送权益，保留原价，不产生支付流水
+	// (POST /api/admin/orders/{id}/grant)
+	GrantOrder(w http.ResponseWriter, r *http.Request, id string)
 	// RetryOrder 管理员按原订单重试交付
 	// (POST /api/admin/orders/{id}/retry)
 	RetryOrder(w http.ResponseWriter, r *http.Request, id string)
@@ -1176,10 +1214,10 @@ type ServerInterface interface {
 	// SyncPanel 手动只读同步节点和入站，结果以 inventory.status 为准
 	// (POST /api/admin/panels/{id}/sync)
 	SyncPanel(w http.ResponseWriter, r *http.Request, id ResourceID)
-	// AdminPaymentReviews 按编号倒序分页查询模拟付款异常，每页最多 20 条
+	// AdminPaymentReviews 按编号倒序分页查询付款异常，每页最多 20 条
 	// (GET /api/admin/payment-reviews)
 	AdminPaymentReviews(w http.ResponseWriter, r *http.Request, params AdminPaymentReviewsParams)
-	// ReviewPayment 开始核对或模拟退回未入账的异常款项，不发起真实退款
+	// ReviewPayment 开始核对或登记已退回的异常款项，仅记录结果，不发起退款
 	// (POST /api/admin/payment-reviews/{id})
 	ReviewPayment(w http.ResponseWriter, r *http.Request, id ResourceID)
 	// AdminPlans 查询全部套餐，含已下架套餐
@@ -1284,9 +1322,6 @@ type ServerInterface interface {
 	// ListOrderEvents 用户按记录倒序查看本人订单的进度，每页最多 30 条
 	// (GET /api/orders/{id}/events)
 	ListOrderEvents(w http.ResponseWriter, r *http.Request, id ResourceID, params ListOrderEventsParams)
-	// PayOrder 模拟支付本人订单，仅限本地演示
-	// (POST /api/orders/{id}/pay)
-	PayOrder(w http.ResponseWriter, r *http.Request, id string)
 	// ListPlans 查询当前可选套餐
 	// (GET /api/plans)
 	ListPlans(w http.ResponseWriter, r *http.Request)
@@ -1373,6 +1408,12 @@ func (_ Unimplemented) AdminOrderEvents(w http.ResponseWriter, r *http.Request, 
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
+// GrantOrder 管理员按待付款订单的快照赠送权益，保留原价，不产生支付流水
+// (POST /api/admin/orders/{id}/grant)
+func (_ Unimplemented) GrantOrder(w http.ResponseWriter, r *http.Request, id string) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
 // RetryOrder 管理员按原订单重试交付
 // (POST /api/admin/orders/{id}/retry)
 func (_ Unimplemented) RetryOrder(w http.ResponseWriter, r *http.Request, id string) {
@@ -1427,13 +1468,13 @@ func (_ Unimplemented) SyncPanel(w http.ResponseWriter, r *http.Request, id Reso
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
-// AdminPaymentReviews 按编号倒序分页查询模拟付款异常，每页最多 20 条
+// AdminPaymentReviews 按编号倒序分页查询付款异常，每页最多 20 条
 // (GET /api/admin/payment-reviews)
 func (_ Unimplemented) AdminPaymentReviews(w http.ResponseWriter, r *http.Request, params AdminPaymentReviewsParams) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
-// ReviewPayment 开始核对或模拟退回未入账的异常款项，不发起真实退款
+// ReviewPayment 开始核对或登记已退回的异常款项，仅记录结果，不发起退款
 // (POST /api/admin/payment-reviews/{id})
 func (_ Unimplemented) ReviewPayment(w http.ResponseWriter, r *http.Request, id ResourceID) {
 	w.WriteHeader(http.StatusNotImplemented)
@@ -1640,12 +1681,6 @@ func (_ Unimplemented) CancelOrder(w http.ResponseWriter, r *http.Request, id st
 // ListOrderEvents 用户按记录倒序查看本人订单的进度，每页最多 30 条
 // (GET /api/orders/{id}/events)
 func (_ Unimplemented) ListOrderEvents(w http.ResponseWriter, r *http.Request, id ResourceID, params ListOrderEventsParams) {
-	w.WriteHeader(http.StatusNotImplemented)
-}
-
-// PayOrder 模拟支付本人订单，仅限本地演示
-// (POST /api/orders/{id}/pay)
-func (_ Unimplemented) PayOrder(w http.ResponseWriter, r *http.Request, id string) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -1879,6 +1914,32 @@ func (siw *ServerInterfaceWrapper) AdminOrderEvents(w http.ResponseWriter, r *ht
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.AdminOrderEvents(w, r, id, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GrantOrder operation middleware
+func (siw *ServerInterfaceWrapper) GrantOrder(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", chi.URLParam(r, "id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GrantOrder(w, r, id)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -2907,32 +2968,6 @@ func (siw *ServerInterfaceWrapper) ListOrderEvents(w http.ResponseWriter, r *htt
 	handler.ServeHTTP(w, r)
 }
 
-// PayOrder operation middleware
-func (siw *ServerInterfaceWrapper) PayOrder(w http.ResponseWriter, r *http.Request) {
-
-	var err error
-	_ = err
-
-	// ------------- Path parameter "id" -------------
-	var id string
-
-	err = runtime.BindStyledParameterWithOptions("simple", "id", chi.URLParam(r, "id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
-	if err != nil {
-		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
-		return
-	}
-
-	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.PayOrder(w, r, id)
-	}))
-
-	for _, middleware := range siw.HandlerMiddlewares {
-		handler = middleware(handler)
-	}
-
-	handler.ServeHTTP(w, r)
-}
-
 // ListPlans operation middleware
 func (siw *ServerInterfaceWrapper) ListPlans(w http.ResponseWriter, r *http.Request) {
 
@@ -3384,9 +3419,6 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 		r.Get(options.BaseURL+"/api/orders/{id}", wrapper.GetOrder)
 	})
 	r.Group(func(r chi.Router) {
-		r.Post(options.BaseURL+"/api/orders/{id}/pay", wrapper.PayOrder)
-	})
-	r.Group(func(r chi.Router) {
 		r.Post(options.BaseURL+"/api/orders/{id}/cancel", wrapper.CancelOrder)
 	})
 	r.Group(func(r chi.Router) {
@@ -3460,6 +3492,9 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 	})
 	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/api/admin/orders", wrapper.AdminOrders)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/api/admin/orders/{id}/grant", wrapper.GrantOrder)
 	})
 	r.Group(func(r chi.Router) {
 		r.Post(options.BaseURL+"/api/admin/orders/{id}/retry", wrapper.RetryOrder)

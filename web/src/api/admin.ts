@@ -153,6 +153,8 @@ export const operations = {
     }
     return result
   })),
+  grant: (id: string, reason: string, xuiDelivery: boolean) =>
+    unwrap(api.POST('/api/admin/orders/{id}/grant', {params: {path: {id}}, body: {reason, xuiDelivery}})),
   retry: (id: string, reason: string) =>
     unwrap(api.POST('/api/admin/orders/{id}/retry', {params: {path: {id}}, body: {reason}})),
   pause: (id: string, reason: string) =>

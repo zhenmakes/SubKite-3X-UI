@@ -124,6 +124,7 @@ func (s *Service) Save(ctx context.Context, actor, id string, in contract.PanelI
 				return ErrConflict
 			}
 		}
+		previous := row
 		if err = s.configure(&row, in); err != nil {
 			return err
 		}
@@ -137,6 +138,12 @@ func (s *Service) Save(ctx context.Context, actor, id string, in contract.PanelI
 			}
 		} else {
 			action = "updated"
+			if value(in.BaseURL) != "" || !*in.Enabled {
+				// A queued test order must never be redirected to a different panel.
+				if err = s.protectEndpoint(ctx, tx, previous, row, *in.Enabled); err != nil {
+					return err
+				}
+			}
 			reset := row.Enabled != *in.Enabled || value(in.Token) != ""
 			if reset {
 				row.CheckStatus, row.CheckedAt, row.LatencyMs, row.Snapshot = "unchecked", "", 0, ""
@@ -184,7 +191,7 @@ func (s *Service) Remove(ctx context.Context, actor, id string, in contract.Pane
 			return err
 		}
 		var inUse bool
-		if err = tx.QueryRowContext(ctx, "SELECT EXISTS (SELECT 1 FROM service_lines WHERE panel_id=$1)", id).Scan(&inUse); err != nil {
+		if err = tx.QueryRowContext(ctx, "SELECT EXISTS (SELECT 1 FROM service_lines WHERE panel_id=$1 UNION ALL SELECT 1 FROM xui_clients WHERE panel_id=$1)", id).Scan(&inUse); err != nil {
 			return err
 		}
 		if inUse {

@@ -51,6 +51,9 @@ describe('模拟采集', () => {
   it('仅已交付且有效或流量耗尽的订阅允许采集', () => {
     expect(canReportUsage(subscription)).toBe(true)
     expect(canReportUsage({...subscription, status: 'exhausted'})).toBe(true)
+    for (const status of ['active', 'exhausted']) {
+      expect(canReportUsage({...subscription, status, xuiDelivery: true})).toBe(false)
+    }
     for (const status of ['paused', 'expired', 'provisioning', 'unknown']) expect(canReportUsage({...subscription, status})).toBe(false)
     expect(canReportUsage({...subscription, lines: []})).toBe(false)
     expect(canReportUsage({...subscription, lines: [{...subscription.lines[0], status: 'failed'}]})).toBe(false)

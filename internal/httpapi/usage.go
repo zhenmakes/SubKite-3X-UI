@@ -30,7 +30,9 @@ func subDTO(s store.Subscription) contract.Subscription {
 		UsageStale:    s.UsageAt.Valid && now.Sub(s.UsageAt.Time) > 24*time.Hour,
 		UsageCounters: []contract.UsageCounter{},
 	}
-	if s.UsageAt.Valid {
+	if s.XuiDelivery {
+		out.XuiDelivery, out.XuiSyncPending = &s.XuiDelivery, &s.XuiSyncPending
+	} else if s.UsageAt.Valid {
 		var counters []contract.UsageCounter
 		if json.Unmarshal([]byte(s.UsageSnapshot), &counters) != nil || len(counters) == 0 || len(counters) != len(out.Lines) {
 			out.UsageReview = true

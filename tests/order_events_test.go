@@ -30,7 +30,7 @@ type orderEventsPayload struct {
 	NextBefore *string `json:"nextBefore"`
 }
 
-func orderEvents(t *testing.T, f reviewFixture, id, query string, hidden ...string) ([]string, string) {
+func orderEvents(t *testing.T, f shopFixture, id, query string, hidden ...string) ([]string, string) {
 	t.Helper()
 	suffix := id + "/events" + query
 	user := f.owner.request(t, "GET", "/api/orders/"+suffix, nil, 200)
@@ -50,7 +50,7 @@ func orderEvents(t *testing.T, f reviewFixture, id, query string, hidden ...stri
 
 func TestOrderEventsAccess(t *testing.T) {
 	testdb.Each(t, func(t *testing.T, pool *db.DB) {
-		f := setupReviews(t, pool)
+		f := setupShop(t, pool)
 		order := f.purchase(t)
 		own := "/api/orders/" + order.ID + "/events"
 		staff := "/api/admin/orders/" + order.ID + "/events"
@@ -78,10 +78,13 @@ func TestOrderEventsAccess(t *testing.T) {
 
 func TestOrderEventsPaymentAndCancellation(t *testing.T) {
 	testdb.Each(t, func(t *testing.T, pool *db.DB) {
-		f := setupReviews(t, pool)
-		// payAndWait posts the same payment twice.
-		paid := payAndWait(t, f.owner, f.purchase(t))
-		events, cursor := orderEvents(t, f, paid.ID, "", paid.ID, paid.SubscriptionID, f.creds.Email)
+		f := setupShop(t, pool)
+		pending := f.purchase(t)
+		first := testReceipt(t, pending)
+		f.send(t, first)
+		f.send(t, first)
+		paid := awaitDelivery(t, f.owner, pending)
+		events, cursor := orderEvents(t, f, paid.ID, "", paid.ID, paid.SubscriptionID, f.creds.Email, first.Transaction)
 		require.Equal(t, []string{"delivery.delivered", "payment.applied", "order.created"}, events)
 		require.Empty(t, cursor)
 
@@ -92,7 +95,7 @@ func TestOrderEventsPaymentAndCancellation(t *testing.T) {
 		events, cursor = orderEvents(t, f, order.ID, "")
 		require.Equal(t, []string{"order.cancelled", "order.created"}, events)
 		require.Empty(t, cursor)
-		receipt := demoReceipt(order)
+		receipt := testReceipt(t, order)
 		f.send(t, receipt)
 		f.send(t, receipt)
 		page := fetch[contract.PaymentReviewPage](t, f.admin, "GET", reviewsPath+"?orderId="+order.ID, nil)
@@ -100,7 +103,7 @@ func TestOrderEventsPaymentAndCancellation(t *testing.T) {
 		path := reviewsPath + "/" + page.Items[0].ID
 		reason := "private-" + rand.Text()
 		f.admin.request(t, "POST", path, reviewAction("start", 1, reason), 200)
-		f.admin.request(t, "POST", path, reviewAction("return", 2, reason), 200)
+		f.admin.request(t, "POST", path, reviewAction("record_return", 2, reason), 200)
 		f.send(t, receipt)
 		events, cursor = orderEvents(t, f, order.ID, "", order.ID, receipt.Transaction, reason,
 			f.creds.Email, "operator@example.test", sessionToken(t, f.owner), sessionToken(t, f.admin))
@@ -111,7 +114,7 @@ func TestOrderEventsPaymentAndCancellation(t *testing.T) {
 
 func TestOrderEventsPaginationAndProjection(t *testing.T) {
 	testdb.Each(t, func(t *testing.T, pool *db.DB) {
-		f := setupReviews(t, pool)
+		f := setupShop(t, pool)
 		source := f.purchase(t)
 		// A historical order may exist without any audit trail.
 		id := uuid.NewString()

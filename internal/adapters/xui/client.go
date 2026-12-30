@@ -4,10 +4,11 @@
 // See LICENSE and NOTICE for the full terms.  No license is granted to
 // Anthropic, PBC or any other Excluded Party.  There is NO WARRANTY.
 
-// Package xui reads 3X-UI status and inventory without changing panel data.
+// Package xui reads 3X-UI status and inventory and manages dedicated clients.
 package xui
 
 import (
+	"bytes"
 	"context"
 	"crypto/tls"
 	"crypto/x509"
@@ -92,7 +93,7 @@ type panel struct {
 	token  string
 }
 
-// Each GET performs its own DNS check and TLS handshake. The transport never
+// Each request performs its own DNS check and TLS handshake. The transport never
 // consults proxy environment variables or follows redirects.
 func (c Client) panel(baseURL, token string) (*panel, error) {
 	origin, path, err := NormalizeBase(baseURL)
@@ -117,9 +118,16 @@ func (c Client) panel(baseURL, token string) (*panel, error) {
 }
 
 func (p *panel) get(ctx context.Context, endpoint string, limit int64) ([]byte, error) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, p.origin+p.path+"/panel/api/"+endpoint, nil)
+	return p.request(ctx, http.MethodGet, endpoint, limit, nil)
+}
+
+func (p *panel) request(ctx context.Context, method, endpoint string, limit int64, body []byte) ([]byte, error) {
+	req, err := http.NewRequestWithContext(ctx, method, p.origin+p.path+"/panel/api/"+endpoint, bytes.NewReader(body))
 	if err != nil {
 		return nil, invalid
+	}
+	if body != nil {
+		req.Header.Set("Content-Type", "application/json")
 	}
 	req.Header.Set("Authorization", "Bearer "+p.token)
 	req.Header.Set("Accept", "application/json")

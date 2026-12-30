@@ -85,7 +85,7 @@ Anthropic, PBC or any other Excluded Party.  There is NO WARRANTY.
   .line-mapping .field { flex: 1 }
   .line-mapping .field:first-child { flex: 1.5 }
   .line-mapping { align-items: start }
-  .line-form select, .line-picker select {
+  .line-form select, .line-picker select, .grant-delivery {
     width: 100%; padding: 0 10px; height: 43px; background: var(--bg); color: var(--text);
     border: 1px solid var(--outline); border-radius: 8px; font-weight: 400;
   }
@@ -153,7 +153,7 @@ Anthropic, PBC or any other Excluded Party.  There is NO WARRANTY.
   }
   @media(max-width: 475px) {
     .line-mapping { flex-direction: column; align-items: stretch }
-    .line-form select, .line-picker select { font-size: 16px }
+    .line-form select, .line-picker select, .grant-delivery { font-size: 16px }
     .line-picker select { height: 39px }
     .plan-lines button:not(.btn) { width: 34px; height: 34px }
     .plan-lines .mono { display: block }

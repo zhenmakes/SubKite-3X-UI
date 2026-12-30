@@ -40,7 +40,17 @@ func publicLines(snapshot string) []contract.Line {
 }
 
 func orderDTO(o store.Order) contract.Order {
-	return contract.Order{ID: o.ID, ReviewPending: int(o.ReviewPending), ReviewReturned: int(o.ReviewReturned), Kind: o.Kind, Status: commerce.OrderStatus(o, time.Now()), PlanName: o.PlanName, AmountMinor: decimal(o.AmountMinor), Currency: o.Currency, CreatedAt: date(o.CreatedAt.Time), PayBefore: date(o.PayBefore.Time), SubscriptionID: o.SubscriptionID.String, Lines: publicLines(o.LineSnapshot)}
+	out := contract.Order{ID: o.ID, ReviewPending: int(o.ReviewPending), ReviewReturned: int(o.ReviewReturned), Kind: o.Kind, Status: commerce.OrderStatus(o, time.Now()), PlanName: o.PlanName, AmountMinor: decimal(o.AmountMinor), Currency: o.Currency, CreatedAt: date(o.CreatedAt.Time), PayBefore: date(o.PayBefore.Time), SubscriptionID: o.SubscriptionID.String, Lines: publicLines(o.LineSnapshot)}
+	if o.GrantedAt.Valid {
+		out.Gifted = &o.GrantedAt.Valid
+	}
+	if o.LegacyPayment {
+		out.LegacyPayment = &o.LegacyPayment
+	}
+	if o.XuiDelivery {
+		out.XuiDelivery = &o.XuiDelivery
+	}
+	return out
 }
 func (a *API) ListPlans(w http.ResponseWriter, r *http.Request) {
 	plans, e := a.catalog(r.Context(), false)
@@ -55,8 +65,24 @@ func (a *API) listOrders(w http.ResponseWriter, r *http.Request, admin bool) {
 	u := viewer(r)
 	records, e := a.q.ListOrders(r.Context(), store.ListOrdersParams{OwnerID: u.ID, IsAdmin: admin && u.Role == "admin"})
 	out := make([]contract.Order, 0, len(records))
+	var option func(store.Order) string
+	if admin && u.Role == "admin" && a.orders != nil {
+		option = a.orders.TestPanelOption(r.Context())
+	}
 	for _, o := range records {
-		out = append(out, orderDTO(o))
+		row := orderDTO(o)
+		if admin && u.Role == "admin" {
+			row.OwnerID = &o.OwnerID
+			if row.Status == "pending" && o.Kind != "purchase" {
+				row.SubscriptionID = o.TargetID
+			}
+		}
+		if option != nil && row.Status == "pending" {
+			if name := option(o); name != "" {
+				row.XuiTestPanel = &name
+			}
+		}
+		out = append(out, row)
 	}
 	respond(w, out, e)
 }
@@ -96,22 +122,9 @@ func (a *API) GetOrder(w http.ResponseWriter, r *http.Request, id string) {
 	o, e := a.q.OwnedOrder(r.Context(), store.OwnedOrderParams{ID: id, OwnerID: viewer(r).ID})
 	respond(w, orderDTO(o), e)
 }
-func (a *API) PayOrder(w http.ResponseWriter, r *http.Request, id string) {
-	o, e := a.orders.Pay(r.Context(), id, viewer(r).ID)
-	respond(w, orderDTO(o), e)
-}
 func (a *API) CancelOrder(w http.ResponseWriter, r *http.Request, id string) {
 	o, e := a.orders.Cancel(r.Context(), id, viewer(r).ID)
 	respond(w, orderDTO(o), e)
-}
-func (a *API) receipt(w http.ResponseWriter, r *http.Request) {
-	raw, e := io.ReadAll(r.Body)
-	if e != nil {
-		fail(w, commerce.ErrInvalid)
-		return
-	}
-	_, e = a.orders.Receive(r.Context(), raw, r.Header.Get("X-Demo-Signature"))
-	respond(w, contract.Message{Message: "accepted"}, e)
 }
 func reason(w http.ResponseWriter, r *http.Request) string {
 	var body contract.Reason
@@ -125,6 +138,27 @@ func reason(w http.ResponseWriter, r *http.Request) string {
 	}
 	return s
 }
+func (a *API) GrantOrder(w http.ResponseWriter, r *http.Request, id string) {
+	var body contract.GrantInput
+	if !readJSON(w, r, &body) {
+		return
+	}
+	if body.XuiDelivery == nil {
+		fail(w, commerce.ErrInvalid)
+		return
+	}
+	why := adminReason(w, body.Reason)
+	if why == "" {
+		return
+	}
+	if a.orders == nil {
+		fail(w, commerce.ErrDisabled)
+		return
+	}
+	o, err := a.orders.Grant(r.Context(), viewer(r).ID, id, why, *body.XuiDelivery)
+	respond(w, orderDTO(o), err)
+}
+
 func (a *API) RetryOrder(w http.ResponseWriter, r *http.Request, id string) {
 	why := reason(w, r)
 	if why == "" {
@@ -172,9 +206,28 @@ proxy-groups:
 }
 
 func (a *API) download(w http.ResponseWriter, r *http.Request) {
-	sub, e := a.orders.Download(r.Context(), chi.URLParam(r, "token"))
+	token := chi.URLParam(r, "token")
+	sub, e := a.orders.Download(r.Context(), token)
 	if e != nil {
 		fail(w, e)
+		return
+	}
+	if sub.XuiDelivery {
+		format := r.URL.Query().Get("format")
+		payload, err := a.orders.TestProfile(r.Context(), token, sub, format)
+		if err != nil {
+			fail(w, err)
+			return
+		}
+		if format == "base64" {
+			w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+			w.Header().Set("Content-Disposition", `attachment; filename="subkite.txt"`)
+		} else {
+			w.Header().Set("Content-Type", "application/yaml; charset=utf-8")
+			w.Header().Set("Content-Disposition", `attachment; filename="subkite.yaml"`)
+		}
+		w.Header().Set("Subscription-Userinfo", fmt.Sprintf("upload=0; download=%d; total=%d; expire=%d", sub.UsedBytes, sub.QuotaBytes, sub.ExpiresAt.Time.Unix()))
+		_, _ = w.Write(payload)
 		return
 	}
 	items, err := lines.Decode(sub.LineSnapshot)

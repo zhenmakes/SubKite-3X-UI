@@ -39,10 +39,11 @@ type Service struct {
 	jobs  *river.Client[*sql.Tx]
 	panel Panel
 	key   []byte
+	test  *testDelivery
 }
 
 // New creates either a producer-only client or a producer plus workers.
-// No process can talk to a live payment channel or panel in demo mode.
+// No payment provider or external delivery panel is enabled by default.
 func New(pool *db.DB, panel Panel, key []byte, consume bool) (*Service, error) {
 	s := &Service{pool: pool, panel: panel, key: key}
 	config := &river.Config{}
@@ -147,6 +148,7 @@ func (s *Service) Create(ctx context.Context, p Purchase) (order store.Order, er
 			return ErrPlanChanged
 		}
 		var items []lines.Item
+		var real bool
 		if p.Kind == "purchase" {
 			items, e = lines.ForPlan(ctx, tx, p.Plan)
 			if e != nil {
@@ -163,6 +165,10 @@ func (s *Service) Create(ctx context.Context, p Purchase) (order store.Order, er
 			if !canAdd(sub, p.Plan, time.Now()) {
 				return ErrDisabled
 			}
+			real = sub.XuiDelivery
+			if real && (!s.samePanel(sub.LineSnapshot) || sub.XuiSyncPending || sub.UsageReview) {
+				return ErrDisabled
+			}
 			// Increases keep the original line identities and bindings, even
 			// when a later revision of the plan sells a different set.
 			items, e = lines.Decode(sub.LineSnapshot)
@@ -177,7 +183,7 @@ func (s *Service) Create(ctx context.Context, p Purchase) (order store.Order, er
 		in := store.CreateOrderParams{
 			ID: uuid.NewString(), OwnerID: p.Owner, RequestID: p.Request, Kind: p.Kind, TargetID: p.Target,
 			PlanID: plan.ID, PlanName: plan.Name, AmountMinor: plan.PriceMinor, Currency: plan.Currency,
-			Days: plan.Days, QuotaBytes: plan.QuotaBytes, LineSnapshot: snapshot,
+			Days: plan.Days, QuotaBytes: plan.QuotaBytes, LineSnapshot: snapshot, XuiDelivery: real,
 		}
 		if p.Kind == "topup" {
 			in.AmountMinor = plan.TopupMinor

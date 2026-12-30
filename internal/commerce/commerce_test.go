@@ -132,7 +132,7 @@ func checkAtomicityAndConcurrency(t *testing.T, pool *db.DB) {
 	}
 	_, e = s.pool.ExecContext(ctx, fail)
 	require.NoError(t, e)
-	_, e = s.Pay(ctx, o.ID, u)
+	_, e = s.payForTest(ctx, o.ID, u)
 	require.Error(t, e)
 	for _, name := range []string{"entitlements", "subscriptions", "payment_events", "delivery_tasks", "river_job", "notifications"} {
 		count(t, s, name, 0)
@@ -144,7 +144,7 @@ func checkAtomicityAndConcurrency(t *testing.T, pool *db.DB) {
 	ch := make(chan error, 12)
 	for i := 0; i < cap(ch); i++ {
 		go func() {
-			paid, e := s.Pay(ctx, o.ID, u)
+			paid, e := s.payForTest(ctx, o.ID, u)
 			if e == nil && (paid.AmountMinor != 1900 || paid.Days != 30) {
 				e = errors.New("changed snapshot")
 			}
@@ -166,7 +166,7 @@ func checkPartialRecoveryAndReplay(t *testing.T, pool *db.DB) {
 	ctx := t.Context()
 	o, e := s.Create(ctx, Purchase{Owner: u, Kind: "purchase", Request: rand.Text(), Plan: "duo"})
 	require.NoError(t, e)
-	o, e = s.Pay(ctx, o.ID, u)
+	o, e = s.payForTest(ctx, o.ID, u)
 	require.NoError(t, e)
 	p.offline = "US"
 	job := Deliver{Order: o.ID, Version: 1}
@@ -217,12 +217,12 @@ func checkSignedReceipts(t *testing.T, pool *db.DB) {
 	raw, e := json.Marshal(receipt)
 	require.NoError(t, e)
 	sig := hex.EncodeToString(sign(s.key, raw))
-	_, e = s.Receive(ctx, append(raw, ' '), sig)
+	_, e = s.Receive(ctx, mockChannel(s.key), append(raw, ' '), signedHeader(sig))
 	require.ErrorIs(t, e, ErrSignature)
 	count(t, s, "payment_events", 0)
 	checkNotifications(t, pool, o)
 	for i := 0; i < 2; i++ {
-		got, e := s.Receive(ctx, raw, sig)
+		got, e := s.Receive(ctx, mockChannel(s.key), raw, signedHeader(sig))
 		require.NoError(t, e)
 		require.Equal(t, "review", got.Status)
 	}
@@ -232,7 +232,7 @@ func checkSignedReceipts(t *testing.T, pool *db.DB) {
 	receipt.Transaction = "sandbox-2"
 	raw, e = json.Marshal(receipt)
 	require.NoError(t, e)
-	_, e = s.Receive(ctx, raw, hex.EncodeToString(sign(s.key, raw)))
+	_, e = s.Receive(ctx, mockChannel(s.key), raw, signedHeader(hex.EncodeToString(sign(s.key, raw))))
 	require.NoError(t, e)
 	count(t, s, "payment_events", 2)
 	count(t, s, "river_job", 0)
@@ -248,7 +248,7 @@ func TestSubscriptionNotifications(t *testing.T) {
 		execFixture(t, pool, "INSERT INTO users(id,email,password_hash,role) VALUES ($1,'admin@example.test','locked','admin')", admin)
 		o, err := s.Create(ctx, Purchase{Owner: user, Kind: "purchase", Request: rand.Text(), Plan: "duo"})
 		require.NoError(t, err)
-		o, err = s.Pay(ctx, o.ID, user)
+		o, err = s.payForTest(ctx, o.ID, user)
 		require.NoError(t, err)
 		require.NoError(t, s.deliver(ctx, Deliver{Order: o.ID, Version: 1}))
 		id := o.SubscriptionID.String

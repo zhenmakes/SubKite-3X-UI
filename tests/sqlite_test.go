@@ -81,7 +81,10 @@ func TestSQLiteQueueSurvivesRestart(t *testing.T) {
 	require.NoError(t, err)
 	order, err := producer.Create(ctx, commerce.Purchase{Owner: owner, Plan: "duo", Kind: "purchase", Request: rand.Text()})
 	require.NoError(t, err)
-	paid, err := producer.Pay(ctx, order.ID, owner)
+	channel := stubChannel{commerce.Receipt{
+		Transaction: rand.Text(), Order: order.ID, Amount: order.AmountMinor, Currency: order.Currency,
+	}}
+	paid, err := producer.Receive(ctx, channel, nil, nil)
 	require.NoError(t, err)
 	require.Equal(t, "processing", paid.Status)
 	require.NoError(t, pool.Close())

@@ -78,7 +78,7 @@ func (s *Service) issue(ctx context.Context, owner, id string, revision *int64) 
 		if sub.LinkRevision == math.MaxInt64 {
 			return ErrLinkConflict
 		}
-		if SubscriptionStatus(sub, time.Now()) != "active" {
+		if SubscriptionStatus(sub, time.Now()) != "active" || (sub.XuiDelivery && (!s.samePanel(sub.LineSnapshot) || sub.XuiSyncPending || sub.UsageReview)) {
 			return ErrDisabled
 		}
 		if _, e = readyLines(sub.LineSnapshot); e != nil {
@@ -138,6 +138,12 @@ func (s *Service) Download(ctx context.Context, token string) (store.Subscriptio
 	items, err := readyLines(sub.LineSnapshot)
 	if err != nil {
 		return sub, err
+	}
+	if sub.XuiDelivery {
+		if !s.samePanel(sub.LineSnapshot) || sub.XuiSyncPending || sub.UsageReview {
+			return sub, ErrUnavailable
+		}
+		return sub, nil
 	}
 	applied, err := s.panel.Check(ctx, lineTargets(sub, items))
 	if err != nil {

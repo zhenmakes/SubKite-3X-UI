@@ -64,7 +64,7 @@ test('保存站点、下单、SMTP 和注册设置，处理版本冲突并拒绝
   const pause = page.getByRole('switch', {name: '暂停下单'})
   await expect(pause).not.toBeChecked()
   await pause.check()
-  await expect(pause).toHaveAccessibleDescription(/保存后，用户无法新购、续费或加购流量。待付款订单仍可付款或取消，已付款订单继续交付。/)
+  await expect(pause).toHaveAccessibleDescription(/保存后，用户无法新购、续费或加购流量。待处理订单仍可取消，已开通的权益继续交付。/)
   for (const width of [320, 390, 740, 881, 1010, 1440]) {
     await page.setViewportSize({width, height: 930})
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)

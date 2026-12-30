@@ -8,6 +8,7 @@ import { expect, test, type Page } from '@playwright/test'
 import { randomUUID } from 'node:crypto'
 import type { Order, Subscription, TicketDetail, TicketInput, TicketReply } from '../src/api/client'
 import { expectApi } from './api-check'
+import { grantLocal } from './grant'
 import { adminURL } from './portals'
 import { goToAdminView } from './admin-nav'
 
@@ -32,28 +33,29 @@ test('订单和订阅可发起工单，客服回复、结单后从通知查看�
   const {id} = await expectApi<Order>('创建订单', page.request.post('/api/orders', {
     headers, data: {kind: 'purchase', planId: 'duo', requestId: randomUUID()},
   }))
-  const {subscriptionId} = await expectApi<Order>('模拟付款', page.request.post('/api/orders/' + id + '/pay', {headers}))
-  await expect.poll(async () => {
-    const list = await expectApi<Subscription[]>('查询订阅', page.request.get('/api/subscriptions'))
-    return list.find(sub => sub.id === subscriptionId)?.status
-  }).toBe('active')
-
-  await page.goto('/orders')
-  await button(page, '详情').click()
-  await page.getByRole('link', {name: '就此订单新建工单'}).click()
   const selection = page.getByRole('combobox', {name: '关联项目'})
-  await expect(selection).toHaveValue('order-' + id)
   const subject = '测试订单咨询 ' + randomUUID()
-  await page.getByRole('textbox', {name: '工单主题'}).fill(subject)
-  await page.getByRole('textbox', {name: '问题描述'}).fill('请问在哪里查看订阅？')
-  await button(page, '提交工单').click()
-  const title = page.getByRole('heading', {name: subject})
-  await expect(title).toBeVisible()
-  await expect(page.getByText('订单 ' + id, {exact: true})).toBeVisible()
-
   const staff = await browser.newContext({baseURL: adminURL})
+  let subscriptionId: string
   try {
     await expectApi('登录管理员', staff.request.post('/api/auth/login', {headers, data: {email, password}}))
+    subscriptionId = (await grantLocal(staff.request, id)).subscriptionId
+    await expect.poll(async () => {
+      const list = await expectApi<Subscription[]>('查询订阅', page.request.get('/api/subscriptions'))
+      return list.find(sub => sub.id === subscriptionId)?.status
+    }).toBe('active')
+
+    await page.goto('/orders')
+    await button(page, '详情').click()
+    await page.getByRole('link', {name: '就此订单新建工单'}).click()
+    await expect(selection).toHaveValue('order-' + id)
+    await page.getByRole('textbox', {name: '工单主题'}).fill(subject)
+    await page.getByRole('textbox', {name: '问题描述'}).fill('请问在哪里查看订阅？')
+    await button(page, '提交工单').click()
+    const title = page.getByRole('heading', {name: subject})
+    await expect(title).toBeVisible()
+    await expect(page.getByText('订单 ' + id, {exact: true})).toBeVisible()
+
     const admin = await staff.newPage()
     await admin.goto('/admin')
     await goToAdminView(admin, '工单管理')

@@ -126,7 +126,7 @@ function TicketProgress({user, ticket}: {user: User; ticket: Ticket}) {
             <div className="actions"><strong>{data.planName}</strong><Status value={data.status}/></div>
             <div className="ticket-meta">
               {subscription && <span>到期时间 {data.expiresAt ? dateTime(data.expiresAt) : '尚未开始计时'}</span>}
-              <span>{subscription ? '更新于' : '下单或付款于'} {dateTime(data.updatedAt)}</span>
+              <span>更新于 {dateTime(data.updatedAt)}</span>
             </div>
           </div>
           {data.lines.length ? <LineStatus lines={data.lines}/> : <p className="dimmed">暂无线路进度</p>}

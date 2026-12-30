@@ -259,7 +259,7 @@ func TestSupportTicketContextPrivacy(t *testing.T) {
 				PlanID: "duo", Kind: "purchase", RequestID: rand.Text(),
 			})
 		}
-		order := payAndWait(t, owner, purchase())
+		order := grantAndWait(t, admin, owner, purchase())
 		other := purchase()
 		token := strings.TrimPrefix(issue(t, owner, order.SubscriptionID, account.Password), "/sub/")
 		sub := onlySubscription(t, owner)
@@ -289,7 +289,7 @@ func TestSupportTicketContextPrivacy(t *testing.T) {
 			owner.request(t, "GET", path, nil, 404)
 			hidden := []string{
 				customer.ID, customer.Email, account.Password, sessionToken(t, owner), token, "/sub/",
-				tc.hidden, other.ID, reason, in["body"], in["requestId"], "demo-" + order.ID,
+				tc.hidden, other.ID, reason, in["body"], in["requestId"], grantReason,
 			}
 			read := func(b *browser) contract.TicketContext {
 				t.Helper()

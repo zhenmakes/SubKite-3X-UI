@@ -155,3 +155,17 @@ func TestIndependentOrigins(t *testing.T) {
 		require.NotContains(t, err.Error(), "private")
 	}
 }
+
+func TestPanelOptIn(t *testing.T) {
+	cfg, err := Load(env{}.get)
+	require.NoError(t, err)
+	require.Empty(t, cfg.XUITestPanelID)
+	const id = "04b667db-608a-42d9-9ee8-e5fa5070b0a0"
+	cfg, err = Load(env{"SUBKITE_XUI_TEST_PANEL_ID": id}.get)
+	require.NoError(t, err)
+	require.Equal(t, id, cfg.XUITestPanelID)
+	for _, invalid := range []string{"true", "*", "https://example.test", id + " ", strings.ToUpper(id), "00000000-0000-0000-0000-000000000000"} {
+		_, err = Load(env{"SUBKITE_XUI_TEST_PANEL_ID": invalid}.get)
+		require.Error(t, err)
+	}
+}

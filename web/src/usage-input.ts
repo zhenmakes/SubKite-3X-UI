@@ -11,7 +11,7 @@ export type UsageUnit = 'GiB' | '字节'
 const maximum = (1n << 63n) - 1n
 
 export function canReportUsage(sub: Subscription) {
-  return (sub.status === 'active' || sub.status === 'exhausted') &&
+  return !sub.xuiDelivery && (sub.status === 'active' || sub.status === 'exhausted') &&
     sub.lines.length > 0 && sub.lines.every(line => line.status === 'ready')
 }
 

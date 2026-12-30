@@ -15,7 +15,10 @@ function timeline(page: Page) {
   return page.getByRole('dialog').getByRole('region', {name: '订单进度'})
 }
 
-test('订单进度在模拟支付和交付后自动更新，管理员从订单管理查看相同记录', async ({page, browser}) => {
+test('管理员赠送后订单进度自动更新，双方记录相同且不产生实收', async ({page, browser}) => {
+  const email = process.env.SUBKITE_TEST_ADMIN_EMAIL
+  const password = process.env.SUBKITE_TEST_ADMIN_PASSWORD
+  test.skip(!email || !password, '隔离测试管理员未配置')
   const headers = {'X-Requested-With': 'XMLHttpRequest'}
   const data = {email: randomUUID() + '@example.test', password: randomUUID()}
   await expectApi('注册用户', page.request.post('/api/auth/register', {headers, data}))
@@ -23,25 +26,49 @@ test('订单进度在模拟支付和交付后自动更新，管理员从订单�
     headers, data: {kind: 'purchase', planId: 'duo', requestId: randomUUID()},
   }))
   await page.goto('/orders')
-  await page.getByRole('button', {name: '去支付'}).click()
+  await page.getByRole('button', {name: '详情'}).click()
   const events = timeline(page)
   await expect(events.getByText('订单已创建')).toBeVisible()
-  await page.getByRole('button', {name: '模拟支付'}).click()
-  const labels = ['模拟交付已完成', '模拟付款已入账', '订单已创建']
-  await expect(events.locator('li span')).toHaveText(labels)
-  await expect(events.locator('time').first()).toHaveText(/\d{2}:\d{2}:\d{2}$/)
-  const email = process.env.SUBKITE_TEST_ADMIN_EMAIL
-  const password = process.env.SUBKITE_TEST_ADMIN_PASSWORD
-  if (!email || !password) return
+  const labels = ['模拟交付已完成', '管理员已赠送权益', '订单已创建']
   const context = await browser.newContext({baseURL: adminURL})
   try {
     const admin = await context.newPage()
     await expectApi('登录管理员', admin.request.post('/api/auth/login', {headers, data: {email, password}}))
+    const totals = async () => {
+      const summary = await admin.request.get('/api/admin/overview')
+      expect(summary.ok()).toBe(true)
+      const {revenueMinor, paidOrders} = await summary.json()
+      return {revenueMinor, paidOrders}
+    }
+    const before = await totals()
     await admin.goto('/admin')
     await goToAdminView(admin, '订单管理')
     await admin.getByRole('searchbox').fill(id)
-    await admin.getByRole('row').filter({hasText: id}).getByRole('button', {name: '查看进度'}).press('Enter')
+    const row = admin.getByRole('row').filter({hasText: id})
+    await row.getByRole('button', {name: '赠送权益'}).press('Enter')
+    const dialog = admin.getByRole('dialog')
+    const reason = '赠送订单验收-' + randomUUID()
+    await expect(dialog).toContainText(id)
+    await expect(dialog.getByRole('combobox')).toHaveCount(0)
+    const confirm = dialog.getByRole('button', {name: '确认赠送'})
+    await dialog.getByLabel('操作原因').fill(reason)
+    await expect(confirm).toBeDisabled()
+    await dialog.getByRole('checkbox').check()
+    await confirm.click()
+    await expect(dialog).toContainText('已赠送权益')
+    await dialog.getByRole('button', {name: '完成'}).click()
+    await expect(row).toContainText('管理员赠送')
+    await expect(row.getByRole('button', {name: '赠送权益'})).toHaveCount(0)
+    await expect(events.locator('li span')).toHaveText(labels)
+    await expect(events.locator('time').first()).toHaveText(/\d{2}:\d{2}:\d{2}$/)
+    await expect(page.getByRole('dialog')).not.toContainText(reason)
+    expect(await totals()).toEqual(before)
+    await row.getByRole('button', {name: '查看进度'}).press('Enter')
     await expect(timeline(admin).locator('li span')).toHaveText(labels)
+    await admin.keyboard.press('Escape')
+    await goToAdminView(admin, '审计日志')
+    await admin.getByRole('searchbox').fill(reason)
+    await expect(admin.getByRole('row').filter({hasText: reason})).toHaveCount(1)
   } finally {
     await context.close()
   }
@@ -104,7 +131,7 @@ test('订单进度空态与错误可恢复，游标分页保留前页，用户�
   await events.getByRole('button', {name: '刷新订单进度'}).press('Enter')
   const rows = events.getByRole('listitem')
   await expect(rows).toHaveCount(30)
-  await expect(rows.first()).toContainText('已模拟退回')
+  await expect(rows.first()).toContainText('已登记退回')
   await expect(events).not.toContainText('unknown.private')
   await page.setViewportSize({width: 320, height: 780})
   const more = events.getByRole('button', {name: '加载更早记录'})

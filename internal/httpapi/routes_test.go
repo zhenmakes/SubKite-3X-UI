@@ -36,7 +36,6 @@ func TestPortalRouteSets(t *testing.T) {
 		want := map[string]bool{"GET /healthz": true}
 		if name == "user" {
 			want["GET /sub/{token}"] = true
-			want["POST /api/demo/receipt"] = true
 		}
 		for path, entry := range spec.Paths {
 			scope := entry["x-portal"]

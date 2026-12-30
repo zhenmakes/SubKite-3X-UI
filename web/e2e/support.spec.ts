@@ -8,6 +8,7 @@ import { expect, test, type Page } from '@playwright/test'
 import { randomUUID } from 'node:crypto'
 import type { Order, Subscription } from '../src/api/client'
 import { expectApi } from './api-check'
+import { grantLocal } from './grant'
 import { adminURL, userURL } from './portals'
 import { goToAdminView, openAdminMenu } from './admin-nav'
 
@@ -27,7 +28,7 @@ test('管理员授予和撤销客服，客服只处理工单并查看关联进�
   const {id, planName} = await expectApi<Order>('创建订单', request.post('/api/orders', {
     headers, data: {kind: 'purchase', planId: 'duo', requestId: randomUUID()},
   }))
-  const {subscriptionId} = await expectApi<Order>('模拟付款', request.post('/api/orders/' + id + '/pay', {headers}))
+  const {subscriptionId} = await grantLocal(page.request, id)
   await expect.poll(async () => {
     const list = await expectApi<Subscription[]>('查询订阅', request.get('/api/subscriptions'))
     return list.find(sub => sub.id === subscriptionId)?.status
@@ -81,6 +82,9 @@ test('管理员授予和撤销客服，客服只处理工单并查看关联进�
     await expectApi('检查登录状态', staff.request.get('/api/me'), 401)
     await expectApi('登录客服', signIn(adminURL))
     await expectApi('检查管理权限', staff.request.get('/api/admin/users'), 403)
+    await expectApi('检查管理权限', staff.request.post('/api/admin/orders/' + id + '/grant', {
+      headers, data: {reason: '客服无权赠送', xuiDelivery: false},
+    }), 403)
     await staff.goto('/admin')
     await expect(staff.getByRole('heading', {level: 1, name: '客服工作台'})).toBeVisible()
     const menu = await openAdminMenu(staff)

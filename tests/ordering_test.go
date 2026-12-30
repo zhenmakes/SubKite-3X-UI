@@ -20,7 +20,7 @@ import (
 
 func TestOrderingPauseAndResume(t *testing.T) {
 	testdb.Each(t, func(t *testing.T, pool *db.DB) {
-		f := setupReviews(t, pool)
+		f := setupShop(t, pool)
 		// A typed bool alone cannot distinguish false from a missing field.
 		checkFlag := func(data []byte, paused bool) {
 			t.Helper()
@@ -85,7 +85,7 @@ func TestOrderingPauseAndResume(t *testing.T) {
 		denied := f.owner.request(t, "POST", "/api/orders", next, 409)
 		require.Equal(t, "ordering_paused", settingsResponse[contract.Error](t, denied).Code)
 		require.Equal(t, pending, fetch[contract.Order](t, f.owner, "POST", "/api/orders", purchase))
-		payAndWait(t, f.owner, pending)
+		grantAndWait(t, f.admin, f.owner, pending)
 		cancelled := fetch[contract.Order](t, f.owner, "POST", "/api/orders/"+cancel.ID+"/cancel", nil)
 		require.Equal(t, "cancelled", cancelled.Status)
 		require.Len(t, fetch[[]contract.Order](t, f.owner, "GET", "/api/orders", nil), 2)

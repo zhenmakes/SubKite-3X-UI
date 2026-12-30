@@ -7,13 +7,8 @@
 package tests
 
 import (
-	"bytes"
-	"crypto/hmac"
+	"context"
 	"crypto/rand"
-	"crypto/sha256"
-	"encoding/hex"
-	"encoding/json"
-	"io"
 	"net/http"
 	"strconv"
 	"strings"
@@ -23,7 +18,6 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"subkite.local/subscriptions/db"
-	"subkite.local/subscriptions/internal/adapters/demopanel"
 	"subkite.local/subscriptions/internal/commerce"
 	"subkite.local/subscriptions/internal/contract"
 	"subkite.local/subscriptions/internal/testdb"
@@ -31,61 +25,31 @@ import (
 
 const reviewsPath = "/api/admin/payment-reviews"
 
-type reviewFixture struct {
-	admin, owner, guest *browser
-	creds               contract.Credentials
-	key                 []byte
+// This adapter exists only in the test binary. A test can feed the service
+// a verified event without exposing any payment or receipt route.
+type stubChannel struct {
+	receipt commerce.Receipt
 }
 
-func setupReviews(t *testing.T, pool *db.DB) reviewFixture {
+func (c stubChannel) Verify(context.Context, []byte, http.Header) (commerce.Receipt, error) {
+	return c.receipt, nil
+}
+
+func testReceipt(t *testing.T, order contract.Order) commerce.Receipt {
 	t.Helper()
-	key := make([]byte, 32)
-	rand.Read(key)
-	orders, err := commerce.New(pool, demopanel.Panel{Pool: pool}, key, true)
+	amount, err := strconv.ParseInt(order.AmountMinor, 10, 64)
 	require.NoError(t, err)
-	startWorker(t, orders)
-	userURL, adminURL := shopOrigins(t, pool, orders, key)
-	admin, owner := newBrowser(t, adminURL), newBrowser(t, userURL)
-	admin.request(t, "POST", "/api/setup", contract.SetupRequest{
-		Email: "operator@example.test", Password: rand.Text(),
-	}, 200)
-	return reviewFixture{admin, owner, newBrowser(t, userURL), register(t, owner), key}
-}
-
-func (f reviewFixture) purchase(t *testing.T) contract.Order {
-	t.Helper()
-	return fetch[contract.Order](t, f.owner, "POST", "/api/orders", contract.Purchase{
-		PlanID: "duo", Kind: "purchase", RequestID: rand.Text(),
-	})
-}
-
-func demoReceipt(order contract.Order) commerce.DemoReceipt {
-	return commerce.DemoReceipt{
-		Merchant: "subkite-demo", Transaction: "synthetic-" + rand.Text(), Order: order.ID,
-		Status: "paid", Amount: order.AmountMinor, Currency: order.Currency,
+	return commerce.Receipt{
+		Transaction: "synthetic-" + rand.Text(), Order: order.ID,
+		Amount: amount, Currency: order.Currency,
 	}
 }
 
-// Use a fresh key shared only by the in-process simulator and this test.
-// The local receipt endpoint is independent of browser sessions.
-func (f reviewFixture) send(t *testing.T, event commerce.DemoReceipt) {
+func (f shopFixture) send(t *testing.T, event commerce.Receipt) {
 	t.Helper()
-	data, err := json.Marshal(event)
+	order, err := f.orders.Receive(t.Context(), stubChannel{event}, nil, nil)
 	require.NoError(t, err)
-	mac := hmac.New(sha256.New, f.key)
-	mac.Write(data)
-	req, err := http.NewRequestWithContext(t.Context(), "POST", f.guest.origin+"/api/demo/receipt", bytes.NewReader(data))
-	require.NoError(t, err)
-	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("X-Demo-Signature", hex.EncodeToString(mac.Sum(nil)))
-	resp, err := f.guest.client.Do(req)
-	require.True(t, err == nil, "demo receipt request failed")
-	defer resp.Body.Close()
-	require.Equal(t, http.StatusOK, resp.StatusCode)
-	raw, err := io.ReadAll(io.LimitReader(resp.Body, 1<<16))
-	require.NoError(t, err)
-	message := ticketResponse[contract.Message](t, raw, event.Transaction, req.Header.Get("X-Demo-Signature"))
-	require.NotEmpty(t, message.Message)
+	require.Equal(t, event.Order, order.ID)
 }
 
 func reviewAction(action string, revision int, reason string) map[string]any {
@@ -94,9 +58,9 @@ func reviewAction(action string, revision int, reason string) map[string]any {
 
 func TestPaymentReviewsAccessAndValidation(t *testing.T) {
 	testdb.Each(t, func(t *testing.T, pool *db.DB) {
-		f := setupReviews(t, pool)
+		f := setupShop(t, pool)
 		order := f.purchase(t)
-		event := demoReceipt(order)
+		event := testReceipt(t, order)
 		event.Currency = "USD"
 		f.send(t, event)
 		page := fetch[contract.PaymentReviewPage](t, f.admin, "GET", reviewsPath, nil)
@@ -136,20 +100,20 @@ func TestPaymentReviewsAccessAndValidation(t *testing.T) {
 			f.admin.request(t, "POST", path, input, 400)
 		}
 		for _, input := range []map[string]any{
-			reviewAction("approve", 1, "无效操作"), reviewAction("start", 0, "无效版本"),
+			reviewAction("return", 1, "已移除的旧操作"), reviewAction("approve", 1, "无效操作"), reviewAction("start", 0, "无效版本"),
 			reviewAction("start", 1, " "), reviewAction("start", 1, strings.Repeat("字", 301)),
 		} {
 			f.admin.request(t, "POST", path, input, 400)
 		}
 		conflict := f.admin.request(t, "POST", path, reviewAction("start", 2, "版本错误"), 409)
 		require.Equal(t, "review_conflict", ticketResponse[contract.Error](t, conflict).Code)
-		f.admin.request(t, "POST", path, reviewAction("return", 1, "不能跳过核对"), 409)
+		f.admin.request(t, "POST", path, reviewAction("record_return", 1, "不能跳过核对"), 409)
 		require.Equal(t, page, fetch[contract.PaymentReviewPage](t, f.admin, "GET", reviewsPath, nil))
 		checkUnread(t, f.owner, 1)
 
-		// Unrecognized currency text from the simulator must not be
+		// Unrecognized currency text from the adapter must not be
 		// reflected verbatim in the administrator's queue.
-		malformed := demoReceipt(f.purchase(t))
+		malformed := testReceipt(t, f.purchase(t))
 		malformed.Currency = "private-" + rand.Text()
 		f.send(t, malformed)
 		list := f.admin.request(t, "GET", reviewsPath+"?orderId="+malformed.Order, nil, 200)
@@ -161,10 +125,10 @@ func TestPaymentReviewsAccessAndValidation(t *testing.T) {
 
 func TestPaymentReviewsReturnAndPrivacy(t *testing.T) {
 	testdb.Each(t, func(t *testing.T, pool *db.DB) {
-		f := setupReviews(t, pool)
+		f := setupShop(t, pool)
 		order := f.purchase(t)
-		event := demoReceipt(order)
-		event.Amount = "1"
+		event := testReceipt(t, order)
+		event.Amount = 1
 		f.send(t, event)
 		f.send(t, event)
 		startReason, returnReason := "verify-"+rand.Text(), "return-"+rand.Text()
@@ -187,10 +151,11 @@ func TestPaymentReviewsReturnAndPrivacy(t *testing.T) {
 		require.Equal(t, "open", open.State)
 		require.Equal(t, 1, open.Revision)
 		require.Equal(t, order.AmountMinor, open.ExpectedMinor)
-		require.Equal(t, event.Amount, open.ReceivedMinor)
+		require.Equal(t, strconv.FormatInt(event.Amount, 10), open.ReceivedMinor)
 		_, err := time.Parse(time.RFC3339Nano, open.CreatedAt)
 		require.NoError(t, err)
 
+		owner := fetch[contract.User](t, f.owner, "GET", "/api/me", nil)
 		checkOrder := func(status string, pending, returned int) {
 			t.Helper()
 			visible := ticketResponse[contract.Order](t, f.owner.request(t, "GET", "/api/orders/"+order.ID, nil, 200), private...)
@@ -198,12 +163,12 @@ func TestPaymentReviewsReturnAndPrivacy(t *testing.T) {
 			require.Equal(t, pending, visible.ReviewPending)
 			require.Equal(t, returned, visible.ReviewReturned)
 			require.Empty(t, visible.SubscriptionID)
-			for _, raw := range [][]byte{
-				f.owner.request(t, "GET", "/api/orders", nil, 200),
-				f.admin.request(t, "GET", "/api/admin/orders", nil, 200),
-			} {
-				require.Equal(t, []contract.Order{visible}, ticketResponse[[]contract.Order](t, raw, private...))
-			}
+			require.Nil(t, visible.OwnerID)
+			list := f.owner.request(t, "GET", "/api/orders", nil, 200)
+			require.Equal(t, []contract.Order{visible}, ticketResponse[[]contract.Order](t, list, private...))
+			visible.OwnerID = &owner.ID
+			staff := f.admin.request(t, "GET", "/api/admin/orders", nil, 200)
+			require.Equal(t, []contract.Order{visible}, ticketResponse[[]contract.Order](t, staff, private...))
 			require.Empty(t, fetch[[]contract.Subscription](t, f.owner, "GET", "/api/subscriptions", nil))
 			overview := fetch[contract.AdminOverview](t, f.admin, "GET", "/api/admin/overview", nil)
 			require.Equal(t, pending, overview.AttentionOrders)
@@ -227,12 +192,12 @@ func TestPaymentReviewsReturnAndPrivacy(t *testing.T) {
 		require.Equal(t, "checking", checking.State)
 		require.Equal(t, contract.PaymentReviewPage{Items: []contract.PaymentReview{checking}, PendingCount: 1}, page())
 		f.admin.request(t, "POST", path, reviewAction("start", 2, startReason), 409)
-		f.admin.request(t, "POST", path, reviewAction("return", 1, returnReason), 409)
+		f.admin.request(t, "POST", path, reviewAction("record_return", 1, returnReason), 409)
 		checkOrder("review", 1, 0)
 		checkUnread(t, f.owner, 1)
-		returned := change("return", 2, returnReason)
+		returned := change("record_return", 2, returnReason)
 		require.Equal(t, "returned", returned.State)
-		f.admin.request(t, "POST", path, reviewAction("return", 3, returnReason), 409)
+		f.admin.request(t, "POST", path, reviewAction("record_return", 3, returnReason), 409)
 		f.admin.request(t, "POST", path, reviewAction("start", 3, startReason), 409)
 		f.send(t, event)
 		require.Equal(t, contract.PaymentReviewPage{Items: []contract.PaymentReview{returned}}, page())
@@ -275,15 +240,19 @@ func TestPaymentReviewsReturnAndPrivacy(t *testing.T) {
 
 func TestPaymentReviewsDuplicatePreservesDelivery(t *testing.T) {
 	testdb.Each(t, func(t *testing.T, pool *db.DB) {
-		f := setupReviews(t, pool)
-		delivered := payAndWait(t, f.owner, f.purchase(t))
+		f := setupShop(t, pool)
+		pending := f.purchase(t)
+		first := testReceipt(t, pending)
+		f.send(t, first)
+		delivered := awaitDelivery(t, f.owner, pending)
+		f.admin.request(t, "POST", grantPath(delivered.ID), grantInput(grantReason, false), 409)
 		download := issue(t, f.owner, delivered.SubscriptionID, f.creds.Password)
 		original := onlySubscription(t, f.owner)
-		one, two := demoReceipt(delivered), demoReceipt(delivered)
+		one, two := testReceipt(t, delivered), testReceipt(t, delivered)
 		f.send(t, one)
 		f.send(t, two)
 		f.send(t, one)
-		hidden := []string{one.Transaction, two.Transaction, "demo-" + delivered.ID, strings.TrimPrefix(download, "/sub/")}
+		hidden := []string{one.Transaction, two.Transaction, first.Transaction, strings.TrimPrefix(download, "/sub/")}
 		check := func(pending, returned, attention int) {
 			t.Helper()
 			raw := f.owner.request(t, "GET", "/api/orders/"+delivered.ID, nil, 200)
@@ -311,10 +280,10 @@ func TestPaymentReviewsDuplicatePreservesDelivery(t *testing.T) {
 			require.Equal(t, delivered.ID, item.OrderID)
 			path := reviewsPath + "/" + item.ID
 			f.admin.request(t, "POST", path, reviewAction("start", 1, "核对额外收款"), 200)
-			f.admin.request(t, "POST", path, reviewAction("return", 2, "模拟退回额外收款"), 200)
+			f.admin.request(t, "POST", path, reviewAction("record_return", 2, "登记已退回额外收款"), 200)
 			check(1-i, 1+i, 1-i)
 		}
-		// The review alert is deduplicated by order, while each simulated
+		// The review alert is deduplicated by order, while each recorded
 		// return receives a separate confirmation.
 		feed := ticketResponse[contract.NotificationPage](t, f.owner.request(t, "GET", notificationsPath, nil, 200), hidden...)
 		kinds := map[string]int{}
@@ -329,18 +298,50 @@ func TestPaymentReviewsDuplicatePreservesDelivery(t *testing.T) {
 	})
 }
 
+func TestLegacyReceiptsAreLabeledAndExcludedFromRevenue(t *testing.T) {
+	testdb.Each(t, func(t *testing.T, pool *db.DB) {
+		f := setupShop(t, pool)
+		legacy := f.purchase(t)
+		f.send(t, testReceipt(t, legacy))
+		legacy = awaitDelivery(t, f.owner, legacy)
+		f.send(t, testReceipt(t, legacy))
+		// Recreate the provenance marker left by the simulator migration.
+		_, err := pool.ExecContext(t.Context(), "UPDATE orders SET legacy_payment=true WHERE id=$1", legacy.ID)
+		require.NoError(t, err)
+		live := f.purchase(t)
+		f.send(t, testReceipt(t, live))
+		live = awaitDelivery(t, f.owner, live)
+		require.Nil(t, live.LegacyPayment)
+
+		legacy.LegacyPayment = new(true)
+		legacy.ReviewPending = 1
+		require.Equal(t, legacy, fetch[contract.Order](t, f.owner, "GET", "/api/orders/"+legacy.ID, nil))
+		owner := fetch[contract.User](t, f.owner, "GET", "/api/me", nil)
+		legacy.OwnerID, live.OwnerID = &owner.ID, &owner.ID
+		require.ElementsMatch(t, []contract.Order{legacy, live}, fetch[[]contract.Order](t, f.admin, "GET", "/api/admin/orders", nil))
+		page := fetch[contract.PaymentReviewPage](t, f.admin, "GET", reviewsPath, nil)
+		require.Len(t, page.Items, 1)
+		require.Equal(t, legacy.ID, page.Items[0].OrderID)
+		require.Equal(t, new(true), page.Items[0].LegacyPayment)
+		overview := fetch[contract.AdminOverview](t, f.admin, "GET", "/api/admin/overview", nil)
+		require.Equal(t, 1, overview.PaidOrders)
+		require.Equal(t, live.AmountMinor, overview.RevenueMinor)
+		require.Equal(t, 2, overview.ActiveSubscriptions)
+	})
+}
+
 func TestPaymentReviewsPaginationAndFilters(t *testing.T) {
 	testdb.Each(t, func(t *testing.T, pool *db.DB) {
-		f := setupReviews(t, pool)
+		f := setupShop(t, pool)
 		ids := make([]string, 21)
 		for i := range ids {
 			order := f.purchase(t)
 			ids[i] = order.ID
-			event := demoReceipt(order)
+			event := testReceipt(t, order)
 			if i == 0 {
 				f.owner.request(t, "POST", "/api/orders/"+order.ID+"/cancel", nil, 200)
 			} else {
-				event.Amount = "1"
+				event.Amount = 1
 			}
 			f.send(t, event)
 		}
@@ -377,7 +378,7 @@ func TestPaymentReviewsPaginationAndFilters(t *testing.T) {
 		remaining := list("?state=open", 21)
 		require.Equal(t, first.Items, remaining.Items)
 		require.Empty(t, remaining.NextBefore)
-		returned := fetch[contract.PaymentReview](t, f.admin, "POST", path, reviewAction("return", 2, "模拟退回"))
+		returned := fetch[contract.PaymentReview](t, f.admin, "POST", path, reviewAction("record_return", 2, "登记已退回"))
 		require.Equal(t, []contract.PaymentReview{returned}, list("?state=returned", 20).Items)
 		require.Equal(t, []contract.PaymentReview{returned}, list("?orderId="+oldest.OrderID, 20).Items)
 		require.Equal(t, []contract.PaymentReview{}, list("?before=1", 20).Items)

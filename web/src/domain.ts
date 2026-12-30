@@ -4,6 +4,8 @@
 // See LICENSE and NOTICE for the full terms.  No license is granted to
 // Anthropic, PBC or any other Excluded Party.  There is NO WARRANTY.
 
+import type { Order, Subscription } from './api/client'
+
 export const gib = 1073741824n
 
 export function formatGB(bytes: string) {
@@ -53,15 +55,26 @@ export function sessionRefreshDelay(sessions: {expiresAt: string}[], now: number
 
 export const kindText: Record<string, string> = { purchase: '新购', renew: '续费', topup: '加购流量' }
 export const statusText: Record<string, string> = {
-  pending: '待付款', paid: '已支付', processing: '交付中', partial: '交付待重试',
+  pending: '待处理', paid: '已支付', processing: '交付中', partial: '交付待重试',
   failed: '交付失败', delivered: '已交付', cancelled: '已取消', expired: '已过期',
-  review: '待核对', returned: '已模拟退回', provisioning: '开通中', active: '使用中', exhausted: '流量已用尽',
+  review: '待核对', returned: '已退回', provisioning: '开通中', active: '使用中', exhausted: '流量已用尽',
   paused: '已暂停', ready: '已就绪',
 }
 export const isDelivering = (s: string) => ['paid', 'processing', 'partial', 'provisioning'].includes(s)
 export const isRetryable = (s: string) => ['failed', 'partial'].includes(s)
 export const accessAllowed = (s: string) => s === 'active'
 export const canExtend = (s: string) => accessAllowed(s) || s === 'exhausted'
+export const waitingForPanel = (sub: Subscription) => !!sub.xuiDelivery && !!(sub.xuiSyncPending || sub.usageReview)
+
+export function orderSource(order: Pick<Order, 'gifted' | 'legacyPayment'>) {
+  if (order.gifted) return '管理员赠送'
+  return order.legacyPayment ? '历史模拟订单' : ''
+}
+
+export function canGrant(order: Pick<Order, 'status' | 'ownerId' | 'gifted' | 'legacyPayment' | 'reviewPending' | 'xuiDelivery' | 'xuiTestPanel'>) {
+  return order.status === 'pending' && !!order.ownerId?.trim() && !order.gifted && !order.legacyPayment &&
+    order.reviewPending === 0 && (!order.xuiDelivery || !!order.xuiTestPanel?.trim())
+}
 
 export function fullLink(value: string, origin: string) {
   const url = new URL(value, origin)

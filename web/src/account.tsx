@@ -13,7 +13,7 @@ import { Security } from './security'
 import { Tickets } from './tickets'
 import { SubscriptionLinks } from './subscription-links'
 import { refresh, usePlans, useSession, useSite, useSubscriptions, type User, type Subscription, type Plan } from './api/client'
-import { canExtend, dateTime, formatGB, usage } from './domain'
+import { canExtend, dateTime, formatGB, usage, waitingForPanel } from './domain'
 import { show } from './overlay'
 import { Button, Failure, LineStatus, Loader, Notice, Status, ViewAction } from './ui'
 import './account.css'
@@ -36,7 +36,10 @@ function UsageCard({sub, plan, unavailable, paused}: {sub: Subscription; paused:
   const {remaining, percent} = usage(sub.usedBytes, sub.totalBytes)
   return <article className="surface subscription" id={'subscription-' + sub.id} tabIndex={-1}>
     <header>
-      <div className="flex flex-wrap items-center gap-3"><h2>{sub.planName}</h2><Status value={sub.status}/></div>
+      <div className="flex flex-wrap items-center gap-3">
+        <h2>{sub.planName}</h2><Status value={sub.status}/>
+        {sub.xuiDelivery && <span className="status working">真实测试交付</span>}
+      </div>
       <span className="subscription-id">订阅号 <span className="mono">{sub.id}</span></span>
     </header>
     <div className="subscription-grid">
@@ -56,19 +59,26 @@ function UsageCard({sub, plan, unavailable, paused}: {sub: Subscription; paused:
         </div>
         <div className="meter-labels"><span>已用 {formatGB(sub.usedBytes)} · {percent}%</span><span>共 {formatGB(sub.totalBytes)}</span></div>
         <p className="usage-sampled">{sub.usageAt ? <>可信采集时间 <time dateTime={sub.usageAt}>{dateTime(sub.usageAt)}</time></>
-          : '模拟用量尚未采集'}</p>
+          : sub.xuiDelivery ? '主控汇总用量尚未采集' : '模拟用量尚未采集'}</p>
       </section>
       <section className="routes">
-        <div className="flex items-center justify-between gap-2"><h3>已关联线路</h3><small className="subtext">手动选线 · 累计模拟用量</small></div>
-        {sub.lines?.length ? <LineStatus lines={sub.lines} counters={sub.usageCounters}/> : <p className="subtext mt-4">等待线路就绪</p>}
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h3>已关联线路</h3>
+          <small className="subtext">{sub.xuiDelivery ? '共享额度 · 主控汇总用量' : '手动选线 · 累计模拟用量'}</small>
+        </div>
+        {sub.lines?.length ? <LineStatus lines={sub.lines} counters={sub.xuiDelivery ? undefined : sub.usageCounters}/>
+          : <p className="subtext mt-4">等待线路就绪</p>}
       </section>
     </div>
-    {sub.usageReview && <Notice warn>最近一次核对{sub.usageCheckedAt && '（' + dateTime(sub.usageCheckedAt) + '）'}
+    {sub.xuiDelivery && <Notice>订阅链接可下载真实客户端配置，仅限测试。暂停或恢复订阅会影响客户端连接。</Notice>}
+    {waitingForPanel(sub) && <Notice warn>{sub.usageReview ? '主控计数回退，已保留上次可信读数，请联系管理员核对。'
+      : '状态变更正在等待主控同步，真实客户端可能仍沿用原状态。'}暂时无法下载、续费或加购。</Notice>}
+    {!sub.xuiDelivery && sub.usageReview && <Notice warn>最近一次核对{sub.usageCheckedAt && '（' + dateTime(sub.usageCheckedAt) + '）'}
       发现线路计数回退。整批读数未计入用量，当前仍显示最后可信读数。</Notice>}
     {sub.usageStale && <Notice warn>可信用量已超过 24 小时未更新，请留意后续采集结果。</Notice>}
     {sub.status === 'paused' && <Notice warn>订阅已暂停，暂停期间有效期继续计算。请联系管理员确认状态。</Notice>}
     {unavailable && canExtend(sub.status) && <Notice>该套餐已下架，暂时无法续费或加购流量。</Notice>}
-    {sub.status === 'exhausted' && !paused && plan && <Notice warn>流量已用尽。有效期内可加购流量或续费。</Notice>}
+    {sub.status === 'exhausted' && !paused && !waitingForPanel(sub) && plan && <Notice warn>流量已用尽。有效期内可加购流量或续费。</Notice>}
     <footer>
       <div className="actions">
         <small className="subtext">更新于 {dateTime(sub.updatedAt)}</small>
@@ -76,7 +86,7 @@ function UsageCard({sub, plan, unavailable, paused}: {sub: Subscription; paused:
       </div>
       <div className="actions">
         {!paused && sub.status === 'expired' && <Button asChild><Link to="/">重新选购</Link></Button>}
-        {!paused && canExtend(sub.status) && plan && <>
+        {!paused && canExtend(sub.status) && !waitingForPanel(sub) && plan && <>
           <Button variant="outline" onClick={() => show({view: 'confirm', intent: {kind: 'topup', subscription: sub, plan}})}><Plus size={15}/>加购流量</Button>
           <Button variant="outline" onClick={() => show({view: 'confirm', intent: {kind: 'renew', subscription: sub, plan}})}>续费</Button>
         </>}
@@ -99,7 +109,7 @@ function Subscriptions({user}: {user: User}) {
   if (subs.isPending) return <Loader/>
   if (!subs.data.length) return <NoRecord name="订阅"/>
   return <div className="subscription-list">
-    <Notice>所有线路仅作演示，流量直连，不提供真实代理。订阅链接仅在生成时显示一次。</Notice>
+    <Notice>{subs.data.some(s => !s.xuiDelivery) && '模拟线路仅作演示，流量直连，不提供真实代理。'}订阅链接仅在生成时显示一次。</Notice>
     {site?.orderingPaused && <Notice warn>本站已暂停新购、续费和加购。已有订阅仍按原约定生效。</Notice>}
     {plans.error && <Failure error={plans.error} retry={plans.refetch}/>}
     {subs.data.map(sub => {
@@ -125,7 +135,7 @@ export function Account({page}: {page: AccountPage}) {
     </header>
     {!user ? <AccountWall/> : <>
       {page === 'orders' && <Orders user={user} actions={o =>
-        <ViewAction onClick={() => show({view: 'order', id: o.id})}>{o.status === 'pending' ? '去支付' : '详情'}</ViewAction>}/>}
+        <ViewAction onClick={() => show({view: 'order', id: o.id})}/>}/>}
       {page === 'subscriptions' && <Subscriptions user={user}/>}
       {page === 'notifications' && <Notifications user={user} key={user.id}/>}
       {page === 'security' && <Security user={user} key={user.id}/>}

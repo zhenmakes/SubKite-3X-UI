@@ -23,20 +23,23 @@ const messages: Record<string, NoticeText> = {
   'account.password': {
     title: '登录密码已修改', detail: '其他会话已退出。如有疑问，请检查登录设备并联系管理员。', resource: 'security', tone: 'normal',
   },
+  'order.granted': {
+    title: '管理员已赠送权益', detail: '本次赠送免费，可在订单详情中查看交付进度。', resource: 'order', tone: 'success',
+  },
   'payment.applied': {
-    title: '模拟付款已入账', detail: '系统将按订单交付，请勿重复付款。', resource: 'order', tone: 'normal',
+    title: '历史模拟入账', detail: '此订单来自旧版演示，未实际扣款。', resource: 'order', tone: 'normal',
   },
   'payment.review': {
     title: '付款待核对', detail: '请保留订单号，联系管理员核对付款情况。', resource: 'order', tone: 'attention',
   },
   'payment.returned': {
-    title: '异常款项已模拟退回', detail: '一笔未入账的异常款项已处理，不涉及真实退款，不影响已交付权益。', resource: 'order', tone: 'normal',
+    title: '异常款项已登记退回', detail: '一笔未入账的款项已完成核对。退回登记不影响已交付权益，历史模拟记录不涉及实际资金。', resource: 'order', tone: 'normal',
   },
   'delivery.partial': {
     title: '订单' + statusText.partial, detail: '线路尚未全部就绪，可在订单详情中查看进度。', resource: 'order', tone: 'attention',
   },
   'delivery.delivered': {
-    title: '订单已交付', detail: '模拟交付已完成，可在「我的订阅」查看权益。', resource: 'order', tone: 'success',
+    title: '订单已交付', detail: '可在「我的订阅」查看权益和获取订阅链接。', resource: 'order', tone: 'success',
   },
   'delivery.failed': {
     title: '订单交付失败', detail: '请保留订单号，联系管理员处理。', resource: 'order', tone: 'attention',

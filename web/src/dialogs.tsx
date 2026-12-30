@@ -12,7 +12,7 @@ import { CredentialFields } from './sign-in'
 import { useCredentials } from './credentials'
 import { allowedRole } from './entry'
 import { operations, query, refresh, setSession, useOrder, useSite, type Plan, type User } from './api/customer'
-import { dateTime, formatGB, kindText, money } from './domain'
+import { dateTime, formatGB, kindText, money, orderSource } from './domain'
 import { reviewSummary } from './review-text'
 import { OrderTimeline } from './order-timeline'
 import { hide, show, useOverlay, type PurchaseIntent } from './overlay'
@@ -79,14 +79,15 @@ function Confirm({kind, subscription, plan}: PurchaseIntent) {
     description="本站已暂停新购、续费和加购。已有订单仍可在订单记录中处理。">
     <Button className="w-full" onClick={hide}>知道了</Button>
   </Modal>
-  return <Modal title="确认订单" description="请核对套餐和费用，提交订单后可模拟付款。" busy={buy.isPending} close={hide}>
+  return <Modal title="确认订单" description="暂未开放在线支付。提交订单不会扣款，也不会自动开通权益。"
+    busy={buy.isPending} close={hide}>
     <Details rows={[
       ['购买项目', `${plan.name} · ${kindText[kind]}`],
       ...(subscription ? [['目标订阅', subscription.id] as [string, string]] : []),
       ['线路', subscription ? subscription.lines?.map(line => line.name).join('、') || '保留原线路' : plan.lines.join('、')],
       ['有效期', topup ? '保持不变' : `${subscription ? '延长 ' : ''}${plan.days} 天`],
       ['共享流量', `${subscription ? '增加 ' : ''}${formatGB(topup ? plan.topupBytes : plan.quotaBytes)}`],
-      ['应付金额', <b className="amount" key="price">{money(topup ? plan.topupMinor : plan.priceMinor, plan.currency)}</b>],
+      ['订单原价', <b className="amount" key="price">{money(topup ? plan.topupMinor : plan.priceMinor, plan.currency)}</b>],
     ]}/>
     {subscription && <Notice>原有线路、已用流量及订阅地址保持不变。{topup ? '加购流量不延长有效期。' : '续费从原到期时间起算。'}</Notice>}
     {buy.error && <Failure error={buy.error}/>}
@@ -94,51 +95,60 @@ function Confirm({kind, subscription, plan}: PurchaseIntent) {
   </Modal>
 }
 
-const paymentHelp: Record<string, string> = {
-  pending: '测试环境仅模拟付款，不会实际扣款。',
-  paid: '已收到模拟付款，正在安排交付。请勿重复付款。',
+const orderHelp: Record<string, string> = {
+  pending: '暂未开放在线支付。可在截止前取消订单，逾期未处理的订单将自动失效。',
+  paid: '订单已入账，正在安排交付。请勿重复付款。',
   processing: '正在核对订单中的线路，可以关闭窗口，稍后在订单记录中查看。',
-  partial: '线路尚未全部就绪，系统已安排重试。请勿重复付款。',
+  partial: '线路尚未全部就绪，系统已安排重试。',
   review: '异常款项未入账，正在等待管理员核对。请勿重复付款。',
-  returned: '异常款项已全部模拟退回。本单未入账、未交付，不涉及真实退款。',
+  returned: '异常款项已全部登记退回。本单未入账、未交付。',
   delivered: '已完成模拟交付，可以在我的订阅中查看。',
   failed: '交付未完成，请保留订单号并联系管理员处理。',
   cancelled: '订单已取消。如有需要，可重新选购套餐。',
   expired: '订单已超时，请重新选购套餐。',
 }
 
+const testHelp: Record<string, string> = {
+  pending: '暂未开放在线支付。此订阅仅支持在原测试主控交付，可在截止前取消订单。',
+  delivered: '测试交付已完成。可在「我的订阅」中获取真实客户端配置，仅限测试使用。',
+}
+
 function Checkout({user, id}: {user: User; id: string}) {
   const {data: order, error, refetch} = useOrder(user, id)
   const action = useMutation({
-    mutationFn: (method: 'pay' | 'cancel') => operations[method](id),
+    mutationFn: () => operations.cancel(id),
     onSuccess(order) {
       query.setQueryData(['order', user.id, id], order)
       void refresh()
     },
     onError: () => { void refetch() },
   })
-  return <Modal title={order?.status === 'pending' ? '订单支付' : '订单详情'}
-    description="下单、支付与交付记录" close={hide} busy={action.isPending}>
+  return <Modal title="订单详情" description="查看订单信息与交付进度" close={hide} busy={action.isPending}>
     {error ? <Failure error={error} retry={refetch}/> : !order ? <Loader/> : <>
       <Details rows={[
         ['订单状态', <Status key="status" value={order.status}/>], ['订单号', order.id],
         ['项目', `${order.planName} · ${kindText[order.kind]}`], ['下单时间', dateTime(order.createdAt)],
-        ...(order.status === 'pending' ? [['支付截止', dateTime(order.payBefore)] as [string, string]] : []),
-        ['订单金额', <b className="amount" key="amount">{money(order.amountMinor, order.currency)}</b>],
+        ...(order.xuiDelivery ? [['交付方式', '真实测试交付'] as [string, string]] : []),
+        ...(order.status === 'pending' ? [['处理截止', dateTime(order.payBefore)] as [string, string]] : []),
+        ...(orderSource(order) ? [['订单类型', orderSource(order)] as [string, string]] : []),
+        ['订单原价', <b className="amount" key="amount">{money(order.amountMinor, order.currency)}</b>],
         ...(reviewSummary(order) ? [['异常款项', reviewSummary(order)] as [string, string]] : []),
       ]}/>
       {order.lines?.length > 0 && <LineStatus lines={order.lines}/>}
-      <Notice warn={['review', 'failed'].includes(order.status)}>{paymentHelp[order.status] || '请稍后刷新订单。'}</Notice>
+      <Notice warn={['review', 'failed'].includes(order.status)}>
+        {order.legacyPayment && '此历史记录不涉及真实资金。'}
+        {(order.xuiDelivery && testHelp[order.status]) || orderHelp[order.status] || '请稍后刷新订单。'}
+      </Notice>
       {reviewSummary(order) && !['review', 'returned'].includes(order.status) &&
-        <Notice warn={order.reviewPending > 0}>另有未入账的异常款项。核对和模拟退回不影响原订单权益，不涉及真实退款。</Notice>}
+        <Notice warn={order.reviewPending > 0}>另有未入账的异常款项。核对和退回登记不影响原订单权益。</Notice>}
       {!action.isPending && <Link to="/tickets" hash={'order-' + order.id} className="text-link mt-3" onClick={hide}>
         就此订单新建工单 <ArrowRight size={14}/>
       </Link>}
       {action.error && <Failure error={action.error}/>}
       <div className="actions mt-5">
         {order.status === 'pending' ? <>
-          <Button disabled={action.isPending} onClick={() => action.mutate('cancel')} variant="outline">取消订单</Button>
-          <Button className="flex-1" size="lg" onClick={() => action.mutate('pay')} loading={action.isPending}>模拟支付</Button>
+          <Button loading={action.isPending} onClick={() => action.mutate()} variant="outline">取消订单</Button>
+          <Button className="flex-1" onClick={hide} disabled={action.isPending}>返回</Button>
         </> : order.status === 'delivered' ?
           <Button asChild size="lg" className="w-full"><Link to="/subscriptions" onClick={() => { void refresh(); hide() }}>
             查看我的订阅 <ArrowRight size={17}/>

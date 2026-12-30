@@ -22,7 +22,7 @@ import (
 // receipt after any previous payment must never grant another entitlement.
 func receiptReviewCode(o store.Order, status, currency string, amount int64) string {
 	switch {
-	case o.PaidAt.Valid || o.SubscriptionID.Valid:
+	case o.PaidAt.Valid || o.GrantedAt.Valid || o.SubscriptionID.Valid:
 		return "duplicate"
 	case status == "cancelled", status == "expired":
 		return status
@@ -47,14 +47,14 @@ func openPaymentReview(ctx context.Context, tx *sql.Tx, order, transaction, code
 	}
 	_, err = tx.ExecContext(ctx, `UPDATE orders SET review_pending=review_pending+1,
 		status=CASE WHEN paid_at IS NULL AND subscription_id IS NULL THEN 'review' ELSE status END,
-		paid_at=COALESCE(paid_at,CURRENT_TIMESTAMP) WHERE id=$1`, order)
+		paid_at=CASE WHEN granted_at IS NULL THEN COALESCE(paid_at,CURRENT_TIMESTAMP) ELSE paid_at END WHERE id=$1`, order)
 	if err != nil {
 		return err
 	}
 	return audit(ctx, tx, "", order, "payment.review", fmt.Sprintf("review=%d %s", id, code))
 }
 
-// ReviewPayment tracks a simulated return of an unapplied receipt. The
+// ReviewPayment records an independently confirmed return of an unapplied receipt. The
 // original event, any successful payment and its entitlement are immutable.
 func (s *Service) ReviewPayment(ctx context.Context, actor string, id int64, revision int, action, reason string) error {
 	reason = strings.TrimSpace(reason)
@@ -66,7 +66,7 @@ func (s *Service) ReviewPayment(ctx context.Context, actor string, id int64, rev
 	switch action {
 	case "start":
 		previous, next = "open", "checking"
-	case "return":
+	case "record_return":
 		previous, next = "checking", "returned"
 	default:
 		return ErrInvalid

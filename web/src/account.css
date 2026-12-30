@@ -103,7 +103,7 @@ Anthropic, PBC or any other Excluded Party.  There is NO WARRANTY.
       grid-column: 1 / -1; width: auto; padding: 0; border: 0;
     }
     .records td[data-col=item] { grid-row: 1; margin-bottom: 5px }
-    .records .record-title { padding-right: 96px; line-height: 24px; font-size: 14px }
+    .records .record-title { padding-right: 110px; line-height: 24px; font-size: 14px }
     .records tbody td[data-col=status] { grid-area: 1 / 2; align-self: start }
     .records td:not([data-col=item], [data-col=status], [data-col=actions]) {
       display: flex; align-items: center; justify-content: space-between; text-align: right; gap: 12px;
@@ -116,7 +116,7 @@ Anthropic, PBC or any other Excluded Party.  There is NO WARRANTY.
     .pagination { justify-content: center }
   }
   @container account (500px <= width <= 740px) {
-    .records tbody tr { grid-template-columns: repeat(2, minmax(0, 1fr)) 94px; column-gap: 16px }
+    .records tbody tr { grid-template-columns: repeat(2, minmax(0, 1fr)) 104px; column-gap: 16px }
     .records tbody td:first-child { grid-column: 1 / 3; margin-bottom: 0 }
     .records .record-title { padding-right: 0 }
     .records tbody td[data-col=status] { grid-column: 3; justify-self: end }

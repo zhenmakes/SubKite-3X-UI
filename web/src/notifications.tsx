@@ -72,7 +72,7 @@ export function Notifications({user}: {user: User}) {
       <span className="empty-icon"><Bell size={21} aria-hidden/></span>
       <div>
         <h2>{unread ? '没有未读通知' : '暂无通知'}</h2>
-        <p className="subtext">{unread ? '新通知会显示在这里。' : '订单付款、交付进度和订阅变动会显示在这里。'}</p>
+        <p className="subtext">{unread ? '新通知会显示在这里。' : '订单状态、交付进度和订阅变动会显示在这里。'}</p>
       </div>
       {unread && <Button variant="outline" size="sm" onClick={() => setUnread(false)}>查看全部通知</Button>}
     </section>)}

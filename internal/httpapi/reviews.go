@@ -23,7 +23,7 @@ import (
 const reviewPageSize = 20
 
 const reviewQuery = `SELECT r.id,r.order_id,o.plan_name,r.code,r.state,o.amount_minor,e.amount_minor,
-   o.currency,e.currency,r.created_at,r.updated_at,r.revision FROM payment_reviews r
+   o.currency,e.currency,r.created_at,r.updated_at,r.revision,o.legacy_payment FROM payment_reviews r
    JOIN orders o ON o.id=r.order_id JOIN payment_events e
    ON e.transaction_id=r.transaction_id AND e.order_id=r.order_id AND e.result='review'`
 
@@ -44,7 +44,8 @@ func scanReview(row reviewScanner, pending *int) (contract.PaymentReview, error)
 	var id, price, received, revision sql.NullInt64
 	var order, plan, code, state, expectedCCY, receivedCCY sql.NullString
 	var created, updated sql.NullTime
-	dest := []any{&id, &order, &plan, &code, &state, &price, &received, &expectedCCY, &receivedCCY, &created, &updated, &revision}
+	var legacy sql.NullBool
+	dest := []any{&id, &order, &plan, &code, &state, &price, &received, &expectedCCY, &receivedCCY, &created, &updated, &revision, &legacy}
 	if pending != nil {
 		dest = append(dest, pending)
 	}
@@ -54,12 +55,16 @@ func scanReview(row reviewScanner, pending *int) (contract.PaymentReview, error)
 	if !id.Valid {
 		return contract.PaymentReview{}, nil
 	}
-	return contract.PaymentReview{
+	item := contract.PaymentReview{
 		ID: decimal(id.Int64), OrderID: order.String, PlanName: plan.String, Code: code.String,
 		State: state.String, ExpectedMinor: decimal(price.Int64), ReceivedMinor: decimal(received.Int64),
 		ExpectedCurrency: reviewCurrency(expectedCCY.String), ReceivedCurrency: reviewCurrency(receivedCCY.String),
 		CreatedAt: date(created.Time), UpdatedAt: date(updated.Time), Revision: int(revision.Int64),
-	}, nil
+	}
+	if legacy.Bool {
+		item.LegacyPayment = &legacy.Bool
+	}
+	return item, nil
 }
 
 func (a *API) AdminPaymentReviews(w http.ResponseWriter, r *http.Request, params contract.AdminPaymentReviewsParams) {
