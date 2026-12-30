@@ -6,7 +6,7 @@
 
 import { useState } from 'react'
 import { Check, Clipboard, KeyRound, Link2Off, LockKeyhole } from 'lucide-react'
-import { LinkConflict, operations, refresh, WrongPassword, type Subscription } from './api/client'
+import { LinkConflict, operations, refresh, WrongPassword, type Subscription } from './api/customer'
 import { accessAllowed, fullLink } from './domain'
 import { Button, Failure, Modal, Notice } from './ui'
 

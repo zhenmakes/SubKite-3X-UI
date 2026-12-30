@@ -18,7 +18,7 @@ import (
 
 func checkAdminUsers(t *testing.T, admin *browser, operator contract.User, owner *browser, creds contract.Credentials, link string) {
 	for _, route := range []string{"overview", "users", "plans", "audit"} {
-		owner.request(t, "GET", "/api/admin/"+route, nil, 403)
+		owner.request(t, "GET", "/api/admin/"+route, nil, 404)
 	}
 	users := fetch[[]contract.AdminUser](t, admin, "GET", "/api/admin/users", nil)
 	idx := slices.IndexFunc(users, func(u contract.AdminUser) bool { return u.Email == creds.Email })
@@ -31,7 +31,7 @@ func checkAdminUsers(t *testing.T, admin *browser, operator contract.User, owner
 	require.Equal(t, 1, customer.Subscriptions)
 	reason := contract.Reason{Reason: "test account suspension"}
 	route := "/api/admin/users/" + customer.ID
-	owner.request(t, "POST", route+"/disable", reason, 403)
+	owner.request(t, "POST", route+"/disable", reason, 404)
 	admin.request(t, "POST", "/api/admin/users/"+operator.ID+"/disable", reason, 409)
 	admin.request(t, "POST", route+"/disable", contract.Reason{Reason: " "}, 400)
 	admin.request(t, "POST", route+"/disable", reason, 200)
@@ -66,7 +66,7 @@ func checkAdminPlans(t *testing.T, admin, owner *browser) {
 		Name: "QA " + rand.Text(), PriceMinor: "2999", Days: 15, QuotaBytes: "4294967296",
 		TopupMinor: "123", TopupBytes: "1073741824", Active: &off, Reason: "create test plan",
 	}
-	owner.request(t, "POST", path, body, 403)
+	owner.request(t, "POST", path, body, 404)
 	invalid := body
 	invalid.Active = nil
 	admin.request(t, "POST", path, invalid, 400)
@@ -90,7 +90,7 @@ func checkAdminPlans(t *testing.T, admin, owner *browser) {
 		TopupMinor: body.TopupMinor, TopupBytes: body.TopupBytes, Active: &on, Reason: "publish for testing", Revision: plan.Revision,
 	}
 	route := path + "/" + plan.ID
-	owner.request(t, "POST", route, change, 403)
+	owner.request(t, "POST", route, change, 404)
 	published := fetch[contract.AdminPlan](t, admin, "POST", route, change)
 	require.True(t, published.Active)
 	require.True(t, listed())

@@ -11,7 +11,7 @@ import { Check, Globe2, Mail, RefreshCw } from 'lucide-react'
 import {
   operations, query, SettingsConflict, useAdminSettings,
   type AdminSettings, type SiteSettings, type UpdateSettingsRequest, type User,
-} from './api/client'
+} from './api/admin'
 import { settingsDefaults, settingsInput, type SettingsForm } from './settings-input'
 import { Button, Failure, Loader, Notice, SiteLogo } from './ui'
 import './settings.css'

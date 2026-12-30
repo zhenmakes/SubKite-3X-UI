@@ -44,13 +44,13 @@ func TestOrderingPauseAndResume(t *testing.T) {
 		initial := checkSettings(false)
 		change := settingsChange()
 		change.Revision, change.RegistrationEnabled, change.OrderingPaused = initial.Revision, new(true), new(true)
-		applicant := newBrowser(t, f.admin.origin)
+		applicant := newBrowser(t, f.owner.origin)
 		creds := register(t, applicant)
 		id := fetch[contract.User](t, applicant, "GET", "/api/me", nil).ID
 		f.admin.request(t, "POST", "/api/admin/users/"+id+"/support", supportChange(true, 1, "客服排班"), 200)
 		support := supportLogin(t, f.admin.origin, creds, id, "support")
-		f.guest.request(t, "POST", settingsPath, change, 401)
-		f.owner.request(t, "POST", settingsPath, change, 403)
+		newBrowser(t, f.admin.origin).request(t, "POST", settingsPath, change, 401)
+		f.owner.request(t, "POST", settingsPath, change, 404)
 		support.request(t, "POST", settingsPath, change, 403)
 		require.Equal(t, initial, checkSettings(false))
 

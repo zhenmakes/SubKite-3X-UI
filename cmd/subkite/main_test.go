@@ -10,6 +10,9 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/hex"
+	"net"
+	"net/http"
+	"net/http/httptest"
 	"path/filepath"
 	"testing"
 	"time"
@@ -24,7 +27,7 @@ func demoFile(t *testing.T) *db.DB {
 	path := filepath.Join(t.TempDir(), "demo.db")
 	key := make([]byte, 32)
 	rand.Read(key)
-	for _, name := range []string{"DB_DRIVER", "DB_NAME", "DB_HOST", "SQLITE_PATH", "APP_SECRET", "APP_URL", "APP_PORT", "SETUP_TOKEN", "SUBKITE_LOCAL_PROXY"} {
+	for _, name := range []string{"DB_DRIVER", "DB_NAME", "DB_HOST", "SQLITE_PATH", "APP_SECRET", "APP_URL", "APP_PORT", "WEB_PORT", "WEB_URL", "ADMIN_PORT", "ADMIN_URL", "SETUP_TOKEN", "SUBKITE_LOCAL_PROXY"} {
 		t.Setenv(name, "")
 	}
 	t.Setenv("SUBKITE_MODE", "demo")
@@ -33,6 +36,7 @@ func demoFile(t *testing.T) *db.DB {
 	t.Setenv("SUBKITE_PAYMENT_KEY", hex.EncodeToString(key))
 	t.Setenv("SUBKITE_PUBLIC_URL", "http://localhost")
 	t.Setenv("SUBKITE_ADDR", "127.0.0.1:0")
+	t.Setenv("SUBKITE_ADMIN_ADDR", "127.0.0.1:0")
 	pool, err := db.Open(t.Context(), "sqlite", path)
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, pool.Close()) })
@@ -84,4 +88,56 @@ func TestMigrationFailureStopsStartup(t *testing.T) {
 			require.Zero(t, count)
 		})
 	}
+}
+
+func TestBothListenersRequired(t *testing.T) {
+	demoFile(t)
+	const address = "127.0.0.1:0"
+	held, err := net.Listen("tcp", address)
+	require.NoError(t, err)
+	defer held.Close()
+	free, err := net.Listen("tcp", address)
+	require.NoError(t, err)
+	addr := free.Addr().String()
+	require.NoError(t, free.Close())
+	t.Setenv("SUBKITE_ADDR", addr)
+	t.Setenv("SUBKITE_ADMIN_ADDR", held.Addr().String())
+	require.ErrorContains(t, run(t.Context(), []string{"all"}), "staff listener")
+	// The user port must be released if the admin bind fails.
+	listener, err := net.Listen("tcp", addr)
+	require.NoError(t, err)
+	listener.Close()
+}
+
+func TestHealthcheckRequiresBoth(t *testing.T) {
+	healthy := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(200) }))
+	defer healthy.Close()
+	unhealthy := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(503) }))
+	defer unhealthy.Close()
+	t.Setenv("SUBKITE_ADDR", healthy.Listener.Addr().String())
+	t.Setenv("SUBKITE_ADMIN_ADDR", unhealthy.Listener.Addr().String())
+	require.Error(t, healthcheck(t.Context()))
+	t.Setenv("SUBKITE_ADMIN_ADDR", healthy.Listener.Addr().String())
+	require.NoError(t, healthcheck(t.Context()))
+}
+
+func TestHealthcheckStartsBothProbesTogether(t *testing.T) {
+	first, second := make(chan struct{}), make(chan struct{})
+	waitFor := func(started, other chan struct{}) *httptest.Server {
+		return httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			close(started)
+			select {
+			case <-other:
+				w.WriteHeader(http.StatusOK)
+			case <-r.Context().Done():
+			}
+		}))
+	}
+	user := waitFor(first, second)
+	defer user.Close()
+	admin := waitFor(second, first)
+	defer admin.Close()
+	t.Setenv("SUBKITE_ADDR", user.Listener.Addr().String())
+	t.Setenv("SUBKITE_ADMIN_ADDR", admin.Listener.Addr().String())
+	require.NoError(t, healthcheck(t.Context()))
 }

@@ -13,11 +13,24 @@ docker compose up -d
 docker compose ps
 ```
 
-1. 等待 `app` 健康检查通过、`web` 启动，打开 [SubKite](http://localhost:8080/)。
-2. 在向导中填写首位管理员的邮箱和密码。完成后自动登录。已有管理员时，系统直接跳过向导。
-3. 如需测试购买流程，退出管理员账号后注册普通用户。普通注册不会授予管理权限。
+1. 等待 `app` 健康检查通过、`web` 启动，在运行 Docker 的电脑上打开[管理后台](http://localhost:9090/)。
+2. 在向导中填写首位管理员的邮箱和密码。完成后自动登录后台。已有管理员时，系统直接跳过向导。
+3. 在另一个标签页打开[用户中心](http://localhost:8080/)，注册普通测试账号并购买套餐。可以同时保持两个入口的登录状态。普通注册不会授予管理权限。
 
 默认使用 SQLite，无需创建 `.env`，也无需安装 Go、Node.js 或 PostgreSQL。首次创建数据库、升级表结构和启动后台任务均由 `app` 完成。
+
+## 入口与权限
+
+同一个 `web` 容器由 Caddy 分别托管两套页面。每个入口将 API 转发给同一个 Go 进程中对应的监听地址。两个入口共用业务数据库和任务队列。容器内的 Go 端口不发布到宿主机。
+
+| 入口 | 默认宿主机地址 | 容器内路径 | 可用功能 |
+| --- | --- | --- | --- |
+| 用户中心 | `127.0.0.1:8080` | `web:8080` → `app:8081` | 注册和登录、购买、个人订单与订阅、下载、通知、发起工单 |
+| 管理后台 | `127.0.0.1:9090` | `web:9090` → `app:9091` | 首次安装、运营管理、客服工作台。后台首页和 `/admin` 均可进入工作台 |
+
+普通用户只登录用户端，管理员只登录管理端。客服可以用同一邮箱和密码分别登录两端。在用户端只能办理本人的业务，在管理端只能处理工单和查看关联进度。管理端不开放注册或购物。两端均可在 `/security` 管理本人账号。
+
+两端分别使用 `subkite_session` 和 `subkite_admin_session`。浏览器可能把同一主机下的两枚 Cookie 同时发送到两个端口，服务端还会核对会话所属入口和当前权限。会话列表、退出登录及撤销其他设备仅作用于当前端。修改密码会撤销两端旧会话，并仅在发起操作的当前端建立新会话。禁用账号、授予或撤销客服权限都会使该账号两端的原会话失效。
 
 ## 系统设置
 
@@ -70,14 +83,18 @@ docker compose ps
 
 | 变量 | Compose 默认值 | 用途 |
 | --- | --- | --- |
-| `APP_PORT` | `8080` | 网站的宿主机端口，绑定回环地址。端口冲突时修改此项 |
-| `APP_URL` | `http://localhost:<APP_PORT>` | 浏览器访问的站点根地址，留空时跟随端口。无需填写路径、查询参数或片段 |
+| `WEB_PORT` | `8080` | 用户端宿主机回环端口。未设置时兼容旧变量 `APP_PORT` |
+| `WEB_URL` | `http://localhost:<用户端口>` | 用户浏览器访问的站点根地址。未设置时兼容旧变量 `APP_URL` |
+| `ADMIN_PORT` | `9090` | 管理端宿主机回环端口，必须与用户端口不同 |
+| `ADMIN_URL` | `http://localhost:<ADMIN_PORT>` | 管理端浏览器访问的根地址，用于判断后台 Cookie 安全属性和首次安装的本机限制 |
 | `TZ` | `UTC` | 应用时区，使用 IANA 时区名称 |
-| `SETUP_TOKEN` | 空 | 首次安装令牌。设置后所有网页安装均需填写，长度为 16 至 256 字节，不含空白字符 |
+| `SETUP_TOKEN` | 空 | 管理端首次安装令牌。设置后即使本机网页安装也需填写，长度为 16 至 256 字节，不含空白字符 |
 | `APP_SECRET` | 自动生成 | 用于签名和保护 SMTP 密码、面板管理路径与令牌的应用密钥。留空时随机生成并保存在业务库中，后续启动复用。手动指定时使用 64 个十六进制字符 |
 | `DB_DRIVER` | `sqlite` | 数据库引擎，可选 `sqlite` 或 `postgres` |
 | `SQLITE_PATH` | `/data/subkite.db` | 容器内数据库路径，保存在 `/data` 持久卷下 |
 | `COMPOSE_PROFILES` | 空 | 设为 `postgres` 时，Compose 同时管理 PostgreSQL 容器 |
+
+端口取值为 1 至 65535。用户端和管理端的根地址必须不同，使用 HTTP 或 HTTPS 协议，不得含凭据、子路径、查询参数或片段。每个入口根据自己的地址独立决定是否设置 Secure Cookie。新旧用户端变量并存时，非空的 `WEB_PORT`、`WEB_URL` 分别优先于对应旧变量。修改端口时也请同步检查显式填写的地址。
 
 修改配置后执行 `docker compose up -d` 以应用变更。不要提交实际的 `.env`、密码、数据库、备份或完整订阅地址。检查配置时使用 `docker compose config --quiet`，避免在终端或日志中显示敏感值。
 
@@ -118,9 +135,18 @@ DB_SSLMODE=require
 
 ## 反向代理和管理员初始化
 
-`web` 仅通过宿主机的回环地址提供服务。Caddy 托管前端并将 `/api/`、`/sub/` 和 `/healthz` 转发至应用。Compose 内部的 `SUBKITE_LOCAL_PROXY=true` 仅适用于应用端口未发布、网络受信任且网站仅绑定宿主机回环地址的部署。若通过受信任的域名访问，将同机反向代理的上游设为 `http://127.0.0.1:<APP_PORT>`，将 `APP_URL` 设为实际 HTTPS 站点根地址，保留原始主机名。请避免在代理日志中记录完整的订阅路径。
+`web` 默认仅发布到回环地址。若需通过可信网络访问，建议为两端分别配置 HTTPS 主机名，并在管理端限制可访问的网络。下表用保留域名说明同机反向代理配置，示例按默认端口转发。
 
-非回环站点的首次安装需提前设置随机 `SETUP_TOKEN`，或在开放访问前从命令行初始化管理员。令牌仅用于网页安装，完成后可从 `.env` 删除并重新应用配置。若多人同时访问尚未初始化的本地站点，也建议设置该令牌。
+| 浏览器入口 | 环境变量 | 同机代理上游 |
+| --- | --- | --- |
+| 用户中心 | `WEB_URL=https://shop.example.org` | `http://127.0.0.1:8080` |
+| 管理后台 | `ADMIN_URL=https://staff.example.org` | `http://127.0.0.1:9090` |
+
+每个域名都将整个站点转到其对应上游，保留原始 Host、请求路径和状态码。不要把两个域名的 `/api/` 合并转发，也不要把用户域名的 `/admin` 转发到后台。两端的 `/healthz` 应分别返回成功。用户端独有 `/sub/` 下载和模拟回执接口，管理端独有安装及管理接口。禁止缓存私有 API 或订阅响应，避免在代理日志中记录完整订阅路径、请求正文、Cookie 或令牌。
+
+只有管理端提供安装向导。未配置令牌时，安装要求 `ADMIN_URL` 和请求主机均为本机地址，并核验请求来源。Compose 内部的 `SUBKITE_LOCAL_PROXY=true` 仅适用于 Go 端口未发布、内部网络受信任且网站仅绑定宿主机回环地址的部署。请勿通过伪造转发头或将外部站点配置成本机地址来放宽检查。
+
+若管理后台通过非回环地址访问，首次网页安装前请设置随机 `SETUP_TOKEN`，或在开放访问前从命令行初始化管理员。安装令牌仅在管理端向导中使用，完成后可从 `.env` 删除并重新应用配置。若多人同时访问尚未初始化的本地站点，也建议设置该令牌。用户端地址不决定安装权限。
 
 使用命令行时，先等待 `app` 健康，再通过当前终端的环境变量安全提供 `SUBKITE_ADMIN_EMAIL` 和 `SUBKITE_ADMIN_PASSWORD`，运行以下命令。用完后清除这两个变量。
 
@@ -128,28 +154,33 @@ DB_SSLMODE=require
 docker compose exec -T -e SUBKITE_ADMIN_EMAIL -e SUBKITE_ADMIN_PASSWORD app /app/subkite admin
 ```
 
-此命令不会将已有普通用户提升为管理员。完成后从网页正常登录。
+此命令不会将已有普通用户提升为管理员。完成后从管理端登录。
 
 ## 升级已有部署
 
 **恢复 SMTP 密码和面板凭据需要原应用密钥。** 如果手动指定了 `APP_SECRET`，请将其与数据库备份分开保管，恢复时沿用原值。自动生成的密钥随业务库一起备份和恢复，请妥善保护备份文件。
 
+**旧版管理员如曾用自己的账号购买套餐或提交工单，请先核对这些记录。** 双入口版本只允许管理员登录管理端。订单、订阅和工单仍归原账号所有，系统不会自动转移。升级前请在旧版完成或取消待付款订单，按需处理续费、下载链接撤销和工单回复。升级后管理员无法再以该账号在用户端办理这些事项。
+
 1. **先核对并备份。** 记录旧版程序或镜像版本、Compose 项目名、卷名、数据库连接及网站地址，保留原始环境配置和手动指定的密钥。停止旧版应用和单独运行的 Worker，确认已无写入。SQLite 备份整个数据卷，包含可能存在的日志文件。PostgreSQL 备份原业务库，包含业务表和任务队列。先在隔离环境确认备份可以恢复。
 2. **沿用原数据。** 更新代码后保留已有数据库和存储配置。早期版本默认使用 PostgreSQL，当前全新安装默认使用 SQLite。若从早期默认部署升级，请参考下表。自定义过项目名、卷、库名或端口的部署以实际值为准。
-3. **核对后启动。** 使用相同项目名执行 `docker compose config --services`，再执行 `docker compose up -d --build` 和 `docker compose ps`。应用会自动执行尚未完成的迁移。确认原管理员可登录，核对订单和订阅。若原来已有管理员却再次出现向导，请先检查项目名、卷和数据库连接，避免在空库创建账号。
+3. **核对入口。** 原 `APP_PORT`、`APP_URL` 继续用于用户端。检查新增的管理端口是否空闲，必要时设置 `ADMIN_PORT`。使用反向代理时，先配置独立管理端域名、`ADMIN_URL` 和访问限制，再更新后台书签。旧用户端的 `/admin` 不再提供后台页面。
+4. **启动并核验。** 使用相同项目名执行 `docker compose config --quiet` 和 `docker compose config --services`，再执行 `docker compose up -d --build` 和 `docker compose ps`。应用会自动执行尚未完成的迁移。核对两个入口、原有订单、订阅及未完成任务。若原来已有管理员却再次出现向导，请先检查项目名、卷和数据库连接，避免在空库创建账号。
+
+首次升级到双入口版本时，SQLite 迁移 `00015` 和 PostgreSQL 迁移 `00016` 为会话记录增加 `scope`。普通账号和客服账号原有的有效会话保留在用户端，旧管理员会话失效。管理员和客服都需在管理端重新登录。此次迁移保留账号、订单、订阅与原有下载链接。升级后请勿让原单入口程序继续连接该库。
 
 | 旧版默认部署 | 需要保留的配置 |
 | --- | --- |
-| PostgreSQL | 项目名 `subkite`，卷 `subkite_devdata`。设置 `COMPOSE_PROFILES=postgres`、`DB_DRIVER=postgres`、`DB_NAME=subkite_dev`、`APP_PORT=18091` 和 `APP_URL=http://127.0.0.1:18091`，保留原数据库密码与应用密钥 |
-| SQLite | 项目名 `subkite-sqlite`，卷 `subkite-sqlite_sqlite-data`。设置 `COMPOSE_PROJECT_NAME=subkite-sqlite`、`COMPOSE_PROFILES=`、`DB_DRIVER=sqlite`、`APP_PORT=18092`，保留原文件路径和应用密钥 |
+| PostgreSQL | 项目名 `subkite`，卷 `subkite_devdata`。设置 `COMPOSE_PROFILES=postgres`、`DB_DRIVER=postgres`、`DB_NAME=subkite_dev`、`WEB_PORT=18091`、`WEB_URL=http://127.0.0.1:18091`、`ADMIN_PORT=19091`、`ADMIN_URL=http://127.0.0.1:19091`，保留原数据库密码与应用密钥 |
+| SQLite | 项目名 `subkite-sqlite`，卷 `subkite-sqlite_sqlite-data`。设置 `COMPOSE_PROJECT_NAME=subkite-sqlite`、`COMPOSE_PROFILES=`、`DB_DRIVER=sqlite`、`WEB_PORT=18092`、`ADMIN_PORT=19092`，保留原文件路径和应用密钥 |
 
-旧版的 `SUBKITE_DB_PASSWORD` 和 `SUBKITE_PAYMENT_KEY` 仍可使用，分别对应 `DB_PASSWORD`、`APP_SECRET`。更名时沿用原值。若旧版使用自定义站点地址，请同步设置 `APP_URL`。若通过命令行指定项目名，例如 `docker compose -p subkite-sqlite ps`，后续所有操作应使用同一项目名。
+旧版的 `SUBKITE_DB_PASSWORD` 和 `SUBKITE_PAYMENT_KEY` 仍可使用，分别对应 `DB_PASSWORD`、`APP_SECRET`。更名时沿用原值。若旧版使用自定义站点地址，请将该地址保留为 `WEB_URL`。若通过命令行指定项目名，例如 `docker compose -p subkite-sqlite ps`，后续所有操作应使用同一项目名。
 
 ### 线路迁移与回退
 
 首次升级到支持自定义线路的版本时，应用为已有套餐保留原来的两条线路和排列顺序，包括已下架套餐。订单与订阅分别按各自的历史状态生成线路快照，已有模拟绑定继续保留。升级后请核对在售和已下架套餐的选线、历史订单的逐线路状态以及有效订阅的下载结果。API 与 Worker 请使用同一版本。
 
-**请勿直接用只支持固定线路的旧版程序连接升级后的数据库。** 如需回退，先停止新版应用和 Worker，保留升级后的数据库副本。用升级前的备份恢复数据库，并配套恢复旧版程序、环境配置与应用密钥。恢复后核对订单、订阅和待处理任务。备份之后产生的变更需另行核对处理。
+**请勿直接用单入口或只支持固定线路的旧版程序连接升级后的数据库。** 如需回退，先停止新版应用和 Worker，保留升级后的数据库副本。用升级前的备份恢复数据库，并配套恢复旧版程序、环境配置与应用密钥。恢复后核对订单、订阅和待处理任务。备份之后产生的变更需另行核对处理。
 
 ## 日常维护
 
@@ -168,6 +199,6 @@ Goose 先升级业务表，River 再升级任务队列。迁移失败时应用�
 
 标准安装只需 Docker 和 Compose。若希望在 Windows 上自行编译 Linux amd64 镜像，可准备 Docker Desktop、Go、Node.js、pnpm、curl 和 tar，使用 PowerShell 执行 `.\deploy\build-local.ps1`。默认遵循当前配置，添加 `-BuildOnly` 可仅构建镜像。脚本将 Node.js 自带的公共根证书写入应用镜像，供面板连接校验证书使用。
 
-`-SQLite` 和 `-Postgres` 分别针对旧版独立 SQLite 项目和本机 PostgreSQL 开发库，使用上表中的旧版项目名与端口。只有 `-Postgres` 构建会调用 `init-env.ps1`，缺少 `.env` 时为内置开发库生成配置，不会覆盖现有文件。
+`-SQLite` 和 `-Postgres` 分别针对旧版独立 SQLite 项目和本机 PostgreSQL 开发库。构建脚本调用 [compose.ps1](compose.ps1) 中的 `Invoke-SubKiteCompose`，SQLite 的用户端与管理端为 `18092` 和 `19092`，PostgreSQL 为 `18091` 和 `19091`。只有 `-Postgres` 构建会调用 `init-env.ps1`，缺少 `.env` 时为内置开发库生成配置，不会覆盖现有文件。
 
 新装无需运行管理员脚本。需要通过脚本创建演示管理员时，可使用 `.\deploy\demo-admin.ps1` 并选取与构建时相同的模式。脚本用当前 Windows 用户的凭据保护机制保存演示密码，添加 `-Show` 可在私密窗口中查看脚本生成的凭据。开发工具版本和隔离验收步骤见[开发与验证](../docs/07-本机开发与验证.md)。

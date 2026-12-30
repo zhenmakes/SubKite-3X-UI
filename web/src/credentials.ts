@@ -5,6 +5,8 @@
 // Anthropic, PBC or any other Excluded Party.  There is NO WARRANTY.
 
 import { z } from 'zod'
+import { zodResolver } from '@hookform/resolvers/zod'
+import { useForm } from 'react-hook-form'
 
 const bytes = (v: string) => new TextEncoder().encode(v).length
 
@@ -15,6 +17,10 @@ export const credentials = z.object({
     .refine(v => [...v].length >= 8, '密码至少需要 8 个字符')
     .refine(v => bytes(v) <= 72, '密码不能超过 72 个字节'),
 })
+
+export function useCredentials() {
+  return useForm<z.infer<typeof credentials>>({resolver: zodResolver(credentials)})
+}
 
 export const setupCredentials = credentials.extend({
   confirmPassword: z.string(),

@@ -6,30 +6,36 @@
 
 import { lazy, StrictMode, Suspense, useEffect } from 'react'
 import { createRoot } from 'react-dom/client'
-import { QueryClientProvider, useMutation } from '@tanstack/react-query'
+import { QueryClientProvider } from '@tanstack/react-query'
 import { createRootRoute, createRoute, createRouter, lazyRouteComponent, Link, Outlet, RouterProvider, useRouterState } from '@tanstack/react-router'
-import { Bell, BookOpen, FlaskConical, Headset, Layers3, LayoutGrid, LogOut, MessagesSquare, ReceiptText, ShieldCheck } from 'lucide-react'
+import { Bell, BookOpen, FlaskConical, Layers3, LayoutGrid, MessagesSquare, ReceiptText } from 'lucide-react'
 import '@fontsource-variable/inter'
 import './style.css'
-import { operations, query, setSession, useSession, useSetup, useSite, useUnreadCount, type User } from './api/client'
+import './plans.css'
+import { query, useSession, useSite, useUnreadCount, type User } from './api/client'
 import { PlansPage, GuidePage } from './plans'
 import { Button, Failure, Legal, Loader, SiteLogo } from './ui'
 import { hide, show, useOverlay } from './overlay'
 import { ThemePicker } from './theme'
+import { SessionControls } from './session-controls'
+import { allowedRole } from './entry'
 
 const Account = lazyRouteComponent(() => import('./account'), 'Account')
 const Dialogs = lazy(() => import('./dialogs').then(m => ({default: m.Dialogs})))
-const Setup = lazy(() => import('./setup'))
 
 function Startup() {
-  const {data, error, isPending, isFetching, refetch} = useSetup()
+  const {data, error, isPending, isFetching, refetch} = useSite()
   if (isPending) return <Loader/>
-  if (error) return <main className="container-wrap empty">
-    <h1>无法读取安装状态</h1><Failure error={error} retry={() => void refetch()}/>
+  if (error && !data) return <main className="container-wrap empty">
+    <h1>无法读取站点信息</h1><Failure error={error} retry={() => void refetch()}/>
   </main>
-  if (!data.initialized) return <Suspense fallback={<Loader/>}>
-    <Setup status={data} retry={() => void refetch()} checking={isFetching}/>
-  </Suspense>
+  if (data?.initialized === false) return <main className="container-wrap empty text-center">
+    <SiteLogo url={data.logoUrl}/>
+    <h1>站点尚未初始化</h1>
+    <p className="subtext">请联系管理员在管理后台完成初始化。</p>
+    <Button variant="outline" loading={isFetching} onClick={() => void refetch()}>重新检查</Button>
+    {error && <Failure error={error}/>}
+  </main>
   return <Layout/>
 }
 
@@ -50,10 +56,6 @@ function Header({workspace}: {workspace: boolean}) {
   useEffect(() => {
     document.title = name + ' 订阅中心'
   }, [name])
-  const logout = useMutation({
-    mutationFn: operations.logout,
-    onSuccess: () => { hide(); return setSession(null) },
-  })
   return <header className="site-header">
     <div className="container-wrap topbar">
       <Link to="/" className="logo" aria-label={name + ' 订阅中心'} title={name}>
@@ -64,8 +66,6 @@ function Header({workspace}: {workspace: boolean}) {
         <Link to="/subscriptions"><Layers3/>我的订阅</Link>
         <Link to="/orders"><ReceiptText/>订单记录</Link>
         <Link to="/guide"><BookOpen/>使用指南</Link>
-        {user?.role === 'admin' && <Link to="/admin"><ShieldCheck/>运营管理</Link>}
-        {user?.role === 'support' && <Link to="/admin"><Headset/>客服工作台</Link>}
       </nav>
       <div className="session">
         {user && <Link to="/tickets" className="notification-link ticket-link" title="我的工单" aria-label="我的工单">
@@ -74,16 +74,7 @@ function Header({workspace}: {workspace: boolean}) {
         {user && <NotificationLink user={user}/>}
         <div className="session-controls">
           <ThemePicker placement={workspace ? 'sidebar' : 'header'}/>
-          {user ? <>
-            <Link to="/security" className="account-shortcut" title="账户安全" aria-label="账户安全">
-              <span className="avatar">{user.email.slice(0,1).toUpperCase()}<ShieldCheck size={14} aria-hidden/></span>
-              <span className="account-identity">
-                <span className="account-name" title={user.email}>{user.email}</span>
-                <span className="account-caption">账户安全</span>
-              </span>
-            </Link>
-            <button className="logout" title="退出登录" aria-label="退出登录" disabled={logout.isPending} onClick={() => logout.mutate()}><LogOut size={16}/></button>
-          </> : !isPending && <>
+          {user ? <SessionControls user={user} onLogout={hide}/> : !isPending && <>
             <Button variant="plain" onClick={() => show({view: 'auth', mode: 'login'})}>登录</Button>
             {site?.registrationEnabled && <Button onClick={() => show({view: 'auth', mode: 'register'})}>注册</Button>}
           </>}
@@ -91,15 +82,18 @@ function Header({workspace}: {workspace: boolean}) {
       </div>
     </div>
     {error && <div className="logout-error"><Failure error={error} retry={refetch}/></div>}
-    {logout.error && <div className="logout-error"><Failure error={logout.error}/></div>}
   </header>
 }
 
 function Layout() {
   const {data: user} = useSession()
   const path = useRouterState({select: state => state.location.pathname})
-  const workspace = !!user && ['/subscriptions', '/orders', '/admin', '/notifications', '/security', '/tickets'].includes(path.replace(/\/$/, ''))
+  const workspace = !!user && ['/subscriptions', '/orders', '/notifications', '/security', '/tickets'].includes(path.replace(/\/$/, ''))
   const hasOverlay = useOverlay(s => s.overlay !== null)
+  if (user && !allowedRole(user.role)) return <main className="container-wrap empty">
+    <h1>此账号无法使用订阅中心</h1>
+    <SessionControls user={user} denied onLogout={hide}/>
+  </main>
   return <div className={workspace ? 'shell workspace' : 'shell'}>
     <Header workspace={workspace}/>
     <div className="page">
@@ -124,12 +118,12 @@ const rootRoute = createRootRoute({
 const router = createRouter({
   routeTree: rootRoute.addChildren([
     createRoute({getParentRoute: () => rootRoute, path: '/', component: PlansPage}),
+    createRoute({getParentRoute: () => rootRoute, path: '/index.html', component: PlansPage}),
     createRoute({getParentRoute: () => rootRoute, path: '/subscriptions', component: () => <Account page="subscriptions"/>}),
     createRoute({getParentRoute: () => rootRoute, path: '/orders', component: () => <Account page="orders"/>}),
     createRoute({getParentRoute: () => rootRoute, path: '/tickets', component: () => <Account page="tickets"/>}),
     createRoute({getParentRoute: () => rootRoute, path: '/notifications', component: () => <Account page="notifications"/>}),
     createRoute({getParentRoute: () => rootRoute, path: '/security', component: () => <Account page="security"/>}),
-    createRoute({getParentRoute: () => rootRoute, path: '/admin', component: () => <Account page="admin"/>}),
     createRoute({getParentRoute: () => rootRoute, path: '/guide', component: GuidePage}),
   ]),
   scrollRestoration: true,

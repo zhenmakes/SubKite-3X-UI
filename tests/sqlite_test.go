@@ -9,7 +9,6 @@ package tests
 import (
 	"context"
 	"crypto/rand"
-	"net/http/httptest"
 	"path/filepath"
 	"testing"
 	"time"
@@ -21,7 +20,6 @@ import (
 	"subkite.local/subscriptions/internal/adapters/demopanel"
 	"subkite.local/subscriptions/internal/auth"
 	"subkite.local/subscriptions/internal/commerce"
-	"subkite.local/subscriptions/internal/httpapi"
 	"subkite.local/subscriptions/internal/store"
 )
 
@@ -41,9 +39,9 @@ func TestSQLiteLifecycle(t *testing.T) {
 	service, err := commerce.New(pool, demopanel.Panel{Pool: pool}, key, true)
 	require.NoError(t, err)
 	startWorker(t, service)
-	server := httptest.NewServer(httpapi.New(pool, auth.New(pool, false), service, key))
-	defer server.Close()
-	t.Setenv("SUBKITE_TEST_URL", server.URL)
+	userURL, adminURL := shopOrigins(t, pool, service, key)
+	t.Setenv("SUBKITE_TEST_URL", userURL)
+	t.Setenv("SUBKITE_TEST_ADMIN_URL", adminURL)
 	t.Setenv("SUBKITE_TEST_ADMIN_EMAIL", email)
 	t.Setenv("SUBKITE_TEST_ADMIN_PASSWORD", password)
 	t.Run("HTTP", TestLocalDemoLifecycle)

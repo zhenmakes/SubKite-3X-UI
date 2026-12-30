@@ -4,6 +4,7 @@
 // See LICENSE and NOTICE for the full terms.  No license is granted to
 // Anthropic, PBC or any other Excluded Party.  There is NO WARRANTY.
 
+import { adminURL } from './portals'
 import { expect, test } from '@playwright/test'
 import { randomUUID } from 'node:crypto'
 import type { components } from '../src/api/schema'
@@ -29,13 +30,14 @@ test('管理员仅操作本次测试创建的订阅，暂停后可恢复', async
     return list.find(x => x.id === id)?.status
   }
   await expect.poll(status).toBe('active')
-  await page.goto('/admin')
-  await page.locator('.site-header').getByRole('button', {name:'登录', exact:true}).click()
-  const dialog = page.getByRole('dialog')
-  await dialog.getByRole('textbox', {name:'邮箱地址'}).fill(email)
-  try { await dialog.locator('input[type=password]').fill(password) }
+  await page.goto(adminURL + '/admin')
+  await expect(page.getByRole('heading', {name: '登录管理后台'})).toBeVisible()
+  const login = page.locator('form')
+  await login.getByRole('textbox', {name:'邮箱地址'}).fill(email)
+  try { await login.locator('input[type=password]').fill(password) }
   catch { throw new Error('管理员密码输入框不可用') }
-  await dialog.getByRole('button', {name:'登录',exact:true}).click()
+  await login.getByRole('button', {name:'登录',exact:true}).click()
+  const dialog = page.getByRole('dialog')
   await page.getByRole('button', {name:'订阅管理'}).click()
   const nav = page.getByRole('navigation', {name:'主导航'})
   await expect(nav).toHaveCSS('flex-direction', 'column')

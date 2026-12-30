@@ -7,18 +7,20 @@
 import { expect, test, type Page } from '@playwright/test'
 import { randomUUID } from 'node:crypto'
 import type { Order } from '../src/api/client'
+import { expectApi } from './api-check'
+import { adminURL, userURL } from './portals'
 
 function timeline(page: Page) {
   return page.getByRole('dialog').getByRole('region', {name: '订单进度'})
 }
 
-test('订单进度在模拟支付和交付后自动更新，管理员从全部订单查看相同记录', async ({page, browser, baseURL}) => {
+test('订单进度在模拟支付和交付后自动更新，管理员从全部订单查看相同记录', async ({page, browser}) => {
   const headers = {'X-Requested-With': 'XMLHttpRequest'}
   const data = {email: randomUUID() + '@example.test', password: randomUUID()}
-  expect((await page.request.post('/api/auth/register', {headers, data})).ok()).toBe(true)
-  const response = await page.request.post('/api/orders', {headers, data: {kind: 'purchase', planId: 'duo', requestId: randomUUID()}})
-  expect(response.ok()).toBe(true)
-  const {id} = await response.json()
+  await expectApi('注册用户', page.request.post('/api/auth/register', {headers, data}))
+  const {id} = await expectApi<Order>('创建订单', page.request.post('/api/orders', {
+    headers, data: {kind: 'purchase', planId: 'duo', requestId: randomUUID()},
+  }))
   await page.goto('/orders')
   await page.getByRole('button', {name: '去支付'}).click()
   const events = timeline(page)
@@ -30,10 +32,10 @@ test('订单进度在模拟支付和交付后自动更新，管理员从全部�
   const email = process.env.SUBKITE_TEST_ADMIN_EMAIL
   const password = process.env.SUBKITE_TEST_ADMIN_PASSWORD
   if (!email || !password) return
-  const context = await browser.newContext({baseURL})
+  const context = await browser.newContext({baseURL: adminURL})
   try {
     const admin = await context.newPage()
-    expect((await admin.request.post('/api/auth/login', {headers, data: {email, password}})).ok()).toBe(true)
+    await expectApi('登录管理员', admin.request.post('/api/auth/login', {headers, data: {email, password}}))
     await admin.goto('/admin')
     await admin.getByRole('button', {name: '全部订单'}).click()
     await admin.getByRole('searchbox').fill(id)
@@ -56,12 +58,14 @@ test('订单进度空态与错误可恢复，游标分页保留前页，用户�
   const kinds = ['payment.returned', 'payment.checking', 'payment.review', 'delivery.delivered',
     'delivery.failed', 'delivery.retry', 'delivery.partial', 'unknown.private']
   const items = Array.from({length: 30}, (_, i) => ({kind: kinds[i % kinds.length], createdAt}))
-  await page.route('/api/**', route => {
-    const {pathname, searchParams} = new URL(route.request().url())
+  await page.route(url => url.pathname.startsWith('/api/'), route => {
+    const {origin, pathname, searchParams} = new URL(route.request().url())
     const json = (data: unknown, status = 200) => route.fulfill({json: data, status})
-    if (pathname === '/api/setup') return json({initialized: true, database: 'sqlite'})
     if (pathname === '/api/site') return json({siteName: 'SubKite', registrationEnabled: true})
-    if (pathname === '/api/me') return json({id: 'admin', role: 'admin', email: 'test@example.test'})
+    const role = origin === adminURL ? 'admin' : 'user'
+    if (pathname === '/api/me') return json({id: role, role, email: role + '@example.test'})
+    expect(origin).toBe(pathname === '/api/setup' || pathname.startsWith('/api/admin/') ? adminURL : userURL)
+    if (pathname === '/api/setup') return json({initialized: true, database: 'sqlite'})
     if (pathname === '/api/notifications/unread') return json({unreadCount: 0})
     if (pathname === '/api/admin/overview') return json({
       database: 'sqlite', users: 1, disabledUsers: 0, activeSubscriptions: 1, activePlans: 1, orders: 1,
@@ -113,7 +117,8 @@ test('订单进度空态与错误可恢复，游标分页保留前页，用户�
   await expect(more).toHaveCount(0)
   expect(await page.getByRole('dialog').evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true)
   await page.keyboard.press('Escape')
-  await page.getByRole('link', {name: '运营管理'}).click()
+  await expect(page.getByRole('link', {name: '运营管理'})).toHaveCount(0)
+  await page.goto(adminURL + '/admin')
   await page.getByRole('button', {name: '全部订单'}).click()
   await page.getByRole('button', {name: '查看进度'}).click()
   await expect(rows).toHaveCount(1)

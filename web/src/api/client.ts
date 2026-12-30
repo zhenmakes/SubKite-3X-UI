@@ -8,8 +8,9 @@ import { useInfiniteQuery, useQuery, QueryClient } from '@tanstack/react-query'
 import createClient from 'openapi-fetch'
 import type { paths, components } from './schema'
 import { isDelivering, sessionRefreshDelay } from '../domain'
+import { adminEntry } from '../entry'
 
-type Model = components['schemas']
+export type Model = components['schemas']
 export type SetupStatus = Model['SetupStatus']
 export type SiteSettings = Model['SiteSettings']
 export type AdminSettings = Model['AdminSettings']
@@ -38,7 +39,7 @@ export type PanelSnapshot = Model['PanelSnapshot']
 export type AuditEntry = Model['AuditEntry']
 export type AuditSearchInput = Model['AuditSearchInput']
 
-const api = createClient<paths>({
+export const api = createClient<paths>({
   credentials: 'same-origin',
   headers: { 'X-Requested-With': 'XMLHttpRequest' },
   cache: 'no-store',
@@ -49,12 +50,12 @@ export const query = new QueryClient({
 
 type Result<T> = { data?: T; error?: unknown; response: Response }
 
-async function unwrap<T>(call: Promise<Result<T>>): Promise<NonNullable<T>> {
+export async function unwrap<T>(call: Promise<Result<T>>): Promise<NonNullable<T>> {
   const result = await call.catch(() => { throw new NoResponse('未收到服务器响应，请检查网络后刷新。') })
   const problem = result.error as Model['Error'] | undefined
   // Link confirmation can reject the password while the session remains valid.
   if (problem?.code === 'wrong_password') throw new WrongPassword(problem.message)
-  if (result.response.status === 401 && !result.response.url.includes('/api/auth/') && !result.response.url.endsWith('/api/setup')) {
+  if (result.response.status === 401 && !result.response.url.includes('/api/auth/') && !(adminEntry && result.response.url.endsWith('/api/setup'))) {
     void setSession(null)
   }
   if (result.data == null) {
@@ -93,15 +94,6 @@ export async function refreshAfterPasswordChange(user: User) {
     query.resetQueries({predicate: q => q.queryKey[1] === user.id}),
     query.invalidateQueries({queryKey: ['me']}),
   ])
-}
-
-export function useSetup() {
-  return useQuery({
-    queryKey: ['setup'],
-    queryFn: ({signal}) => unwrap(api.GET('/api/setup', {signal})),
-    staleTime: Infinity,
-    networkMode: 'always',
-  })
 }
 
 export function useSite() {
@@ -170,7 +162,7 @@ export function useTickets(user: User, staff: boolean, status: string) {
     initialPageParam: '',
     queryFn: ({pageParam, signal}) => {
       const params = {query: {before: pageParam || undefined, status: status || undefined}}
-      return staff ? unwrap(api.GET('/api/admin/tickets', {params, signal}))
+      return adminEntry ? unwrap(api.GET('/api/admin/tickets', {params, signal}))
         : unwrap(api.GET('/api/tickets', {params, signal}))
     },
     getNextPageParam: page => page.nextBefore || undefined,
@@ -184,7 +176,7 @@ export function useTicket(user: User, staff: boolean, id: string) {
     queryKey: ['ticket', user.id, staff, id],
     queryFn: ({signal}) => {
       const params = {path: {id}}
-      return staff ? unwrap(api.GET('/api/admin/tickets/{id}', {params, signal}))
+      return adminEntry ? unwrap(api.GET('/api/admin/tickets/{id}', {params, signal}))
         : unwrap(api.GET('/api/tickets/{id}', {params, signal}))
     },
     // A reconnect must not silently change the revision of a pending retry.
@@ -212,37 +204,23 @@ export function refreshTickets(user: User) {
   ])
 }
 
-export function useReviews(user: User, state: string, orderId: string) {
-  return useInfiniteQuery({
-    queryKey: ['admin', user.id, 'payment-reviews', state, orderId],
-    enabled: user.role === 'admin',
-    initialPageParam: '',
-    queryFn: ({pageParam, signal}) => unwrap(api.GET('/api/admin/payment-reviews', {
-      params: {query: {state: state || undefined, before: pageParam || undefined, orderId: orderId || undefined}}, signal,
-    })),
-    getNextPageParam: page => page.nextBefore || undefined,
-    staleTime: 0,
-    gcTime: 0,
-  })
-}
-
-export function useOrders(user: User, admin = false) {
+export function useOrders(user: User) {
   return useQuery({
-    queryKey: ['orders', user.id, admin],
-    queryFn: ({signal}) => admin ? unwrap(api.GET('/api/admin/orders', {signal})) : unwrap(api.GET('/api/orders', {signal})),
+    queryKey: ['orders', user.id, adminEntry],
+    queryFn: ({signal}) => adminEntry ? unwrap(api.GET('/api/admin/orders', {signal})) : unwrap(api.GET('/api/orders', {signal})),
     refetchInterval: q => q.state.data?.some(o => isDelivering(o.status)) ? 2500 : false,
   })
 }
 
-export function useOrderEvents(user: User, order: Order, admin: boolean) {
+export function useOrderEvents(user: User, order: Order) {
   return useInfiniteQuery({
     // Reload the latest page when payment, delivery or review status changes.
-    queryKey: ['order-events', user.id, admin, order.id, order.status, order.reviewPending, order.reviewReturned],
-    enabled: !admin || user.role === 'admin',
+    queryKey: ['order-events', user.id, adminEntry, order.id, order.status, order.reviewPending, order.reviewReturned],
+    enabled: !adminEntry || user.role === 'admin',
     initialPageParam: '',
     queryFn: ({pageParam, signal}) => {
       const params = {path: {id: order.id}, query: {before: pageParam || undefined}}
-      return admin ? unwrap(api.GET('/api/admin/orders/{id}/events', {params, signal}))
+      return adminEntry ? unwrap(api.GET('/api/admin/orders/{id}/events', {params, signal}))
         : unwrap(api.GET('/api/orders/{id}/events', {params, signal}))
     },
     getNextPageParam: page => page.nextBefore || undefined,
@@ -265,10 +243,10 @@ export function useOrder(user: User, id: string) {
   })
 }
 
-export function useSubscriptions(user: User, admin = false) {
+export function useSubscriptions(user: User) {
   return useQuery({
-    queryKey: ['subscriptions', user.id, admin],
-    queryFn: ({signal}) => admin ? unwrap(api.GET('/api/admin/subscriptions', {signal})) : unwrap(api.GET('/api/subscriptions', {signal})),
+    queryKey: ['subscriptions', user.id, adminEntry],
+    queryFn: ({signal}) => adminEntry ? unwrap(api.GET('/api/admin/subscriptions', {signal})) : unwrap(api.GET('/api/subscriptions', {signal})),
     refetchInterval: q => q.state.data?.some(s => isDelivering(s.status)) ? 2500 : false,
     staleTime: 0,
   })
@@ -278,79 +256,6 @@ export function refresh() {
   return query.invalidateQueries({predicate: q =>
     ['orders', 'subscriptions', 'order', 'order-events', 'admin', 'plans', 'notifications', 'sessions', 'tickets', 'ticket', 'ticket-context']
       .includes(String(q.queryKey[0]))})
-}
-
-export function useOverview(user: User) {
-  return useQuery({
-    queryKey: ['admin', user.id, 'overview'],
-    queryFn: ({signal}) => unwrap(api.GET('/api/admin/overview', {signal})),
-    staleTime: 0,
-  })
-}
-
-export function useAdminUsers(user: User) {
-  return useQuery({
-    queryKey: ['admin', user.id, 'users'],
-    queryFn: ({signal}) => unwrap(api.GET('/api/admin/users', {signal})),
-    staleTime: 0,
-  })
-}
-
-export function useAdminPlans(user: User) {
-  return useQuery({
-    queryKey: ['admin', user.id, 'plans'],
-    queryFn: ({signal}) => unwrap(api.GET('/api/admin/plans', {signal})),
-    staleTime: 0,
-  })
-}
-
-export function useAdminLines(user: User) {
-  return useQuery({
-    queryKey: ['admin', user.id, 'lines'],
-    queryFn: ({signal}) => unwrap(api.GET('/api/admin/lines', {signal})),
-    staleTime: 0,
-    gcTime: 0,
-  })
-}
-
-export function useAdminPanels(user: User, enabled = true) {
-  return useQuery({
-    enabled,
-    queryKey: ['admin', user.id, 'panels'],
-    queryFn: ({signal}) => unwrap(api.GET('/api/admin/panels', {signal})),
-    staleTime: 0,
-    gcTime: 0,
-    refetchOnWindowFocus: false,
-  })
-}
-
-export function useAdminSettings(user: User) {
-  return useQuery({
-    queryKey: ['admin', user.id, 'settings'],
-    queryFn: ({signal}) => unwrap(api.GET('/api/admin/settings', {signal})),
-    staleTime: 0,
-    gcTime: 0,
-    refetchOnWindowFocus: false,
-  })
-}
-
-export function useAudit(user: User) {
-  return useQuery({
-    queryKey: ['admin', user.id, 'audit'],
-    queryFn: ({signal}) => unwrap(api.GET('/api/admin/audit', {signal})),
-    staleTime: 0,
-  })
-}
-
-export function useAuditSearch(user: User, body?: AuditSearchInput) {
-  return useQuery({
-    queryKey: ['admin', user.id, 'audit', 'search', body],
-    enabled: user.role === 'admin' && !!body,
-    queryFn: ({signal}) => unwrap(api.POST('/api/admin/audit/search', {body: body!, signal})),
-    staleTime: 0,
-    gcTime: 0,
-    refetchOnWindowFocus: false,
-  })
 }
 
 export class SettingsConflict extends Error {}
@@ -366,62 +271,12 @@ export class ReviewConflict extends Error {}
 export class NoResponse extends Error {}
 
 export const operations = {
-  reviewPayment: (id: string, body: Model['PaymentReviewInput']) =>
-    unwrap(api.POST('/api/admin/payment-reviews/{id}', {params: {path: {id}}, body})),
-  reportUsage: (id: string, body: UsageInput) =>
-    unwrap(api.POST('/api/admin/subscriptions/{id}/usage', {params: {path: {id}}, body})),
-  setSupport: (id: string, body: Model['SupportChange']) =>
-    unwrap(api.POST('/api/admin/users/{id}/support', {params: {path: {id}}, body})),
-  createTicket: (body: TicketInput) => unwrap(api.POST('/api/tickets', {body})),
-  replyTicket: (id: string, body: TicketReply, staff: boolean) => staff
+  replyTicket: (id: string, body: TicketReply) => adminEntry
     ? unwrap(api.POST('/api/admin/tickets/{id}/reply', {params: {path: {id}}, body}))
     : unwrap(api.POST('/api/tickets/{id}/reply', {params: {path: {id}}, body})),
   changePassword: (body: Model['ChangePasswordInput']) => unwrap(api.POST('/api/me/password', {body})),
   revokeSession: (id: string) => unwrap(api.POST('/api/me/sessions/{id}/revoke', {params: {path: {id}}})),
   revokeOtherSessions: () => unwrap(api.POST('/api/me/sessions/revoke-others')),
-  readNotification: (id: string) => unwrap(api.POST('/api/notifications/{id}/read', {params: {path: {id}}})),
-  readAllNotifications: (throughId: string) => unwrap(api.POST('/api/notifications/read-all', {body: {throughId}})),
-  createLine: (body: LineInput) => unwrap(api.POST('/api/admin/lines', {body})),
-  updateLine: (code: string, body: LineInput) =>
-    unwrap(api.POST('/api/admin/lines/{code}', {params: {path: {code}}, body})),
-  removeLine: (code: string, revision: number, reason: string) =>
-    unwrap(api.POST('/api/admin/lines/{code}/remove', {params: {path: {code}}, body: {revision, reason}})),
-  createPanel: (body: PanelInput) => unwrap(api.POST('/api/admin/panels', {body})),
-  updatePanel: (id: string, body: PanelInput) =>
-    unwrap(api.POST('/api/admin/panels/{id}', {params: {path: {id}}, body})),
-  checkPanel: (id: string, revision: number) =>
-    unwrap(api.POST('/api/admin/panels/{id}/check', {params: {path: {id}}, body: {revision}})),
-  removePanel: (id: string, revision: number, reason: string) =>
-    unwrap(api.POST('/api/admin/panels/{id}/remove', {params: {path: {id}}, body: {revision, reason}})),
-  updateSettings: (body: UpdateSettingsRequest) => unwrap(api.POST('/api/admin/settings', {body})),
-  setup: (body: Model['SetupRequest']) => unwrap(api.POST('/api/setup', {body}).then(result => {
-    // Another installation or a deployment change may have closed the wizard.
-    if (result.error?.code === 'setup_complete' || result.error?.code === 'setup_forbidden') {
-      void query.invalidateQueries({queryKey: ['setup']})
-    }
-    return result
-  })),
   login: (body: Model['Credentials']) => unwrap(api.POST('/api/auth/login', {body})),
-  register: (body: Model['Credentials']) => unwrap(api.POST('/api/auth/register', {body})),
   logout: () => unwrap(api.POST('/api/auth/logout')),
-  buy: (body: Model['Purchase']) => unwrap(api.POST('/api/orders', {body})),
-  pay: (id: string) => unwrap(api.POST('/api/orders/{id}/pay', { params: {path: {id}} })),
-  cancel: (id: string) => unwrap(api.POST('/api/orders/{id}/cancel', { params: {path: {id}} })),
-  link: (id: string, password: string, linkRevision: string) =>
-    unwrap(api.POST('/api/subscriptions/{id}/link', {params: {path: {id}}, body: {password, linkRevision}})),
-  revokeLink: (id: string, password: string, linkRevision: string) =>
-    unwrap(api.POST('/api/subscriptions/{id}/link/revoke', {params: {path: {id}}, body: {password, linkRevision}})),
-  retry: (id: string, reason: string) =>
-    unwrap(api.POST('/api/admin/orders/{id}/retry', {params: {path: {id}}, body: {reason}})),
-  pause: (id: string, reason: string) =>
-    unwrap(api.POST('/api/admin/subscriptions/{id}/pause', {params: {path: {id}}, body: {reason}})),
-  resume: (id: string, reason: string) =>
-    unwrap(api.POST('/api/admin/subscriptions/{id}/resume', {params: {path: {id}}, body: {reason}})),
-  enable: (id: string, reason: string) =>
-    unwrap(api.POST('/api/admin/users/{id}/enable', {params: {path: {id}}, body: {reason}})),
-  disable: (id: string, reason: string) =>
-    unwrap(api.POST('/api/admin/users/{id}/disable', {params: {path: {id}}, body: {reason}})),
-  createPlan: (body: Model['PlanInput']) => unwrap(api.POST('/api/admin/plans', {body})),
-  updatePlan: (id: string, body: Model['PlanUpdate']) =>
-    unwrap(api.POST('/api/admin/plans/{id}', {params: {path: {id}}, body})),
 }

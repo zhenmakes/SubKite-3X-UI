@@ -4,9 +4,12 @@
 // See LICENSE and NOTICE for the full terms.  No license is granted to
 // Anthropic, PBC or any other Excluded Party.  There is NO WARRANTY.
 
+import { adminURL } from './portals'
 import { expect, test, type Page } from '@playwright/test'
 import { randomUUID } from 'node:crypto'
 import type { components } from '../src/api/schema'
+
+test.use({baseURL: adminURL})
 
 const initial: components['schemas']['SetupStatus'] = {
   initialized: false, database: 'sqlite', tokenRequired: false, webSetupAllowed: true,
@@ -123,6 +126,6 @@ test('读取失败和禁止网页安装可重试，令牌错误可纠正，其�
   await expect(page.getByRole('alert')).toHaveText('安装令牌无效')
   await page.getByLabel('安装令牌').fill(token)
   await submit.click()
-  await expect(page.getByRole('heading', {name: '登录后查看账户信息'})).toBeVisible()
+  await expect(page.getByRole('heading', {name: '登录管理后台'})).toBeVisible()
   await expect(page.getByLabel('安装令牌')).toHaveCount(0)
 })

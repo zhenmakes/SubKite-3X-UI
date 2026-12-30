@@ -20,7 +20,7 @@ function New-DemoSecretHex {
 }
 $lines = @(
     'COMPOSE_PROFILES=postgres', 'DB_DRIVER=postgres', 'DB_HOST=postgres',
-    'DB_USER=subkite', 'DB_NAME=subkite_dev', 'APP_PORT=18091',
+    'DB_USER=subkite', 'DB_NAME=subkite_dev', 'APP_PORT=18091', 'ADMIN_PORT=19091', 'ADMIN_URL=http://127.0.0.1:19091',
     'APP_URL=http://127.0.0.1:18091', "DB_PASSWORD=$(New-DemoSecretHex)"
 )
 $targetFile = [IO.File]::Open($target, [IO.FileMode]::CreateNew)

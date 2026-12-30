@@ -13,7 +13,7 @@ import type { z } from 'zod'
 import {
   LineConflict, operations, refresh, useAdminLines, useAdminPanels, useAdminPlans,
   type AdminLine, type LineInput, type User,
-} from './api/client'
+} from './api/admin'
 import { lineInput } from './line-input'
 import { Records, RecordItem } from './records'
 import { Button, Failure, Loader, Modal, Notice } from './ui'

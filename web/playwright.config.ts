@@ -6,7 +6,19 @@
 
 import { defineConfig } from '@playwright/test'
 
-const baseURL = 'http://127.0.0.1:18192'
+import {adminURL, userURL} from './e2e/portals'
+
+function portalServer(url: string, apiPort: number, entry: 'user' | 'admin') {
+  const port = new URL(url).port
+  return {
+    command: 'node ./node_modules/vite/bin/vite.js --host 127.0.0.1 --port ' + port + ' --strictPort',
+    url,
+    env: {SUBKITE_DEV_PROXY: 'http://127.0.0.1:' + apiPort, SUBKITE_ENTRY: entry},
+    reuseExistingServer: false,
+    stderr: 'ignore' as const,
+    timeout: 25_000,
+  }
+}
 
 export default defineConfig({
   testDir: './e2e',
@@ -16,7 +28,7 @@ export default defineConfig({
   timeout: 60_000,
   expect: {timeout: 12_000},
   use: {
-    baseURL,
+    baseURL: userURL,
     browserName: 'chromium',
     channel: process.env.SUBKITE_BROWSER_CHANNEL || 'chrome',
     headless: true,
@@ -26,12 +38,8 @@ export default defineConfig({
     screenshot: 'off',
     video: 'off',
   },
-  webServer: {
-    command: 'node ./node_modules/vite/bin/vite.js --host 127.0.0.1 --port 18192 --strictPort',
-    url: baseURL,
-    env: {SUBKITE_DEV_PROXY: 'http://127.0.0.1:18090'},
-    reuseExistingServer: false,
-    stderr: 'ignore',
-    timeout: 25_000,
-  },
+  webServer: [
+    portalServer(userURL, 18090, 'user'),
+    portalServer(adminURL, 18093, 'admin'),
+  ],
 })

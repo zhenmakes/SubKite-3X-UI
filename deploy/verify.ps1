@@ -12,13 +12,13 @@ Push-Location (Split-Path -Parent $PSScriptRoot)
 $server=$null
 $testDir=$null
 $varsToRestore=@{}
-foreach ($name in @('DB_DRIVER','DB_NAME','DB_USER','DB_HOST','APP_URL','APP_PORT','SQLITE_PATH','APP_SECRET','SETUP_TOKEN','SUBKITE_LOCAL_PROXY','SUBKITE_MODE','SUBKITE_DB_DRIVER','SUBKITE_TEST_DATABASE_URL','SUBKITE_DATABASE_URL','SUBKITE_ADMIN_EMAIL','SUBKITE_ADMIN_PASSWORD',
+foreach ($name in @('DB_DRIVER','DB_NAME','DB_USER','DB_HOST','APP_URL','APP_PORT','WEB_URL','WEB_PORT','ADMIN_URL','ADMIN_PORT','SUBKITE_ADMIN_ADDR','SUBKITE_TEST_ADMIN_URL','SQLITE_PATH','APP_SECRET','SETUP_TOKEN','SUBKITE_LOCAL_PROXY','SUBKITE_MODE','SUBKITE_DB_DRIVER','SUBKITE_TEST_DATABASE_URL','SUBKITE_DATABASE_URL','SUBKITE_ADMIN_EMAIL','SUBKITE_ADMIN_PASSWORD',
     'SUBKITE_TEST_ADMIN_EMAIL','SUBKITE_TEST_ADMIN_PASSWORD','SUBKITE_PAYMENT_KEY','SUBKITE_TEST_URL','SUBKITE_ADDR','SUBKITE_PUBLIC_URL','SUBKITE_DEMO_OFFLINE')) {
     $varsToRestore[$name]=[Environment]::GetEnvironmentVariable($name,'Process')
 }
 try {
-    if (Get-NetTCPConnection -LocalPort 18090 -State Listen -ErrorAction SilentlyContinue) {
-        throw 'Port 18090 is already in use. Stop the development API before running this test.'
+    if (Get-NetTCPConnection -LocalPort 18090,18093,18192,18193 -State Listen -ErrorAction SilentlyContinue) {
+        throw 'A test port (18090, 18093, 18192 or 18193) is already in use.'
     }
     # An empty process variable would override a value supplied by .env.
     foreach ($name in $varsToRestore.Keys) { Remove-Item -LiteralPath "Env:$name" -ErrorAction SilentlyContinue }
@@ -63,6 +63,9 @@ try {
     $env:SUBKITE_ADDR='127.0.0.1:18090'
     $env:SUBKITE_PUBLIC_URL='http://127.0.0.1:18090'
     $env:SUBKITE_TEST_URL=$env:SUBKITE_PUBLIC_URL
+    $env:SUBKITE_ADMIN_ADDR='127.0.0.1:18093'
+    $env:ADMIN_URL='http://127.0.0.1:18093'
+    $env:SUBKITE_TEST_ADMIN_URL=$env:ADMIN_URL
     New-Item -ItemType Directory -Force .local | Out-Null
     $exe=Join-Path (Get-Location).Path '.local\subkite-verify.exe'
     go build -buildvcs=false -mod=readonly -o $exe ./cmd/subkite
@@ -74,7 +77,8 @@ try {
         if ($server.HasExited) {throw 'Test server exited. See .local/verify.log.'}
         try {
             $r=Invoke-WebRequest -NoProxy -TimeoutSec 2 -Uri "$env:SUBKITE_TEST_URL/healthz"
-            if($r.StatusCode -eq 200){$ready=$true;break}
+            $admin=Invoke-WebRequest -NoProxy -TimeoutSec 2 -Uri "$env:SUBKITE_TEST_ADMIN_URL/healthz"
+            if($r.StatusCode -eq 200 -and $admin.StatusCode -eq 200){$ready=$true;break}
         } catch {continue}
     }
     if (!$ready) {throw 'Test server unavailable'}

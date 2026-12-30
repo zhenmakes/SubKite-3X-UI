@@ -6,6 +6,8 @@
 
 import { useRef, useState, type FormEvent } from 'react'
 import { LockKeyhole, Send } from 'lucide-react'
+import { operations as customer } from './api/customer'
+import { adminEntry } from './entry'
 import {
   NoResponse, operations, query, refreshTickets, TicketConflict, TicketUnavailable, useOrders, useSubscriptions, useTickets,
   type Ticket, type TicketDetail, type User,
@@ -97,11 +99,14 @@ export function TicketEditor(props: EditorProps) {
     setBusy(true)
     setConflict(false)
     try {
-      const result = ticket
-        ? await operations.replyTicket(ticket.id, withRequestId({body: message.data, close, revision: ticket.revision}), props.staff)
-        : await operations.createTicket(withRequestId({
+      let result: TicketDetail
+      if (ticket) {
+        result = await operations.replyTicket(ticket.id, withRequestId({body: message.data, close, revision: ticket.revision}))
+      } else if (!adminEntry) {
+        result = await customer.createTicket(withRequestId({
           body: message.data, subject: title.data!, resourceType: option?.resourceType ?? 'none', resourceId: option?.resourceId ?? '',
         }))
+      } else return
       if (query.getQueryData<User>(['me'])?.id !== user.id) return
       void refreshTickets(user)
       if (!form.isConnected) return

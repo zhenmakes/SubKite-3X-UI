@@ -6,6 +6,7 @@
 
 import { expect, test, type Page } from '@playwright/test'
 import type { Order, PaymentReview } from '../src/api/client'
+import { adminURL, userURL } from './portals'
 
 const createdAt = '2026-12-01T01:02:03Z'
 const order: Order = {
@@ -19,13 +20,15 @@ function button(page: Page, name: string) {
   return page.getByRole('button', {name, exact: true})
 }
 
-async function mockSite(page: Page, role: string) {
-  await page.route('/api/**', route => {
+async function mockSite(page: Page, role: 'admin' | 'user' | 'support') {
+  const origin = role === 'user' ? userURL : adminURL
+  await page.route(origin + '/api/**', route => {
     const path = new URL(route.request().url()).pathname
     const json = (data: unknown) => route.fulfill({json: data})
-    if (path === '/api/setup') return json({initialized: true, database: 'sqlite'})
     if (path === '/api/site') return json({siteName: 'SubKite', registrationEnabled: true})
     if (path === '/api/me') return json({id: role, role, email: role + '@example.test'})
+    expect(origin).toBe(path === '/api/setup' || path.startsWith('/api/admin/') ? adminURL : userURL)
+    if (path === '/api/setup') return json({initialized: true, database: 'sqlite'})
     if (path === '/api/notifications/unread') return json({unreadCount: 1})
     if (path === '/api/notifications') return json({items: [{
       id: '4', resourceId: order.id, kind: 'payment.returned', label: order.planName, createdAt, read: false,
@@ -52,7 +55,7 @@ test('付款核对按完整订单号筛选和游标加载，模拟退回须先�
     receivedCurrency: i === 1 ? 'USD' : 'CNY', createdAt, updatedAt: createdAt,
   }))
   const posts: unknown[] = []
-  await page.route('/api/admin/payment-reviews**', route => {
+  await page.route(url => url.origin === adminURL && url.pathname.startsWith('/api/admin/payment-reviews'), route => {
     const request = route.request()
     const {pathname, searchParams} = new URL(request.url())
     if (request.method() === 'GET') {
@@ -77,7 +80,7 @@ test('付款核对按完整订单号筛选和游标加载，模拟退回须先�
     if (item === rows[1]) return route.fulfill({status: 409, json: {code: 'review_conflict', message: '状态已更新'}})
     return route.fulfill({json: item})
   })
-  await page.goto('/admin')
+  await page.goto(adminURL + '/admin')
   await expect(page.getByText('¥25.50', {exact: true})).toBeVisible()
   await button(page, '全部订单').click()
   const active = page.getByRole('row').filter({hasText: order.id})
@@ -162,7 +165,7 @@ test('客服工作台无付款核对入口或请求', async ({page}) => {
   await mockSite(page, 'support')
   const requests: string[] = []
   page.on('request', req => { if (req.url().includes('/payment-reviews')) requests.push(req.url()) })
-  await page.goto('/admin')
+  await page.goto(adminURL + '/admin')
   await expect(page.getByRole('heading', {name: '暂无工单'})).toBeVisible()
   await expect(button(page, '付款核对')).toHaveCount(0)
   expect(requests).toEqual([])

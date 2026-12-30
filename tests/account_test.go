@@ -39,7 +39,7 @@ func sessionToken(t *testing.T, b *browser) string {
 	origin, err := url.Parse(b.origin)
 	require.NoError(t, err)
 	for _, c := range b.client.Jar.Cookies(origin) {
-		if c.Name == auth.CookieName && c.Value != "" {
+		if (c.Name == auth.CookieName || c.Name == auth.StaffCookieName) && c.Value != "" {
 			return c.Value
 		}
 	}
@@ -92,7 +92,8 @@ func (d accountDevice) RoundTrip(r *http.Request) (*http.Response, error) {
 func TestAccountSessionsAndRevocation(t *testing.T) {
 	testdb.Each(t, func(t *testing.T, pool *db.DB) {
 		admin := settingsAdmin(t, pool)
-		guest, owner := newBrowser(t, admin.origin), newBrowser(t, admin.origin)
+		owner := newBrowser(t, userOrigin(t, pool))
+		guest := newBrowser(t, owner.origin)
 		owner.client.Transport = accountDevice{owner.client.Transport.(*http.Transport)}
 		creds := register(t, owner)
 		current := accountSessions(t, owner, 1)[0]
@@ -148,7 +149,7 @@ func TestAccountSessionsAndRevocation(t *testing.T) {
 func TestAccountPasswordRotation(t *testing.T) {
 	testdb.Each(t, func(t *testing.T, pool *db.DB) {
 		admin := settingsAdmin(t, pool)
-		owner := newBrowser(t, admin.origin)
+		owner := newBrowser(t, userOrigin(t, pool))
 		creds := register(t, owner)
 		other := signedInBrowser(t, owner.origin, creds)
 		before := accountSessions(t, owner, 2)
@@ -191,7 +192,7 @@ func TestAccountPasswordRotation(t *testing.T) {
 		other.request(t, "GET", "/api/me", nil, 401)
 		other.request(t, "POST", "/api/auth/login", creds, 401)
 		other.request(t, "POST", "/api/auth/login", contract.Credentials{Email: creds.Email, Password: next}, 200)
-		checkUnread(t, admin, 0)
+		checkAdminInboxEmpty(t, pool, admin)
 		feed := owner.request(t, "GET", notificationsPath, nil, 200)
 		audit := admin.request(t, "GET", "/api/admin/audit", nil, 200)
 		for _, response := range [][]byte{data, feed, audit, owner.request(t, "GET", sessionsPath, nil, 200)} {
@@ -237,10 +238,10 @@ func raceAccountRequests(t *testing.T, clients [2]*browser, submit func(*testing
 
 func TestAccountConcurrentPasswordChanges(t *testing.T) {
 	testdb.Each(t, func(t *testing.T, pool *db.DB) {
-		admin := settingsAdmin(t, pool)
-		first := newBrowser(t, admin.origin)
+		settingsAdmin(t, pool)
+		first := newBrowser(t, userOrigin(t, pool))
 		creds := register(t, first)
-		clients := [2]*browser{first, signedInBrowser(t, admin.origin, creds)}
+		clients := [2]*browser{first, signedInBrowser(t, first.origin, creds)}
 		passwords := []string{rand.Text(), rand.Text()}
 		winner := raceAccountRequests(t, clients, func(t *testing.T, i int) []byte {
 			body := passwordChange(creds.Password, passwords[i])
@@ -251,16 +252,16 @@ func TestAccountConcurrentPasswordChanges(t *testing.T) {
 		for _, password := range []string{creds.Password, passwords[loser]} {
 			clients[loser].request(t, "POST", "/api/auth/login", contract.Credentials{Email: creds.Email, Password: password}, 401)
 		}
-		signedInBrowser(t, admin.origin, contract.Credentials{Email: creds.Email, Password: passwords[winner]})
+		signedInBrowser(t, first.origin, contract.Credentials{Email: creds.Email, Password: passwords[winner]})
 	})
 }
 
 func TestAccountConcurrentRevocation(t *testing.T) {
 	testdb.Each(t, func(t *testing.T, pool *db.DB) {
-		admin := settingsAdmin(t, pool)
-		first := newBrowser(t, admin.origin)
+		settingsAdmin(t, pool)
+		first := newBrowser(t, userOrigin(t, pool))
 		creds := register(t, first)
-		clients := [2]*browser{first, signedInBrowser(t, admin.origin, creds)}
+		clients := [2]*browser{first, signedInBrowser(t, first.origin, creds)}
 		// A request authenticated before another browser signs it out must
 		// recheck its own session before deleting the other browser's session.
 		raceAccountRequests(t, clients, func(t *testing.T, i int) []byte {
@@ -271,8 +272,8 @@ func TestAccountConcurrentRevocation(t *testing.T) {
 
 func TestAccountAuditFailureRollsBack(t *testing.T) {
 	testdb.Each(t, func(t *testing.T, pool *db.DB) {
-		admin := settingsAdmin(t, pool)
-		owner := newBrowser(t, admin.origin)
+		settingsAdmin(t, pool)
+		owner := newBrowser(t, userOrigin(t, pool))
 		creds := register(t, owner)
 		other := signedInBrowser(t, owner.origin, creds)
 		before := accountSessions(t, owner, 2)
@@ -288,7 +289,7 @@ func TestAccountAuditFailureRollsBack(t *testing.T) {
 		require.True(t, before[0] == after[0] && before[1] == after[1], "original sessions were changed")
 		other.request(t, "GET", "/api/me", nil, 200)
 		checkUnread(t, owner, 0)
-		probe := newBrowser(t, admin.origin)
+		probe := newBrowser(t, owner.origin)
 		probe.request(t, "POST", "/api/auth/login", contract.Credentials{Email: creds.Email, Password: next}, 401)
 		probe.request(t, "POST", "/api/auth/login", creds, 200)
 	})

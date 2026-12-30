@@ -71,13 +71,13 @@ func adminPlan(t *testing.T, b *browser, id string) contract.AdminPlan {
 func TestLinesAccessAndValidation(t *testing.T) {
 	testdb.Each(t, func(t *testing.T, pool *db.DB) {
 		admin := settingsAdmin(t, pool)
-		guest, user := newBrowser(t, admin.origin), newBrowser(t, admin.origin)
-		register(t, user)
+		guest := newBrowser(t, admin.origin)
+		support := supportBrowser(t, admin, userOrigin(t, pool))
 		before := fetch[[]contract.AdminLine](t, admin, "GET", linesPath, nil)
 		for _, tc := range []struct {
 			b      *browser
 			status int
-		}{{guest, 401}, {user, 403}} {
+		}{{guest, 401}, {support, 403}} {
 			tc.b.request(t, "GET", linesPath, nil, tc.status)
 			tc.b.request(t, "POST", linesPath, lineInput("QA", "测试"), tc.status)
 			change := lineInput("JP", "改名")

@@ -10,7 +10,6 @@ import (
 	"bytes"
 	"crypto/rand"
 	"encoding/json"
-	"net/http/httptest"
 	"strconv"
 	"strings"
 	"testing"
@@ -21,14 +20,21 @@ import (
 
 	"subkite.local/subscriptions/db"
 	"subkite.local/subscriptions/internal/adapters/demopanel"
-	"subkite.local/subscriptions/internal/auth"
 	"subkite.local/subscriptions/internal/commerce"
 	"subkite.local/subscriptions/internal/contract"
-	"subkite.local/subscriptions/internal/httpapi"
 	"subkite.local/subscriptions/internal/testdb"
 )
 
 const notificationsPath = "/api/notifications"
+
+func checkAdminInboxEmpty(t *testing.T, pool *db.DB, admin *browser) {
+	t.Helper()
+	admin.request(t, "GET", notificationsPath+"/unread", nil, 404)
+	me := fetch[contract.User](t, admin, "GET", "/api/me", nil)
+	var count int
+	require.NoError(t, pool.QueryRowContext(t.Context(), "SELECT count(*) FROM notifications WHERE owner_id=$1", me.ID).Scan(&count))
+	require.Zero(t, count)
+}
 
 func checkUnread(t *testing.T, b *browser, want int) {
 	t.Helper()
@@ -47,7 +53,8 @@ func insertNotification(t *testing.T, pool *db.DB, owner string, id int64) strin
 func TestNotificationsAccessAndValidation(t *testing.T) {
 	testdb.Each(t, func(t *testing.T, pool *db.DB) {
 		admin := settingsAdmin(t, pool)
-		guest, user := newBrowser(t, admin.origin), newBrowser(t, admin.origin)
+		guest := newBrowser(t, userOrigin(t, pool))
+		user := newBrowser(t, guest.origin)
 		register(t, user)
 		me := fetch[contract.User](t, user, "GET", "/api/me", nil)
 		id := insertNotification(t, pool, me.ID, 1)
@@ -57,10 +64,15 @@ func TestNotificationsAccessAndValidation(t *testing.T) {
 		guest.request(t, "POST", notificationsPath+"/"+id+"/read", nil, 401)
 		guest.request(t, "POST", notificationsPath+"/read-all", through, 401)
 
-		// Even an administrator cannot see or acknowledge another account's events.
-		checkUnread(t, admin, 0)
+		// Check resource ownership on the customer site separately from route isolation.
+		other := newBrowser(t, user.origin)
+		register(t, other)
+		checkUnread(t, other, 0)
 		require.Equal(t, contract.NotificationPage{Items: []contract.Notification{}},
-			fetch[contract.NotificationPage](t, admin, "GET", notificationsPath, nil))
+			fetch[contract.NotificationPage](t, other, "GET", notificationsPath, nil))
+		other.request(t, "POST", notificationsPath+"/"+id+"/read", nil, 404)
+		other.request(t, "POST", notificationsPath+"/read-all", through, 404)
+		checkAdminInboxEmpty(t, pool, admin)
 		admin.request(t, "POST", notificationsPath+"/"+id+"/read", nil, 404)
 		admin.request(t, "POST", notificationsPath+"/read-all", through, 404)
 		const missing = "9223372036854775807"
@@ -81,11 +93,13 @@ func TestNotificationsAccessAndValidation(t *testing.T) {
 
 func TestNotificationsPaginationAndRead(t *testing.T) {
 	testdb.Each(t, func(t *testing.T, pool *db.DB) {
-		admin := settingsAdmin(t, pool)
-		user := newBrowser(t, admin.origin)
+		settingsAdmin(t, pool)
+		user := newBrowser(t, userOrigin(t, pool))
 		register(t, user)
+		other := newBrowser(t, user.origin)
+		register(t, other)
 		me := fetch[contract.User](t, user, "GET", "/api/me", nil)
-		operator := fetch[contract.User](t, admin, "GET", "/api/me", nil)
+		operator := fetch[contract.User](t, other, "GET", "/api/me", nil)
 		// Sparse IDs beyond Number.MAX_SAFE_INTEGER must round-trip exactly.
 		const base int64 = 1<<53 + 1
 		ids := make([]string, 40)
@@ -161,7 +175,7 @@ func TestNotificationsPaginationAndRead(t *testing.T) {
 		var readAt time.Time
 		require.NoError(t, pool.QueryRowContext(t.Context(), "SELECT read_at FROM notifications WHERE id=$1", base+60).Scan(&readAt))
 		require.True(t, readAt.Equal(original))
-		checkUnread(t, admin, 1)
+		checkUnread(t, other, 1)
 		user.request(t, "POST", notificationsPath+"/"+latest+"/read", nil, 200)
 		checkUnread(t, user, 0)
 		require.Equal(t, contract.NotificationPage{Items: []contract.Notification{}}, page("?unread=true"))
@@ -176,9 +190,8 @@ func TestNotificationsCheckoutAndPrivacy(t *testing.T) {
 		orders, err := commerce.New(pool, demopanel.Panel{Pool: pool}, key, true)
 		require.NoError(t, err)
 		startWorker(t, orders)
-		server := httptest.NewServer(httpapi.New(pool, auth.New(pool, false), orders, key))
-		t.Cleanup(server.Close)
-		admin, owner := newBrowser(t, server.URL), newBrowser(t, server.URL)
+		userURL, adminURL := shopOrigins(t, pool, orders, key)
+		admin, owner := newBrowser(t, adminURL), newBrowser(t, userURL)
 		admin.request(t, "POST", "/api/setup", contract.SetupRequest{
 			Email: "operator@example.test", Password: rand.Text(),
 		}, 200)
@@ -211,7 +224,7 @@ func TestNotificationsCheckoutAndPrivacy(t *testing.T) {
 		old := issue(t, owner, subID, credentials.Password)
 		current := issue(t, owner, subID, credentials.Password)
 		owner.request(t, "GET", old, nil, 404)
-		checkUnread(t, admin, 0)
+		checkAdminInboxEmpty(t, pool, admin)
 
 		// Failing a later audit write must also undo the notification, the
 		// subscription change and the replacement of the existing link.

@@ -40,15 +40,29 @@ type API struct {
 }
 type userKey struct{}
 
+// New registers the customer API. Management operations never enter this router.
 func New(pool *db.DB, accounts *auth.Service, orders *commerce.Service, appSecret []byte, setup ...SetupConfig) http.Handler {
-	a := &API{pool: pool, q: store.New(pool), auth: accounts, orders: orders, appSecret: appSecret,
-		panels: panels.New(pool, appSecret, xui.Client{}),
+	return newRouter(pool, accounts, orders, appSecret, false, setup...)
+}
+
+// NewAdmin serves the installation wizard and the administrator/support API.
+func NewAdmin(pool *db.DB, accounts *auth.Service, orders *commerce.Service, appSecret []byte, setup ...SetupConfig) http.Handler {
+	return newRouter(pool, accounts, orders, appSecret, true, setup...)
+}
+
+func newRouter(pool *db.DB, accounts *auth.Service, orders *commerce.Service, appSecret []byte, staff bool, setup ...SetupConfig) http.Handler {
+	if accounts.IsStaff() != staff {
+		panic("authentication scope must match the HTTP listener")
 	}
-	if len(setup) > 0 {
-		a.setup = setup[0]
+	a := &API{pool: pool, q: store.New(pool), auth: accounts, orders: orders, appSecret: appSecret}
+	if staff {
+		a.panels = panels.New(pool, appSecret, xui.Client{})
+		if len(setup) > 0 {
+			a.setup = setup[0]
+		}
 	}
 	r := chi.NewRouter()
-	r.Use(a.protect)
+	r.Use(responsePolicy)
 	r.Get("/healthz", func(w http.ResponseWriter, r *http.Request) {
 		ctx, cancel := context.WithTimeout(r.Context(), 2*time.Second)
 		defer cancel()
@@ -58,40 +72,85 @@ func New(pool *db.DB, accounts *auth.Service, orders *commerce.Service, appSecre
 		}
 		respond(w, contract.Message{Message: "ok"}, nil)
 	})
-	r.Get("/sub/{token}", a.download)
-	r.Post("/api/demo/receipt", a.receipt)
-	r.NotFound(func(w http.ResponseWriter, r *http.Request) { problem(w, 404, "not_found", "未找到该地址") })
-	return contract.HandlerWithOptions(a, contract.ChiServerOptions{BaseRouter: r,
+	if !staff {
+		r.Get("/sub/{token}", a.download)
+		r.Post("/api/demo/receipt", a.receipt)
+	}
+	r.NotFound(func(w http.ResponseWriter, _ *http.Request) { problem(w, 404, "not_found", "未找到该地址") })
+
+	// Walk the generated endpoint catalog at startup, never at request time.
+	// Only mount paths belonging to this listener. A request header, URL or
+	// cookie can neither select nor override the other handler.
+	catalog := chi.NewRouter()
+	contract.HandlerWithOptions(a, contract.ChiServerOptions{BaseRouter: catalog,
 		ErrorHandlerFunc: func(w http.ResponseWriter, _ *http.Request, _ error) {
 			problem(w, 400, "invalid", "请求参数错误")
 		}})
+	err := chi.Walk(catalog, func(method, pattern string, h http.Handler, mw ...func(http.Handler) http.Handler) error {
+		if servesPath(pattern, staff) {
+			r.Method(method, pattern, a.protect(pattern, chi.Chain(mw...).Handler(h)))
+		}
+		return nil
+	})
+	if err != nil {
+		panic(err)
+	}
+	return r
 }
 
-func (a *API) protect(next http.Handler) http.Handler {
-	guard := http.NewCrossOriginProtection()
+// Unknown path families are closed by default. API tests check the x-portal
+// declaration for every path against the two deployed routers.
+func servesPath(path string, staff bool) bool {
+	switch path {
+	case "/api/site", "/api/auth/login", "/api/auth/logout", "/api/me":
+		return true
+	case "/api/setup":
+		return staff
+	case "/api/auth/register", "/api/plans":
+		return !staff
+	}
+	if strings.HasPrefix(path, "/api/me/") {
+		return true
+	}
+	if staff {
+		return strings.HasPrefix(path, "/api/admin/")
+	}
+	for _, base := range []string{"/api/tickets", "/api/orders", "/api/subscriptions", "/api/notifications"} {
+		if path == base || strings.HasPrefix(path, base+"/") {
+			return true
+		}
+	}
+	return false
+}
+
+func responsePolicy(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "private, no-store")
 		w.Header().Set("X-Content-Type-Options", "nosniff")
 		w.Header().Set("Referrer-Policy", "no-referrer")
 		r.Body = http.MaxBytesReader(w, r.Body, 32<<10)
-		path := r.URL.Path
-		if path == "/api/demo/receipt" {
-			next.ServeHTTP(w, r)
-			return
-		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+func (a *API) protect(pattern string, next http.Handler) http.Handler {
+	guard := http.NewCrossOriginProtection()
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != "GET" && r.Method != "HEAD" {
 			if r.Header.Get("X-Requested-With") != "XMLHttpRequest" || guard.Check(r) != nil {
 				problem(w, 403, "forbidden", "请从本站重新提交")
 				return
 			}
 		}
-		if strings.HasPrefix(path, "/api/") && path != "/api/plans" && path != "/api/site" && path != "/api/setup" && !strings.HasPrefix(path, "/api/auth/") {
+		switch pattern {
+		case "/api/plans", "/api/site", "/api/setup", "/api/auth/login", "/api/auth/register":
+		default:
 			user, err := a.auth.Current(r)
 			if err != nil {
 				fail(w, err)
 				return
 			}
-			if strings.HasPrefix(path, "/api/admin/") && user.Role != "admin" && !(user.Role == "support" && supportRoute(r)) {
+			if strings.HasPrefix(pattern, "/api/admin/") && user.Role != "admin" && !(user.Role == "support" && supportRoute(r)) {
 				problem(w, 403, "forbidden", "需要管理员权限")
 				return
 			}
@@ -100,6 +159,7 @@ func (a *API) protect(next http.Handler) http.Handler {
 		next.ServeHTTP(w, r)
 	})
 }
+
 func viewer(r *http.Request) auth.User {
 	return r.Context().Value(userKey{}).(auth.User)
 }

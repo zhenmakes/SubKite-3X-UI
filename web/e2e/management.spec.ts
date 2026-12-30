@@ -4,6 +4,7 @@
 // See LICENSE and NOTICE for the full terms.  No license is granted to
 // Anthropic, PBC or any other Excluded Party.  There is NO WARRANTY.
 
+import { adminURL } from './portals'
 import { expect, test } from '@playwright/test'
 import { randomUUID } from 'node:crypto'
 
@@ -14,9 +15,9 @@ test('后台显示数据库类型、禁用用户、恢复访问并查询审计',
   const headers = {'X-Requested-With': 'XMLHttpRequest'}
   const target = { email: randomUUID() + '@example.test', password: randomUUID() }
   expect((await request.post('/api/auth/register', {headers, data: target})).ok()).toBe(true)
-  expect((await request.get('/api/admin/overview')).status()).toBe(403)
-  expect((await page.request.post('/api/auth/login', {headers, data: {email, password}})).ok()).toBe(true)
-  await page.goto('/admin')
+  expect((await request.get('/api/admin/overview')).status()).toBe(404)
+  expect((await page.request.post(adminURL + '/api/auth/login', {headers, data: {email, password}})).ok()).toBe(true)
+  await page.goto(adminURL + '/admin')
   const provider = process.env.SUBKITE_DB_DRIVER === 'sqlite' ? 'SQLite' : 'PostgreSQL'
   await expect(page.getByText('数据库 · ' + provider)).toBeVisible()
   await expect(page.getByText('累计模拟入账')).toBeVisible()
@@ -52,8 +53,8 @@ test('套餐创建、修改和上下架，用户按套餐购买及续费', async
   const password = process.env.SUBKITE_TEST_ADMIN_PASSWORD
   test.skip(!email || !password, '隔离测试管理员未配置')
   const headers = {'X-Requested-With': 'XMLHttpRequest'}
-  expect((await page.request.post('/api/auth/login', {headers, data: {email, password}})).ok()).toBe(true)
-  await page.goto('/admin')
+  expect((await page.request.post(adminURL + '/api/auth/login', {headers, data: {email, password}})).ok()).toBe(true)
+  await page.goto(adminURL + '/admin')
   await page.getByRole('button', {name:'套餐管理'}).click()
   await page.getByRole('button', {name:'新建套餐'}).click()
   const name = '验收双线-' + randomUUID().slice(0, 8)

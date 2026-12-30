@@ -8,18 +8,19 @@ import { expect, test, type Page } from '@playwright/test'
 import { randomUUID } from 'node:crypto'
 import type { Order, Subscription, UsageInput } from '../src/api/client'
 import { expectApi } from './api-check'
+import { adminURL, userURL } from './portals'
 
 function button(page: Page, name: string) {
   return page.getByRole('button', {name, exact: true})
 }
 
-test('管理员模拟累计流量采集，回退整批不计，耗尽提醒后加购保留读数', async ({page, browser, baseURL}) => {
+test('管理员模拟累计流量采集，回退整批不计，耗尽提醒后加购保留读数', async ({page, browser}) => {
   const email = process.env.SUBKITE_TEST_ADMIN_EMAIL
   const password = process.env.SUBKITE_TEST_ADMIN_PASSWORD
   test.skip(!email || !password, '隔离测试管理员未配置')
   const headers = {'X-Requested-With': 'XMLHttpRequest'}
-  await expectApi('登录管理员', page.request.post('/api/auth/login', {headers, data: {email, password}}))
-  const customer = await browser.newContext({baseURL})
+  await expectApi('登录管理员', page.request.post(adminURL + '/api/auth/login', {headers, data: {email, password}}))
+  const customer = await browser.newContext({baseURL: userURL})
   try {
     const buyer = await customer.newPage()
     const data = {email: randomUUID() + '@example.test', password: randomUUID()}
@@ -38,7 +39,7 @@ test('管理员模拟累计流量采集，回退整批不计，耗尽提醒后�
     await buyer.goto('/subscriptions')
     await expect(buyer.getByText('模拟用量尚未采集')).toBeVisible()
     await expect(button(buyer, '录入用量')).toHaveCount(0)
-    await page.goto('/admin')
+    await page.goto(adminURL + '/admin')
     await button(page, '订阅管理').click()
     await page.getByRole('searchbox').fill(subscriptionId)
     const row = page.getByRole('row').filter({hasText: subscriptionId})
@@ -112,13 +113,15 @@ test('模拟计量精确回填，按原参数重试，冲突后核对，未交�
     lines: [{code: 'A', name: 'W'.repeat(48), status: 'ready'}, {code: 'B', name: '次线路', status: 'ready'}],
   }
   const reports: UsageInput[] = []
-  await page.route('/api/**', route => {
+  await page.route(url => url.pathname.startsWith('/api/'), route => {
     const request = route.request()
-    const path = new URL(request.url()).pathname
+    const {origin, pathname: path} = new URL(request.url())
     const json = (data: unknown, status = 200) => route.fulfill({json: data, status})
-    if (path === '/api/setup') return json({initialized: true, database: 'sqlite'})
     if (path === '/api/site') return json({siteName: 'SubKite', registrationEnabled: true})
-    if (path === '/api/me') return json({id: 'admin', role: 'admin', email: 'operator@example.test'})
+    const role = origin === adminURL ? 'admin' : 'user'
+    if (path === '/api/me') return json({id: role, role, email: role + '@example.test'})
+    expect(origin).toBe(path === '/api/setup' || path.startsWith('/api/admin/') ? adminURL : userURL)
+    if (path === '/api/setup') return json({initialized: true, database: 'sqlite'})
     if (path === '/api/notifications/unread') return json({unreadCount: 0})
     if (path === '/api/admin/overview') return json({
       database: 'sqlite', users: 1, disabledUsers: 0, activeSubscriptions: 1, activePlans: 1, orders: 1,
@@ -150,7 +153,8 @@ test('模拟计量精确回填，按原参数重试，冲突后核对，未交�
     await page.setViewportSize({width, height: 840})
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), '宽度 ' + width).toBe(true)
   }
-  await page.getByRole('link', {name: '运营管理'}).click()
+  await expect(page.getByRole('link', {name: '运营管理'})).toHaveCount(0)
+  await page.goto(adminURL + '/admin')
   await button(page, '订阅管理').click()
   const open = button(page, '录入用量')
   await expect(open).toHaveCount(1)

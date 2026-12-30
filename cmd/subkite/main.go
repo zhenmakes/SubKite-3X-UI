@@ -40,16 +40,7 @@ func run(ctx context.Context, args []string) error {
 	}
 	cmd := args[0]
 	if cmd == "healthcheck" {
-		c := &http.Client{Timeout: 3 * time.Second}
-		r, e := c.Get("http://127.0.0.1:18090/healthz")
-		if e != nil {
-			return e
-		}
-		defer r.Body.Close()
-		if r.StatusCode != 200 {
-			return errors.New("unhealthy")
-		}
-		return nil
+		return healthcheck(ctx)
 	}
 	cfg, err := config.Load(os.Getenv)
 	if err != nil {
@@ -87,6 +78,24 @@ func run(ctx context.Context, args []string) error {
 	if err != nil {
 		return err
 	}
+	var endpoints []endpoint
+	if cmd != "worker" {
+		// Finish both binds before starting either HTTP service or the worker.
+		// A configuration error cannot leave a half-running installation.
+		setup := httpapi.SetupConfig{Token: cfg.SetupToken, PublicURL: cfg.AdminURL, LocalProxy: cfg.LocalProxy}
+		endpoints = []endpoint{
+			{name: "user", addr: cfg.Addr, handler: httpapi.New(pool, accounts, orders, key)},
+			{name: "staff", addr: cfg.AdminAddr, handler: httpapi.NewAdmin(pool, auth.NewStaff(pool, cfg.AdminSecure), orders, key, setup)},
+		}
+		for i := range endpoints {
+			ep := &endpoints[i]
+			ep.listener, err = net.Listen("tcp", ep.addr)
+			if err != nil {
+				return fmt.Errorf("%s listener: %w", ep.name, err)
+			}
+			defer ep.listener.Close()
+		}
+	}
 	if cmd != "api" {
 		if err = orders.Start(context.Background()); err != nil {
 			return err
@@ -103,25 +112,86 @@ func run(ctx context.Context, args []string) error {
 		<-ctx.Done()
 		return nil
 	}
-	listener, err := net.Listen("tcp", cfg.Addr)
+	return serve(ctx, endpoints)
+}
+
+type endpoint struct {
+	name, addr string
+	handler    http.Handler
+	listener   net.Listener
+}
+
+func serve(ctx context.Context, endpoints []endpoint) error {
+	done := make(chan error, len(endpoints))
+	servers := make([]*http.Server, 0, len(endpoints))
+	for _, ep := range endpoints {
+		server := &http.Server{Handler: ep.handler,
+			ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 12 * time.Second,
+			WriteTimeout: 25 * time.Second, IdleTimeout: time.Minute,
+		}
+		servers = append(servers, server)
+		slog.Info("HTTP service listening", "portal", ep.name, "addr", ep.listener.Addr())
+		go func() { done <- fmt.Errorf("%s HTTP server: %w", ep.name, server.Serve(ep.listener)) }()
+	}
+	var result error
+	select {
+	case <-ctx.Done():
+	case result = <-done:
+	}
+	shutdown, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	drained := make(chan error, len(servers))
+	for _, server := range servers {
+		go func() {
+			err := server.Shutdown(shutdown)
+			if err != nil {
+				_ = server.Close()
+			}
+			drained <- err
+		}()
+	}
+	for range servers {
+		result = errors.Join(result, <-drained)
+	}
+	return result
+}
+
+func healthcheck(ctx context.Context) error {
+	ctx, cancel := context.WithTimeout(ctx, 2500*time.Millisecond)
+	defer cancel()
+	client := &http.Client{Transport: &http.Transport{Proxy: nil}, CheckRedirect: func(_ *http.Request, _ []*http.Request) error { return http.ErrUseLastResponse }}
+	defer client.CloseIdleConnections()
+	user, admin := config.ListenAddresses(os.Getenv)
+	// Share a deadline without making one portal wait for the other.
+	results := make(chan error, 2)
+	for _, addr := range []string{user, admin} {
+		go func() { results <- probe(ctx, client, addr) }()
+	}
+	return errors.Join(<-results, <-results)
+}
+
+func probe(ctx context.Context, client *http.Client, addr string) error {
+	host, port, err := net.SplitHostPort(addr)
 	if err != nil {
 		return err
 	}
-	setup := httpapi.SetupConfig{Token: cfg.SetupToken, PublicURL: cfg.PublicURL, LocalProxy: cfg.LocalProxy}
-	server := &http.Server{
-		Handler:           httpapi.New(pool, accounts, orders, key, setup),
-		ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 12 * time.Second,
-		WriteTimeout: 25 * time.Second, IdleTimeout: time.Minute,
+	switch host {
+	case "", "0.0.0.0":
+		host = "127.0.0.1"
+	case "::":
+		host = "::1"
 	}
-	slog.Info("local demo listening", "addr", cfg.Addr, "command", cmd, "database", pool.DriverName())
-	done := make(chan error, 1)
-	go func() { done <- server.Serve(listener) }()
-	select {
-	case <-ctx.Done():
-		timeout, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-		defer cancel()
-		return server.Shutdown(timeout)
-	case e := <-done:
-		return fmt.Errorf("http: %w", e)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, "http://"+net.JoinHostPort(host, port)+"/healthz", nil)
+	if err != nil {
+		return err
 	}
+	r, err := client.Do(req)
+	if err != nil {
+		return err
+	}
+	r.Body.Close()
+	if r.StatusCode != http.StatusOK {
+		return errors.New("unhealthy listener")
+	}
+	return nil
 }

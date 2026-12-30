@@ -30,8 +30,8 @@ function eventTone(kind: string) {
   return 'normal'
 }
 
-export function OrderTimeline({user, order, admin = false}: {user: User; order: Order; admin?: boolean}) {
-  const events = useOrderEvents(user, order, admin)
+export function OrderTimeline({user, order}: {user: User; order: Order}) {
+  const events = useOrderEvents(user, order)
   const items = events.data?.pages.flatMap(page => page.items) ?? []
   const rows = useRef<HTMLOListElement>(null)
   const loadEarlier = async () => {
@@ -73,6 +73,6 @@ export function AdminProgress({user, order, close}: {user: User; order: Order; c
       ['订单状态', <Status value={order.status}/>],
       ['订单金额', money(order.amountMinor, order.currency)],
     ]}/>
-    <OrderTimeline user={user} order={order} admin/>
+    <OrderTimeline user={user} order={order}/>
   </Modal>
 }

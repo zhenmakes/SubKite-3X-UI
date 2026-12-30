@@ -4,43 +4,23 @@
 // See LICENSE and NOTICE for the full terms.  No license is granted to
 // Anthropic, PBC or any other Excluded Party.  There is NO WARRANTY.
 
-import { useEffect, useState, type ReactNode } from 'react'
+import { useEffect } from 'react'
 import { Link, useRouterState } from '@tanstack/react-router'
-import {
-  ArrowRight, CalendarDays, Layers3, LockKeyhole,
-  Plus, ReceiptText, RefreshCw, type LucideIcon,
-} from 'lucide-react'
-import type { ColumnDef } from '@tanstack/react-table'
-import { Admin } from './admin'
+import { CalendarDays, LockKeyhole, Plus, RefreshCw } from 'lucide-react'
+import { Empty, NoRecord, Orders } from './record-lists'
 import { Notifications } from './notifications'
 import { Security } from './security'
 import { Tickets } from './tickets'
-import { AdminProgress } from './order-timeline'
-import { canReportUsage } from './usage-input'
-import { UsageReport } from './usage-report'
 import { SubscriptionLinks } from './subscription-links'
-import { reviewSummary } from './review-text'
-import { Records, RecordItem } from './records'
-import { refresh, useOrders, usePlans, useSession, useSite, useSubscriptions, type User, type Order, type Subscription, type Plan } from './api/client'
-import { canExtend, dateTime, formatGB, isRetryable, kindText, money, usage } from './domain'
+import { refresh, usePlans, useSession, useSite, useSubscriptions, type User, type Subscription, type Plan } from './api/client'
+import { canExtend, dateTime, formatGB, usage } from './domain'
 import { show } from './overlay'
 import { Button, Failure, LineStatus, Loader, Notice, Status, ViewAction } from './ui'
 import './account.css'
+import './usage.css'
+import './reviews.css'
 
-type AccountPage = 'orders' | 'subscriptions' | 'admin' | 'notifications' | 'security' | 'tickets'
-
-function Empty({ icon: Icon, title, description, children }: {
-  icon: LucideIcon; title: string; description: string; children?: ReactNode
-}) {
-  return <section className="surface empty account-empty">
-    <div className="empty-icon"><Icon size={21} aria-hidden/></div>
-    <div>
-      <h2>{title}</h2>
-      <p className="subtext">{description}</p>
-    </div>
-    {children}
-  </section>
-}
+type AccountPage = 'orders' | 'subscriptions' | 'notifications' | 'security' | 'tickets'
 
 function AccountWall() {
   const {data: site} = useSite()
@@ -49,15 +29,6 @@ function AccountWall() {
       <Button onClick={() => show({view: 'auth', mode: 'login'})}>登录</Button>
       {site?.registrationEnabled && <Button variant="outline" onClick={() => show({view: 'auth', mode: 'register'})}>注册</Button>}
     </div>
-  </Empty>
-}
-
-function NoRecord({name, admin = false}: {name: '订阅' | '订单'; admin?: boolean}) {
-  const subscription = name === '订阅'
-  const description = subscription ? '套餐开通后，可在这里查看剩余流量、获取订阅链接。' : '下单后，可在这里查看付款状态和交付进度。'
-  return <Empty icon={subscription ? Layers3 : ReceiptText} title={`暂无${name}`}
-    description={admin ? `用户的${name}记录会显示在这里。` : description}>
-    {!admin && <Button asChild><Link to="/">选购套餐 <ArrowRight size={15}/></Link></Button>}
   </Empty>
 }
 
@@ -139,79 +110,12 @@ function Subscriptions({user}: {user: User}) {
   </div>
 }
 
-function Orders({user, reviews}: {user: User; reviews?: (orderId: string) => void}) {
-  const admin = !!reviews
-  const [selected, setSelected] = useState('')
-  const orders = useOrders(user, admin)
-  if (orders.error) return <Failure error={orders.error} retry={orders.refetch}/>
-  if (orders.isPending) return <Loader/>
-  if (!orders.data.length) return <NoRecord name="订单" admin={admin}/>
-  const columns: ColumnDef<Order>[] = [
-    {header: '购买项目 / 订单号', id: 'item', accessorFn: o => `${o.planName} · ${kindText[o.kind]} ${o.id}`,
-      cell: ({row: {original: o}}) => <>
-        <RecordItem name={o.planName} kind={kindText[o.kind]} id={o.id}/>
-        {reviewSummary(o) && <small className="order-exceptions" data-pending={o.reviewPending > 0}>
-          异常款项 {reviewSummary(o)}
-        </small>}
-      </>},
-    {header: '订单金额', accessorFn: o => money(o.amountMinor, o.currency)},
-    admin ? {header: '线路', id: 'lines', cell: ({row}) => row.original.lines?.length ? <LineStatus lines={row.original.lines}/> : '—'}
-      : {header: '下单时间', accessorFn: o => dateTime(o.createdAt)},
-    {header: '状态', accessorKey: 'status', cell: ({row}) => <Status value={row.original.status}/>},
-    {header: '操作', id: 'actions', cell: ({row: { original: o }}) =>
-      reviews ? <div className="actions justify-end">
-        <button className="text-link" onClick={() => setSelected(o.id)}>查看进度</button>
-        {reviewSummary(o) && <button className="text-link" onClick={() => reviews(o.id)}>查看核对</button>}
-        {isRetryable(o.status) && <button className="text-link"
-          onClick={() => show({view: 'review', record: o, action: 'retry'})}>重新交付</button>}
-      </div>
-        : <ViewAction onClick={() => show({view: 'order', id: o.id})}>{o.status === 'pending' ? '去支付' : '详情'}</ViewAction>},
-  ]
-  const current = selected && orders.data.find(o => o.id === selected)
-  return <>
-    <Records rows={orders.data} columns={columns} placeholder="搜索订单号或购买项目" label={admin ? '全部订单' : '订单记录'}/>
-    {admin && current && <AdminProgress user={user} order={current} close={() => setSelected('')}/>}
-  </>
-}
-
-function AdminSubscriptions({user}: {user: User}) {
-  const [target, setTarget] = useState<Subscription>()
-  const subs = useSubscriptions(user, true)
-  if (subs.error) return <Failure error={subs.error} retry={subs.refetch}/>
-  if (subs.isPending) return <Loader/>
-  if (!subs.data.length) return <NoRecord name="订阅" admin/>
-  const columns: ColumnDef<Subscription>[] = [
-    {header: '套餐 / 订阅号', id: 'item', accessorFn: s => `${s.planName} ${s.id}`,
-      cell: ({row}) => <RecordItem name={row.original.planName} id={row.original.id}/>},
-    {header: '已用 / 总量', accessorFn: s => `${formatGB(s.usedBytes)} / ${formatGB(s.totalBytes)}`,
-      cell: ({row: {original: s}, getValue}) => <div>{String(getValue())}
-        <small className={'usage-sampled' + (s.usageReview || s.usageStale ? ' warning' : '')}>
-          {s.usageReview ? '计数回退，待核对' : s.usageStale ? '超过 24 小时未更新' : s.usageAt ? '采集于 ' + dateTime(s.usageAt) : '未采集'}
-        </small>
-      </div>},
-    {header: '到期时间', accessorFn: s => dateTime(s.expiresAt)},
-    {header: '状态', accessorKey: 'status', cell: ({row}) => <Status value={row.original.status}/>},
-    {header: '操作', id: 'actions', cell: ({row: {original: s}}) =>
-      ['active','paused','exhausted'].includes(s.status) ? <div className="actions justify-end">
-        {user.role === 'admin' && canReportUsage(s) &&
-          <button className="text-link" onClick={() => setTarget(s)}>录入用量</button>}
-        <button className="text-link" onClick={() => show({view: 'review', record: s, action: s.status === 'paused' ? 'resume' : 'pause'})}>
-          {s.status === 'paused' ? '恢复' : '暂停'}
-        </button>
-      </div> : '—'},
-  ]
-  return <>
-    <Records rows={subs.data} columns={columns} placeholder="搜索订阅号或套餐" label="订阅管理"/>
-    {target && user.role === 'admin' && <UsageReport sub={target} close={() => setTarget(undefined)}/>}
-  </>
-}
-
 export function Account({page}: {page: AccountPage}) {
   const {data: user, error, isPending, refetch} = useSession()
   if (isPending) return <Loader/>
   if (error) return <Failure error={error} retry={refetch}/>
   const title = {
-    subscriptions: '我的订阅', orders: '订单记录', admin: user?.role === 'support' ? '客服工作台' : '运营管理',
+    subscriptions: '我的订阅', orders: '订单记录',
     notifications: '站内通知', security: '账户安全', tickets: '我的工单',
   }[page]
   return <div className="account-view">
@@ -220,11 +124,8 @@ export function Account({page}: {page: AccountPage}) {
       {user && <button className="help-link" onClick={() => refresh()}><RefreshCw size={15}/>刷新</button>}
     </header>
     {!user ? <AccountWall/> : <>
-      {page === 'admin' && (user.role === 'support'
-        ? <Tickets key={'support-' + user.id} user={user} staff/>
-        : <Admin key={user.id} user={user} orders={reviews => <Orders user={user} reviews={reviews}/>}
-          subscriptions={<AdminSubscriptions user={user}/>}/>)}
-      {page === 'orders' && <Orders user={user}/>}
+      {page === 'orders' && <Orders user={user} actions={o =>
+        <ViewAction onClick={() => show({view: 'order', id: o.id})}>{o.status === 'pending' ? '去支付' : '详情'}</ViewAction>}/>}
       {page === 'subscriptions' && <Subscriptions user={user}/>}
       {page === 'notifications' && <Notifications user={user} key={user.id}/>}
       {page === 'security' && <Security user={user} key={user.id}/>}

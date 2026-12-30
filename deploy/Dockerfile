@@ -32,7 +32,7 @@ COPY LICENSE NOTICE /src/
 COPY web/package.json web/pnpm-lock.yaml web/pnpm-workspace.yaml ./
 RUN npm install -g "$(node -p "require('./package.json').packageManager")" \
     && pnpm install --frozen-lockfile
-COPY web/index.html web/tsconfig.json web/vite.config.ts ./
+COPY web/index.html web/admin.html web/tsconfig.json web/vite.config.ts ./
 COPY web/src/ src/
 COPY web/public/ public/
 RUN pnpm run build

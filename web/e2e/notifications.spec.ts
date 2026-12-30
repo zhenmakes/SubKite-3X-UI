@@ -85,7 +85,7 @@ test('通知列表按十进制游标加载，重试不丢失原页，全部已�
     const {pathname: path, searchParams} = new URL(request.url())
     if (path === '/api/setup') return route.fulfill({json: {initialized: true, database: 'sqlite'}})
     if (path === '/api/site') return route.fulfill({json: {siteName: 'SubKite', logoUrl: '', registrationEnabled: true}})
-    if (path === '/api/me') return route.fulfill({json: {id: 'user', role: 'admin', email: 'test@example.test'}})
+    if (path === '/api/me') return route.fulfill({json: {id: 'user', role: 'user', email: 'test@example.test'}})
     if (path === '/api/notifications/unread') return route.fulfill({json: {unreadCount: count()}})
     if (path === '/api/notifications') {
       const before = searchParams.get('before')

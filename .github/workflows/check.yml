@@ -66,6 +66,7 @@ jobs:
           SUBKITE_MODE: demo
           SUBKITE_BROWSER_CHANNEL: chromium
           SUBKITE_TEST_URL: http://127.0.0.1:18090
+          SUBKITE_TEST_ADMIN_URL: http://127.0.0.1:18093
         run: |
           set -euo pipefail
           export SUBKITE_PAYMENT_KEY="$(openssl rand -hex 32)"
@@ -85,6 +86,7 @@ jobs:
             server=$!
             trap 'kill "$server" || true' EXIT
             curl --retry-connrefused --retry 10 --retry-delay 1 -fsS "$SUBKITE_TEST_URL/healthz"
+            curl --retry-connrefused --retry 10 --retry-delay 1 -fsS "$SUBKITE_TEST_ADMIN_URL/healthz"
             "$RUNNER_TEMP/subkite" admin
             go test -count=1 ./...
             pnpm --dir web e2e

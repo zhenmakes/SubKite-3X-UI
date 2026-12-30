@@ -49,11 +49,11 @@ func insertAuditEntry(t *testing.T, pool *db.DB, actor contract.User, action, su
 func TestAuditSearchAccessAndValidation(t *testing.T) {
 	testdb.Each(t, func(t *testing.T, pool *db.DB) {
 		admin := settingsAdmin(t, pool)
-		guest, user := newBrowser(t, admin.origin), newBrowser(t, admin.origin)
+		guest, user := newBrowser(t, admin.origin), newBrowser(t, userOrigin(t, pool))
 		creds := register(t, user)
 		id := fetch[contract.User](t, user, "GET", "/api/me", nil).ID
 		guest.request(t, "POST", auditSearchPath, map[string]string{}, 401)
-		user.request(t, "POST", auditSearchPath, map[string]string{}, 403)
+		user.request(t, "POST", auditSearchPath, map[string]string{}, 404)
 		admin.request(t, "POST", "/api/admin/users/"+id+"/support", supportChange(true, 1, "客服轮值"), 200)
 		support := supportLogin(t, admin.origin, creds, id, "support")
 		support.request(t, "POST", auditSearchPath, map[string]string{}, 403)

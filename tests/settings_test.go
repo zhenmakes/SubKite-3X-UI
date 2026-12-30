@@ -57,14 +57,15 @@ func settingsResponse[T any](t *testing.T, data []byte) T {
 func TestSettingsAccessAndRegistration(t *testing.T) {
 	testdb.Each(t, func(t *testing.T, pool *db.DB) {
 		admin := settingsAdmin(t, pool)
-		guest := newBrowser(t, admin.origin)
-		user := newBrowser(t, admin.origin)
+		guest := newBrowser(t, userOrigin(t, pool))
+		user := newBrowser(t, guest.origin)
+		staff := supportBrowser(t, admin, guest.origin)
 		existing := register(t, user)
 		change := settingsChange()
 		for _, tc := range []struct {
 			b      *browser
 			status int
-		}{{guest, 401}, {user, 403}} {
+		}{{newBrowser(t, admin.origin), 401}, {staff, 403}, {user, 404}} {
 			tc.b.request(t, "GET", settingsPath, nil, tc.status)
 			tc.b.request(t, "POST", settingsPath, change, tc.status)
 		}
@@ -80,7 +81,7 @@ func TestSettingsAccessAndRegistration(t *testing.T) {
 		require.Equal(t, 2, saved.Revision)
 		require.False(t, saved.RegistrationEnabled)
 		// A fresh server must enforce the same policy as the one that saved it.
-		fresh := setupBrowser(t, pool, httpapi.SetupConfig{})
+		fresh := newBrowser(t, userOrigin(t, pool))
 		require.Equal(t, contract.SiteSettings{SiteName: change.SiteName, LogoURL: *change.LogoURL},
 			fetch[contract.SiteSettings](t, fresh, "GET", "/api/site", nil))
 		next := contract.Credentials{Email: "new@example.test", Password: rand.Text()}
@@ -98,7 +99,7 @@ func TestSettingsAccessAndRegistration(t *testing.T) {
 func TestSettingsSMTPPrivacy(t *testing.T) {
 	testdb.Each(t, func(t *testing.T, pool *db.DB) {
 		admin := settingsAdmin(t, pool)
-		guest := newBrowser(t, admin.origin)
+		guest := newBrowser(t, userOrigin(t, pool))
 		change := settingsChange()
 		change.LogoURL = new("https://static.example.test/brand.svg")
 		change.SMTP = contract.SMTPUpdate{

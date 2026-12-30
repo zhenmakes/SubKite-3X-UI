@@ -56,10 +56,10 @@ func TestOpaqueCookieRoundTrip(t *testing.T) {
 	if a == b || bytes.Equal(hashA, hashB) || len(hashA) != 32 || len(a) != 43 {
 		t.Fatal("session tokens or digests are invalid")
 	}
-	if !bytes.Equal(sessionDigest(requestWithCookie(a)), hashA) {
+	s := New(nil, true)
+	if !bytes.Equal(s.sessionDigest(requestWithCookie(a)), hashA) {
 		t.Fatal("browser token should map back to its stored digest")
 	}
-	s := New(nil, true)
 	w := httptest.NewRecorder()
 	s.cookie(w, a, int(sessionTTL.Seconds()))
 	cs := w.Result().Cookies()

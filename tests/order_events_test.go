@@ -54,15 +54,15 @@ func TestOrderEventsAccess(t *testing.T) {
 		order := f.purchase(t)
 		own := "/api/orders/" + order.ID + "/events"
 		staff := "/api/admin/orders/" + order.ID + "/events"
-		other := newBrowser(t, f.admin.origin)
+		other := newBrowser(t, f.owner.origin)
 		creds := register(t, other)
 		id := fetch[contract.User](t, other, "GET", "/api/me", nil).ID
 		other.request(t, "GET", own, nil, 404)
 		f.admin.request(t, "POST", "/api/admin/users/"+id+"/support", supportChange(true, 1, "客服排班"), 200)
 		support := supportLogin(t, f.admin.origin, creds, id, "support")
 		f.guest.request(t, "GET", own, nil, 401)
-		f.guest.request(t, "GET", staff, nil, 401)
-		f.owner.request(t, "GET", staff, nil, 403)
+		newBrowser(t, f.admin.origin).request(t, "GET", staff, nil, 401)
+		f.owner.request(t, "GET", staff, nil, 404)
 		support.request(t, "GET", staff, nil, 403)
 		support.request(t, "GET", own, nil, 404)
 		f.admin.request(t, "GET", own, nil, 404)

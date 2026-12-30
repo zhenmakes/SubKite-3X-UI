@@ -8,19 +8,20 @@ import { expect, test, type Page } from '@playwright/test'
 import { randomUUID } from 'node:crypto'
 import type { Order, Subscription } from '../src/api/client'
 import { expectApi } from './api-check'
+import { adminURL, userURL } from './portals'
 
 function button(page: Page, name: string) {
   return page.getByRole('button', {name, exact: true})
 }
 
-test('管理员授予和撤销客服，客服只处理工单并查看关联进度，变更后需重新登录', async ({page, request, browser, baseURL}) => {
+test('管理员授予和撤销客服，客服只处理工单并查看关联进度，变更后需重新登录', async ({page, request, browser}) => {
   const email = process.env.SUBKITE_TEST_ADMIN_EMAIL
   const password = process.env.SUBKITE_TEST_ADMIN_PASSWORD
   test.skip(!email || !password, '隔离测试管理员未配置')
   const headers = {'X-Requested-With': 'XMLHttpRequest'}
   const customer = {email: randomUUID() + '@example.test', password: randomUUID()}
   const agent = {email: randomUUID() + '@example.test', password: randomUUID()}
-  await expectApi('登录管理员', page.request.post('/api/auth/login', {headers, data: {email, password}}))
+  await expectApi('登录管理员', page.request.post(adminURL + '/api/auth/login', {headers, data: {email, password}}))
   await expectApi('注册用户', request.post('/api/auth/register', {headers, data: customer}))
   const {id, planName} = await expectApi<Order>('创建订单', request.post('/api/orders', {
     headers, data: {kind: 'purchase', planId: 'duo', requestId: randomUUID()},
@@ -37,18 +38,21 @@ test('管理员授予和撤销客服，客服只处理工单并查看关联进�
     }}))
   }
 
-  const agentBrowser = await browser.newContext({baseURL, viewport: {width: 390, height: 844}})
+  const agentBrowser = await browser.newContext({baseURL: adminURL, viewport: {width: 390, height: 844}})
   try {
     const staff = await agentBrowser.newPage()
-    await expectApi('注册客服', staff.request.post('/api/auth/register', {headers, data: agent}))
-    await expectApi('检查管理权限', staff.request.get('/api/admin/tickets'), 403)
+    const personal = await agentBrowser.newPage()
+    const signIn = (origin: string) => agentBrowser.request.post(origin + '/api/auth/login', {headers, data: agent})
+    await expectApi('注册客服', personal.request.post(userURL + '/api/auth/register', {headers, data: agent}))
+    await expectApi('登录客服', signIn(adminURL), 401)
+    await expectApi('检查管理权限', staff.request.get('/api/admin/tickets'), 401)
     const paths: string[] = []
     staff.on('request', req => {
       const path = new URL(req.url()).pathname
       if (path.startsWith('/api/admin/')) paths.push(path)
     })
 
-    await page.goto('/admin')
+    await page.goto(adminURL + '/admin')
     await button(page, '用户管理').click()
     await page.getByRole('searchbox').fill(agent.email)
     const row = page.getByRole('row').filter({hasText: agent.email})
@@ -63,19 +67,25 @@ test('管理员授予和撤销客服，客服只处理工单并查看关联进�
       await dialog.getByRole('textbox').fill(reason)
       await confirm.click()
       await expect(dialog).toBeHidden()
-      await expectApi('检查登录状态', staff.request.get('/api/me'), 401)
+      for (const origin of [userURL, adminURL]) {
+        await expectApi('检查登录状态', agentBrowser.request.get(origin + '/api/me'), 401)
+      }
     }
     await change('授予客服')
     await expect(row).toContainText('· 客服')
-    await expectApi('登录客服', staff.request.post('/api/auth/login', {headers, data: agent}))
+    await expectApi('登录客服', signIn(userURL))
+    await personal.goto(userURL + '/tickets')
+    await expect(personal.getByRole('heading', {name: '暂无工单'})).toBeVisible()
+    await expect(personal.getByRole('link', {name: '客服工作台'})).toHaveCount(0)
+    await expectApi('检查登录状态', staff.request.get('/api/me'), 401)
+    await expectApi('登录客服', signIn(adminURL))
     await expectApi('检查管理权限', staff.request.get('/api/admin/users'), 403)
     await staff.goto('/admin')
     const workspace = staff.getByRole('link', {name: '客服工作台'})
     await expect(staff.getByRole('heading', {name: '客服工作台'})).toBeVisible()
     await expect(staff.getByRole('group', {name: '管理视图'})).toHaveCount(0)
     await expect(staff.getByRole('link', {name: '运营管理'})).toHaveCount(0)
-    await staff.getByRole('link', {name: '我的工单'}).click()
-    await expect(staff.getByRole('heading', {name: '暂无工单'})).toBeVisible()
+    await expect(staff.getByRole('link', {name: '我的工单'})).toHaveCount(0)
     await workspace.press('Enter')
     const open = (kind: string) => staff.getByRole('button', {name: subject + kind}).click()
     await open('none')
@@ -104,12 +114,13 @@ test('管理员授予和撤销客服，客服只处理工单并查看关联进�
     await change('撤销客服')
     await expect(row).toContainText('· 普通用户')
     await button(staff, '刷新').click()
-    await expect(staff.getByRole('heading', {name: '登录后查看账户信息'})).toBeVisible()
+    await expect(staff.getByRole('heading', {name: '登录管理后台'})).toBeVisible()
     await expect(staff.getByText('已确认订阅生效。')).toHaveCount(0)
-    await expectApi('登录客服', staff.request.post('/api/auth/login', {headers, data: agent}))
-    await expectApi('检查管理权限', staff.request.get('/api/admin/tickets'), 403)
+    await expectApi('登录客服', signIn(userURL))
+    await expectApi('登录客服', signIn(adminURL), 401)
+    await expectApi('检查管理权限', staff.request.get('/api/admin/tickets'), 401)
     await staff.reload()
-    await expect(staff.getByText('此页面仅限管理员使用。')).toBeVisible()
+    await expect(staff.getByRole('heading', {name: '登录管理后台'})).toBeVisible()
     await expect(workspace).toHaveCount(0)
     await button(page, '审计日志').click()
     await page.getByRole('searchbox').fill(reason)
@@ -130,14 +141,13 @@ test('客服权限冲突刷新角色并阻止旧确认，禁用后启用不会�
   }
   const admin = {...target, id: 'admin', role: 'admin', email: 'admin@example.test'}
   let changes = 0
-  await page.route('/api/**', route => {
+  await page.route(adminURL + '/api/**', route => {
     const request = route.request()
     const path = new URL(request.url()).pathname
     const json = (data: unknown, status = 200) => route.fulfill({json: data, status})
     if (path === '/api/setup') return json({initialized: true, database: 'sqlite'})
     if (path === '/api/site') return json({siteName: 'SubKite', registrationEnabled: true})
     if (path === '/api/me') return json(admin)
-    if (path === '/api/notifications/unread') return json({unreadCount: 0})
     if (path === '/api/admin/overview') return json({
       users: 1, activeSubscriptions: 0, activePlans: 0, orders: 0, paidOrders: 0, attentionOrders: 0,
       revenueMinor: '0', database: 'sqlite', disabledUsers: 0,
@@ -162,7 +172,7 @@ test('客服权限冲突刷新角色并阻止旧确认，禁用后启用不会�
     }
     return json([])
   })
-  await page.goto('/admin')
+  await page.goto(adminURL + '/admin')
   await button(page, '用户管理').click()
   const row = page.getByRole('row').filter({hasText: target.email})
   await expect(page.getByRole('row').filter({hasText: admin.email}).getByRole('button')).toHaveCount(0)
@@ -202,12 +212,13 @@ test('客服工作台隔离后台数据，进度失败支持重试，不展示�
   const denied: string[] = []
   let reads = 0
   let scenario: 'offline' | 'mismatch' | 'ready' = 'offline'
-  await page.route('/api/**', route => {
-    const path = new URL(route.request().url()).pathname
+  await page.route(url => url.pathname.startsWith('/api/'), route => {
+    const {origin, pathname: path} = new URL(route.request().url())
     const json = (data: unknown, status = 200) => route.fulfill({json: data, status})
-    if (path === '/api/setup') return json({initialized: true, database: 'sqlite'})
     if (path === '/api/site') return json({siteName: 'SubKite', registrationEnabled: true})
     if (path === '/api/me') return json({id: 'staff', email: 'staff@example.test', role: 'support'})
+    expect(origin).toBe(path === '/api/setup' || path.startsWith('/api/admin/') ? adminURL : userURL)
+    if (path === '/api/setup') return json({initialized: true, database: 'sqlite'})
     if (path === '/api/notifications/unread') return json({unreadCount: 0})
     if (path === '/api/admin/tickets') return json({items: [ticket], nextBefore: '', waitingCount: 1})
     if (path === '/api/admin/tickets/topic' || path === '/api/tickets/topic') return json(detail)
@@ -225,7 +236,7 @@ test('客服工作台隔离后台数据，进度失败支持重试，不展示�
     if (path.startsWith('/api/admin/')) denied.push(path)
     return json([])
   })
-  await page.goto('/admin')
+  await page.goto(adminURL + '/admin')
   await page.getByRole('button', {name: ticket.subject}).press('Enter')
   await expect(page.getByRole('alert')).toContainText('暂时无法加载进度')
   scenario = 'mismatch'

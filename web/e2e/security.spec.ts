@@ -99,7 +99,7 @@ test('会话到期后自动刷新，撤销已退出会话后重新加载，登�
     if (path === '/api/setup') return route.fulfill({json: {initialized: true, database: 'sqlite'}})
     if (path === '/api/site') return route.fulfill({json: {siteName: 'SubKite', logoUrl: '', registrationEnabled: true}})
     if (!signedIn) return route.fulfill({status: 401, json: {code: 'unauthorized', message: '请登录'}})
-    if (path === '/api/me') return route.fulfill({json: {id: 'sample', role: 'admin', email: 'x'.repeat(60) + '@example.test'}})
+    if (path === '/api/me') return route.fulfill({json: {id: 'sample', role: 'user', email: 'x'.repeat(60) + '@example.test'}})
     if (path === '/api/notifications/unread') return route.fulfill({json: {unreadCount: 100}})
     if (path === '/api/me/sessions') {
       if (!expires) expires = Date.now() + 2200

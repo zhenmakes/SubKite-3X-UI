@@ -94,6 +94,9 @@ func (s *Service) EnsureAdmin(ctx context.Context, email, password string) error
 // Setup commits the first administrator, the installation flag, its audit
 // entry, and a fresh login together. Credentials never enter the audit log.
 func (s *Service) Setup(w http.ResponseWriter, r *http.Request, email, password, token, expected string) (User, error) {
+	if !s.IsStaff() {
+		return User{}, ErrUnauthorized
+	}
 	peer, _, err := net.SplitHostPort(r.RemoteAddr)
 	if err != nil {
 		peer = r.RemoteAddr
@@ -120,7 +123,7 @@ func (s *Service) Setup(w http.ResponseWriter, r *http.Request, email, password,
 		if e != nil {
 			return e
 		}
-		cookie, e = issueSession(r, tx, user.ID)
+		cookie, e = s.issueSession(r, tx, user.ID)
 		return e
 	})
 	if err != nil {

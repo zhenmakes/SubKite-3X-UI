@@ -12,7 +12,9 @@ info:
     name: AGPLNC-1.0 (PerryLink, 2026-12-21)
     url: https://github.com/PerryLink/agplnc/blob/main/LICENSE
   description: |
-    本规范用于自研网站和 Go 服务之间的 JSON 请求。浏览器使用同源 Cookie 会话。
+    本规范用于自研网站和 Go 服务之间的 JSON 请求。浏览器使用各自入口的同源 Cookie 会话。
+    x-portal 标注可用入口。user 为用户端，staff 为管理端，both 为两端各自独立的接口。
+    管理员仅使用管理端。客服可分别登录两个入口。错误入口返回 404。
     所有 POST 请求均需携带 X-Requested-With 请求头，值为 XMLHttpRequest。
     金额和流量按十进制整数字符串传输，分别以最小货币单位和字节计。
     时间使用 UTC 字符串。所有 ID 都视为不透明字符串。
@@ -23,6 +25,7 @@ security:
   - session: []
 paths:
   /api/setup:
+    x-portal: staff
     get:
       operationId: GetSetup
       summary: 查询首次安装状态和当前访问方式
@@ -62,13 +65,14 @@ paths:
         default:
           $ref: '#/components/responses/ApiError'
   /api/site:
+    x-portal: both
     get:
       operationId: GetSite
       summary: 获取公开站点外观、注册与下单状态
       security: []
       responses:
         '200':
-          description: 仅返回站点名称、Logo 地址、注册与暂停下单开关
+          description: 公开站点信息、未初始化提示及注册与暂停下单开关
           content:
             application/json:
               schema:
@@ -76,8 +80,11 @@ paths:
         default:
           $ref: '#/components/responses/ApiError'
   /api/admin/settings:
+    x-portal: staff
     get:
       operationId: GetAdminSettings
+      security:
+        - adminSession: []
       summary: 管理员读取系统设置，邮件密码仅返回是否已保存
       responses:
         '200':
@@ -86,6 +93,8 @@ paths:
           $ref: '#/components/responses/ApiError'
     post:
       operationId: UpdateAdminSettings
+      security:
+        - adminSession: []
       summary: 管理员按当前修订号保存完整设置并记录操作原因
       requestBody:
         required: true
@@ -105,6 +114,7 @@ paths:
         default:
           $ref: '#/components/responses/ApiError'
   /api/plans:
+    x-portal: user
     get:
       operationId: ListPlans
       summary: 查询当前可选套餐
@@ -121,6 +131,7 @@ paths:
         default:
           $ref: '#/components/responses/ApiError'
   /api/auth/register:
+    x-portal: user
     post:
       operationId: Register
       summary: 注册邮箱账号并建立会话
@@ -141,6 +152,7 @@ paths:
         default:
           $ref: '#/components/responses/ApiError'
   /api/auth/login:
+    x-portal: both
     post:
       operationId: Login
       summary: 登录并建立会话
@@ -161,8 +173,12 @@ paths:
         default:
           $ref: '#/components/responses/ApiError'
   /api/auth/logout:
+    x-portal: both
     post:
       operationId: Logout
+      security:
+        - session: []
+        - adminSession: []
       summary: 结束当前会话
       responses:
         '200':
@@ -174,8 +190,12 @@ paths:
         default:
           $ref: '#/components/responses/ApiError'
   /api/me:
+    x-portal: both
     get:
       operationId: CurrentUser
+      security:
+        - session: []
+        - adminSession: []
       summary: 读取当前账号
       responses:
         '200':
@@ -189,6 +209,7 @@ paths:
         default:
           $ref: '#/components/responses/ApiError'
   /api/tickets:
+    x-portal: user
     get:
       operationId: ListTickets
       summary: 按更新时间查询本人的工单，每页最多 20 条
@@ -225,6 +246,7 @@ paths:
         default:
           $ref: '#/components/responses/ApiError'
   /api/tickets/{id}:
+    x-portal: user
     get:
       operationId: GetTicket
       summary: 查看本人的工单及消息
@@ -236,6 +258,7 @@ paths:
         default:
           $ref: '#/components/responses/ApiError'
   /api/tickets/{id}/reply:
+    x-portal: user
     post:
       operationId: ReplyTicket
       summary: 回复或关闭本人的工单
@@ -253,8 +276,11 @@ paths:
         default:
           $ref: '#/components/responses/ApiError'
   /api/admin/users/{id}/support:
+    x-portal: staff
     post:
       operationId: SetSupport
+      security:
+        - adminSession: []
       summary: 仅管理员可授予或撤回客服权限，成功时撤销该用户的全部登录会话
       parameters:
         - $ref: '#/components/parameters/ResourceID'
@@ -274,8 +300,11 @@ paths:
         default:
           $ref: '#/components/responses/ApiError'
   /api/admin/tickets/{id}/context:
+    x-portal: staff
     get:
       operationId: AdminTicketContext
+      security:
+        - adminSession: []
       summary: 管理员或客服查看工单直接关联的订单或订阅进度
       parameters:
         - $ref: '#/components/parameters/ResourceID'
@@ -289,8 +318,11 @@ paths:
         default:
           $ref: '#/components/responses/ApiError'
   /api/admin/payment-reviews:
+    x-portal: staff
     get:
       operationId: AdminPaymentReviews
+      security:
+        - adminSession: []
       summary: 按编号倒序分页查询模拟付款异常，每页最多 20 条
       parameters:
         - name: before
@@ -312,8 +344,11 @@ paths:
         default:
           $ref: '#/components/responses/ApiError'
   /api/admin/payment-reviews/{id}:
+    x-portal: staff
     post:
       operationId: ReviewPayment
+      security:
+        - adminSession: []
       summary: 开始核对或模拟退回未入账的异常款项，不发起真实退款
       parameters:
         - $ref: '#/components/parameters/ResourceID'
@@ -333,8 +368,11 @@ paths:
         default:
           $ref: '#/components/responses/ApiError'
   /api/admin/tickets:
+    x-portal: staff
     get:
       operationId: AdminListTickets
+      security:
+        - adminSession: []
       summary: 按更新时间查询管理范围内的工单，每页最多 20 条
       parameters:
         - name: before
@@ -355,8 +393,11 @@ paths:
         default:
           $ref: '#/components/responses/ApiError'
   /api/admin/tickets/{id}:
+    x-portal: staff
     get:
       operationId: AdminGetTicket
+      security:
+        - adminSession: []
       summary: 查看管理范围内的工单及消息
       parameters:
         - $ref: '#/components/parameters/ResourceID'
@@ -366,8 +407,11 @@ paths:
         default:
           $ref: '#/components/responses/ApiError'
   /api/admin/tickets/{id}/reply:
+    x-portal: staff
     post:
       operationId: AdminReplyTicket
+      security:
+        - adminSession: []
       summary: 回复或关闭管理范围内的工单
       parameters:
         - $ref: '#/components/parameters/ResourceID'
@@ -383,8 +427,12 @@ paths:
         default:
           $ref: '#/components/responses/ApiError'
   /api/me/sessions:
+    x-portal: both
     get:
       operationId: ListSessions
+      security:
+        - session: []
+        - adminSession: []
       summary: 列出本人的有效登录会话，当前会话置顶
       responses:
         '200':
@@ -398,8 +446,12 @@ paths:
         default:
           $ref: '#/components/responses/ApiError'
   /api/me/password:
+    x-portal: both
     post:
       operationId: ChangePassword
+      security:
+        - session: []
+        - adminSession: []
       summary: 修改本人密码，撤销所有旧会话并仅向当前浏览器重新签发 Cookie
       requestBody:
         required: true
@@ -417,8 +469,12 @@ paths:
         default:
           $ref: '#/components/responses/ApiError'
   /api/me/sessions/{id}/revoke:
+    x-portal: both
     post:
       operationId: RevokeSession
+      security:
+        - session: []
+        - adminSession: []
       summary: 撤销本人的指定会话，不能用于退出正在使用的会话
       parameters:
         - $ref: '#/components/parameters/ResourceID'
@@ -428,8 +484,12 @@ paths:
         default:
           $ref: '#/components/responses/ApiError'
   /api/me/sessions/revoke-others:
+    x-portal: both
     post:
       operationId: RevokeOtherSessions
+      security:
+        - session: []
+        - adminSession: []
       summary: 退出当前会话以外的所有设备
       responses:
         '200':
@@ -437,6 +497,7 @@ paths:
         default:
           $ref: '#/components/responses/ApiError'
   /api/notifications:
+    x-portal: user
     get:
       operationId: ListNotifications
       summary: 按新到旧返回本人最近 20 条通知，支持游标与未读筛选
@@ -459,6 +520,7 @@ paths:
         default:
           $ref: '#/components/responses/ApiError'
   /api/notifications/unread:
+    x-portal: user
     get:
       operationId: UnreadNotifications
       summary: 查询本人未读通知总数
@@ -472,6 +534,7 @@ paths:
         default:
           $ref: '#/components/responses/ApiError'
   /api/notifications/{id}/read:
+    x-portal: user
     post:
       operationId: ReadNotification
       summary: 标记本人的单条通知为已读，重复请求不改变已读时间
@@ -483,6 +546,7 @@ paths:
         default:
           $ref: '#/components/responses/ApiError'
   /api/notifications/read-all:
+    x-portal: user
     post:
       operationId: ReadAllNotifications
       summary: 标记本人指定通知及更早的通知为已读
@@ -498,6 +562,7 @@ paths:
         default:
           $ref: '#/components/responses/ApiError'
   /api/orders/{id}/events:
+    x-portal: user
     get:
       operationId: ListOrderEvents
       summary: 用户按记录倒序查看本人订单的进度，每页最多 30 条
@@ -516,8 +581,11 @@ paths:
         default:
           $ref: '#/components/responses/ApiError'
   /api/admin/orders/{id}/events:
+    x-portal: staff
     get:
       operationId: AdminOrderEvents
+      security:
+        - adminSession: []
       summary: 管理员按记录倒序查看指定订单的进度，每页最多 30 条
       parameters:
         - $ref: '#/components/parameters/ResourceID'
@@ -534,6 +602,7 @@ paths:
         default:
           $ref: '#/components/responses/ApiError'
   /api/orders:
+    x-portal: user
     get:
       operationId: ListOrders
       summary: 查询本人的订单
@@ -567,6 +636,7 @@ paths:
         default:
           $ref: '#/components/responses/ApiError'
   /api/orders/{id}:
+    x-portal: user
     get:
       operationId: GetOrder
       summary: 读取本人的订单和逐线路进度
@@ -586,6 +656,7 @@ paths:
         default:
           $ref: '#/components/responses/ApiError'
   /api/orders/{id}/pay:
+    x-portal: user
     post:
       operationId: PayOrder
       summary: 模拟支付本人订单，仅限本地演示
@@ -605,6 +676,7 @@ paths:
         default:
           $ref: '#/components/responses/ApiError'
   /api/orders/{id}/cancel:
+    x-portal: user
     post:
       operationId: CancelOrder
       summary: 取消本人未支付的订单
@@ -624,6 +696,7 @@ paths:
         default:
           $ref: '#/components/responses/ApiError'
   /api/subscriptions:
+    x-portal: user
     get:
       operationId: ListSubscriptions
       summary: 读取本人的订阅及用量
@@ -639,6 +712,7 @@ paths:
         default:
           $ref: '#/components/responses/ApiError'
   /api/subscriptions/{id}/link/revoke:
+    x-portal: user
     post:
       operationId: RevokeLink
       summary: 本人提供密码与链接版本，撤销已签发的订阅下载地址
@@ -660,6 +734,7 @@ paths:
         default:
           $ref: '#/components/responses/ApiError'
   /api/subscriptions/{id}/link:
+    x-portal: user
     post:
       operationId: IssueLink
       summary: 核验密码后签发下载地址，同时撤销旧地址
@@ -685,8 +760,11 @@ paths:
         default:
           $ref: '#/components/responses/ApiError'
   /api/admin/lines:
+    x-portal: staff
     get:
       operationId: AdminLines
+      security:
+        - adminSession: []
       summary: 查询线路、面板映射与引用套餐数
       responses:
         '200':
@@ -701,6 +779,8 @@ paths:
           $ref: '#/components/responses/ApiError'
     post:
       operationId: CreateLine
+      security:
+        - adminSession: []
       summary: 添加模拟线路，可选关联已登记的面板和入站
       requestBody:
         $ref: '#/components/requestBodies/LineWrite'
@@ -710,8 +790,11 @@ paths:
         default:
           $ref: '#/components/responses/ApiError'
   /api/admin/lines/{code}:
+    x-portal: staff
     post:
       operationId: UpdateLine
+      security:
+        - adminSession: []
       summary: 修改线路并同步更新关联套餐的修订号
       parameters:
         - $ref: '#/components/parameters/LineCode'
@@ -723,8 +806,11 @@ paths:
         default:
           $ref: '#/components/responses/ApiError'
   /api/admin/lines/{code}/remove:
+    x-portal: staff
     post:
       operationId: RemoveLine
+      security:
+        - adminSession: []
       summary: 移除没有套餐引用的线路，保留历史订单及订阅快照
       parameters:
         - $ref: '#/components/parameters/LineCode'
@@ -744,8 +830,11 @@ paths:
         default:
           $ref: '#/components/responses/ApiError'
   /api/admin/panels:
+    x-portal: staff
     get:
       operationId: AdminPanels
+      security:
+        - adminSession: []
       summary: 列出已登记主控及上次手动检查结果，不连接远端
       responses:
         '200':
@@ -760,6 +849,8 @@ paths:
           $ref: '#/components/responses/ApiError'
     post:
       operationId: CreatePanel
+      security:
+        - adminSession: []
       summary: 登记主控，首次必须提供完整地址和令牌
       requestBody:
         $ref: '#/components/requestBodies/PanelWrite'
@@ -769,8 +860,11 @@ paths:
         default:
           $ref: '#/components/responses/ApiError'
   /api/admin/panels/{id}:
+    x-portal: staff
     post:
       operationId: UpdatePanel
+      security:
+        - adminSession: []
       summary: 修改本地配置，启用或停用主控检查
       parameters:
         - $ref: '#/components/parameters/ResourceID'
@@ -782,8 +876,11 @@ paths:
         default:
           $ref: '#/components/responses/ApiError'
   /api/admin/panels/{id}/check:
+    x-portal: staff
     post:
       operationId: CheckPanel
+      security:
+        - adminSession: []
       summary: 手动读取远端服务状态，检查是否成功以 checkStatus 为准
       parameters:
         - $ref: '#/components/parameters/ResourceID'
@@ -799,8 +896,11 @@ paths:
         default:
           $ref: '#/components/responses/ApiError'
   /api/admin/panels/{id}/remove:
+    x-portal: staff
     post:
       operationId: RemovePanel
+      security:
+        - adminSession: []
       summary: 仅移除本地主控记录，不修改远端
       parameters:
         - $ref: '#/components/parameters/ResourceID'
@@ -820,8 +920,11 @@ paths:
         default:
           $ref: '#/components/responses/ApiError'
   /api/admin/overview:
+    x-portal: staff
     get:
       operationId: AdminOverview
+      security:
+        - adminSession: []
       summary: 查询运营总览及当前数据库类型
       responses:
         '200':
@@ -833,8 +936,11 @@ paths:
         default:
           $ref: '#/components/responses/ApiError'
   /api/admin/users:
+    x-portal: staff
     get:
       operationId: AdminUsers
+      security:
+        - adminSession: []
       summary: 查询用户及其订单与订阅数量
       responses:
         '200':
@@ -848,8 +954,11 @@ paths:
         default:
           $ref: '#/components/responses/ApiError'
   /api/admin/users/{id}/disable:
+    x-portal: staff
     post:
       operationId: DisableUser
+      security:
+        - adminSession: []
       summary: 禁用普通用户并撤销会话
       parameters:
         - $ref: '#/components/parameters/ResourceID'
@@ -861,8 +970,11 @@ paths:
         default:
           $ref: '#/components/responses/ApiError'
   /api/admin/users/{id}/enable:
+    x-portal: staff
     post:
       operationId: EnableUser
+      security:
+        - adminSession: []
       summary: 恢复普通用户，原有会话仍然失效
       parameters:
         - $ref: '#/components/parameters/ResourceID'
@@ -874,8 +986,11 @@ paths:
         default:
           $ref: '#/components/responses/ApiError'
   /api/admin/plans:
+    x-portal: staff
     get:
       operationId: AdminPlans
+      security:
+        - adminSession: []
       summary: 查询全部套餐，含已下架套餐
       responses:
         '200':
@@ -890,6 +1005,8 @@ paths:
           $ref: '#/components/responses/ApiError'
     post:
       operationId: CreatePlan
+      security:
+        - adminSession: []
       summary: 新建人民币计价的套餐
       requestBody:
         required: true
@@ -903,8 +1020,11 @@ paths:
         default:
           $ref: '#/components/responses/ApiError'
   /api/admin/plans/{id}:
+    x-portal: staff
     post:
       operationId: UpdatePlan
+      security:
+        - adminSession: []
       summary: 编辑套餐及上架状态，保留既有订单的成交条件
       parameters:
         - $ref: '#/components/parameters/ResourceID'
@@ -922,8 +1042,11 @@ paths:
         default:
           $ref: '#/components/responses/ApiError'
   /api/admin/audit/search:
+    x-portal: staff
     post:
       operationId: SearchAudit
+      security:
+        - adminSession: []
       summary: 按条件筛选管理员审计历史，按编号倒序分页
       requestBody:
         required: true
@@ -941,8 +1064,11 @@ paths:
         default:
           $ref: '#/components/responses/ApiError'
   /api/admin/audit:
+    x-portal: staff
     get:
       operationId: AdminAudit
+      security:
+        - adminSession: []
       summary: 查看最近 100 条审计记录
       responses:
         '200':
@@ -956,8 +1082,11 @@ paths:
         default:
           $ref: '#/components/responses/ApiError'
   /api/admin/orders:
+    x-portal: staff
     get:
       operationId: AdminOrders
+      security:
+        - adminSession: []
       summary: 管理员查询订单
       responses:
         '200':
@@ -971,8 +1100,11 @@ paths:
         default:
           $ref: '#/components/responses/ApiError'
   /api/admin/orders/{id}/retry:
+    x-portal: staff
     post:
       operationId: RetryOrder
+      security:
+        - adminSession: []
       summary: 管理员按原订单重试交付
       parameters:
         - name: id
@@ -996,8 +1128,11 @@ paths:
         default:
           $ref: '#/components/responses/ApiError'
   /api/admin/subscriptions:
+    x-portal: staff
     get:
       operationId: AdminSubscriptions
+      security:
+        - adminSession: []
       summary: 管理员查询订阅
       responses:
         '200':
@@ -1011,8 +1146,11 @@ paths:
         default:
           $ref: '#/components/responses/ApiError'
   /api/admin/subscriptions/{id}/usage:
+    x-portal: staff
     post:
       operationId: ReportUsage
+      security:
+        - adminSession: []
       summary: 管理员提交一组模拟累计流量计数，保留最后可信用量
       parameters:
         - $ref: '#/components/parameters/ResourceID'
@@ -1032,8 +1170,11 @@ paths:
         default:
           $ref: '#/components/responses/ApiError'
   /api/admin/subscriptions/{id}/pause:
+    x-portal: staff
     post:
       operationId: PauseSubscription
+      security:
+        - adminSession: []
       summary: 管理员暂停订阅
       parameters:
         - name: id
@@ -1057,8 +1198,11 @@ paths:
         default:
           $ref: '#/components/responses/ApiError'
   /api/admin/subscriptions/{id}/resume:
+    x-portal: staff
     post:
       operationId: ResumeSubscription
+      security:
+        - adminSession: []
       summary: 管理员解除订阅的管理暂停
       parameters:
         - name: id
@@ -1120,6 +1264,10 @@ components:
       type: apiKey
       in: cookie
       name: subkite_session
+    adminSession:
+      type: apiKey
+      in: cookie
+      name: subkite_admin_session
   responses:
     NotificationRead:
       description: 通知阅读状态已保存
@@ -1277,6 +1425,7 @@ components:
       properties:
         siteName: {type: string, minLength: 1, maxLength: 48}
         logoUrl: {type: string, maxLength: 1024, description: 'HTTPS 地址或以 / 开头的站内路径，留空使用默认图标'}
+        initialized: {type: boolean, description: 站点尚未初始化时返回 false，已完成安装时省略}
         registrationEnabled: {type: boolean}
         orderingPaused: {type: boolean, description: 暂停新购、续费和加购，不影响已有订单}
     AdminSettings:

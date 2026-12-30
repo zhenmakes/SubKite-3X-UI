@@ -24,6 +24,8 @@ function Invoke-SubKiteCompose {
         $settings.SQLITE_PATH = '/data/subkite.db'
         $settings.APP_PORT = '18092'
         $settings.APP_URL = 'http://localhost:18092'
+        $settings.ADMIN_PORT = '19092'
+        $settings.ADMIN_URL = 'http://localhost:19092'
     } elseif ($Postgres) {
         $settings.COMPOSE_PROJECT_NAME = 'subkite'
         $settings.COMPOSE_PROFILES = 'postgres'
@@ -35,6 +37,12 @@ function Invoke-SubKiteCompose {
         $settings.DB_SSLMODE = 'disable'
         $settings.APP_PORT = '18091'
         $settings.APP_URL = 'http://127.0.0.1:18091'
+        $settings.ADMIN_PORT = '19091'
+        $settings.ADMIN_URL = 'http://127.0.0.1:19091'
+    }
+    if ($SQLite -or $Postgres) {
+        $settings.WEB_PORT = $settings.APP_PORT
+        $settings.WEB_URL = $settings.APP_URL
     }
     $previous = @{}
     try {

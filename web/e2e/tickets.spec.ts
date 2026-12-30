@@ -8,6 +8,7 @@ import { expect, test, type Page } from '@playwright/test'
 import { randomUUID } from 'node:crypto'
 import type { Order, Subscription, TicketDetail, TicketInput, TicketReply } from '../src/api/client'
 import { expectApi } from './api-check'
+import { adminURL } from './portals'
 
 function button(page: Page, name: string) {
   return page.getByRole('button', {name, exact: true})
@@ -20,7 +21,7 @@ async function send(page: Page, body: string, close = false) {
   await expect(page.getByRole('list', {name: '沟通记录'}).getByText(body, {exact: true})).toBeVisible()
 }
 
-test('订单和订阅可发起工单，客服回复、结单后从通知查看完整对话', async ({page, browser, baseURL}) => {
+test('订单和订阅可发起工单，客服回复、结单后从通知查看完整对话', async ({page, browser}) => {
   const email = process.env.SUBKITE_TEST_ADMIN_EMAIL
   const password = process.env.SUBKITE_TEST_ADMIN_PASSWORD
   test.skip(!email || !password, '隔离测试管理员未配置')
@@ -49,7 +50,7 @@ test('订单和订阅可发起工单，客服回复、结单后从通知查看�
   await expect(title).toBeVisible()
   await expect(page.getByText('订单 ' + id, {exact: true})).toBeVisible()
 
-  const staff = await browser.newContext({baseURL})
+  const staff = await browser.newContext({baseURL: adminURL})
   try {
     await expectApi('登录管理员', staff.request.post('/api/auth/login', {headers, data: {email, password}}))
     const admin = await staff.newPage()
@@ -110,7 +111,6 @@ test('工单游标、网络重试与并发更新保留草稿，退出账户清�
     const request = route.request()
     const {pathname, searchParams} = new URL(request.url())
     const json = (data: unknown, status = 200) => route.fulfill({json: data, status})
-    if (pathname === '/api/setup') return json({initialized: true, database: 'sqlite'})
     if (pathname === '/api/site') return json({siteName: 'SubKite', registrationEnabled: true})
     if (pathname === '/api/me') return json({id: second ? 'other' : 'first', role: 'user', email: 'test@example.test'})
     if (pathname === '/api/notifications/unread') return json({unreadCount: 0})
@@ -210,7 +210,6 @@ test('工单关联按本人可用项目校验，创建冲突刷新列表，访�
     const request = route.request()
     const path = new URL(request.url()).pathname
     const json = (data: unknown, status = 200) => route.fulfill({json: data, status})
-    if (path === '/api/setup') return json({initialized: true, database: 'sqlite'})
     if (path === '/api/site') return json({siteName: 'SubKite', registrationEnabled: true})
     if (path === '/api/me') return json({id: 'first', role: 'user', email: 'test@example.test'})
     if (path === '/api/notifications/unread') return json({unreadCount: 0})

@@ -1046,6 +1046,8 @@ export interface components {
             siteName: string;
             /** @description HTTPS 地址或以 / 开头的站内路径，留空使用默认图标 */
             logoUrl: string;
+            /** @description 站点尚未初始化时返回 false，已完成安装时省略 */
+            initialized?: boolean;
             registrationEnabled: boolean;
             /** @description 暂停新购、续费和加购，不影响已有订单 */
             orderingPaused: boolean;
@@ -1620,7 +1622,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description 仅返回站点名称、Logo 地址、注册与暂停下单开关 */
+            /** @description 公开站点信息、未初始化提示及注册与暂停下单开关 */
             200: {
                 headers: {
                     [name: string]: unknown;

@@ -29,7 +29,7 @@ func setupBrowser(t *testing.T, pool *db.DB, cfg httpapi.SetupConfig) *browser {
 	t.Helper()
 	key, err := pool.AppSecret(t.Context())
 	require.NoError(t, err)
-	server := httptest.NewServer(httpapi.New(pool, auth.New(pool, false), nil, key, cfg))
+	server := httptest.NewServer(httpapi.NewAdmin(pool, auth.NewStaff(pool, false), nil, key, cfg))
 	t.Cleanup(server.Close)
 	return newBrowser(t, server.URL)
 }
@@ -51,7 +51,8 @@ func TestSetupLifecycle(t *testing.T) {
 		}
 		require.Equal(t, contract.SetupStatus{Database: pool.DriverName(), WebSetupAllowed: true}, status())
 		req := contract.SetupRequest{Email: "first@example.test", Password: rand.Text()}
-		b.request(t, "POST", "/api/auth/register", req, 403)
+		user := newBrowser(t, userOrigin(t, pool))
+		user.request(t, "POST", "/api/auth/register", req, 403)
 		setupProblem(t, b, contract.SetupRequest{Email: req.Email, Password: "short"}, 400, "invalid")
 		setupProblem(t, b, contract.SetupRequest{Email: "invalid", Password: req.Password}, 400, "invalid")
 
@@ -69,9 +70,9 @@ func TestSetupLifecycle(t *testing.T) {
 		require.Equal(t, admin, fetch[contract.User](t, b, "GET", "/api/me", nil))
 		require.Equal(t, contract.SetupStatus{Initialized: true, Database: pool.DriverName()}, status())
 		setupProblem(t, b, req, 409, "setup_complete")
-		other := newBrowser(t, b.origin)
+		other := newBrowser(t, user.origin)
 		register(t, other)
-		other.request(t, "GET", "/api/admin/users", nil, 403)
+		other.request(t, "GET", "/api/admin/users", nil, 404)
 		b.request(t, "GET", "/api/admin/users", nil, 200)
 
 		// The marker survives a restart even if no user still has admin rights.
@@ -85,7 +86,7 @@ func TestSetupLifecycle(t *testing.T) {
 func TestSetupCLIAndExistingAdmin(t *testing.T) {
 	testdb.Each(t, func(t *testing.T, pool *db.DB) {
 		ctx := t.Context()
-		accounts := auth.New(pool, false)
+		accounts := auth.NewStaff(pool, false)
 		req := contract.SetupRequest{Email: "operator@example.test", Password: rand.Text()}
 		for range 2 {
 			require.NoError(t, accounts.EnsureAdmin(ctx, req.Email, req.Password))
@@ -95,7 +96,7 @@ func TestSetupCLIAndExistingAdmin(t *testing.T) {
 		require.True(t, initialized)
 		b := setupBrowser(t, pool, httpapi.SetupConfig{PublicURL: "https://example.test"})
 		setupProblem(t, b, req, 409, "setup_complete")
-		register(t, b)
+		register(t, newBrowser(t, userOrigin(t, pool)))
 
 		// A stale marker during a rolling upgrade cannot expose a fresh wizard,
 		// even when the administrator account has been disabled.
@@ -151,9 +152,9 @@ func setupRequest(data []byte) *http.Request {
 
 func TestSetupAccess(t *testing.T) {
 	testdb.Each(t, func(t *testing.T, pool *db.DB) {
-		accounts := auth.New(pool, false)
-		direct := httpapi.New(pool, accounts, nil, nil)
-		proxy := httpapi.New(pool, accounts, nil, nil, httpapi.SetupConfig{LocalProxy: true, PublicURL: "http://localhost:8080"})
+		accounts := auth.NewStaff(pool, false)
+		direct := httpapi.NewAdmin(pool, accounts, nil, nil)
+		proxy := httpapi.NewAdmin(pool, accounts, nil, nil, httpapi.SetupConfig{LocalProxy: true, PublicURL: "http://localhost:8080"})
 		for _, tc := range []struct {
 			name    string
 			handler http.Handler
@@ -199,7 +200,7 @@ func TestSetupAccess(t *testing.T) {
 
 func TestSetupConcurrent(t *testing.T) {
 	testdb.Each(t, func(t *testing.T, pool *db.DB) {
-		handler := httpapi.New(pool, auth.New(pool, false), nil, nil)
+		handler := httpapi.NewAdmin(pool, auth.NewStaff(pool, false), nil, nil)
 		const requests = 5
 		replies := make(chan *httptest.ResponseRecorder, requests)
 		for i := range requests {
@@ -242,7 +243,7 @@ func TestSetupSessionFailureRollsBack(t *testing.T) {
 		require.NoError(t, err)
 		data, err := json.Marshal(contract.SetupRequest{Email: "admin@example.test", Password: rand.Text()})
 		require.NoError(t, err)
-		handler := httpapi.New(pool, auth.New(pool, false), nil, nil)
+		handler := httpapi.NewAdmin(pool, auth.NewStaff(pool, false), nil, nil)
 		w := httptest.NewRecorder()
 		handler.ServeHTTP(w, setupRequest(data))
 		require.Equal(t, 500, w.Code)

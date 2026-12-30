@@ -9,7 +9,6 @@ package tests
 import (
 	"crypto/rand"
 	"encoding/json"
-	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
@@ -18,10 +17,8 @@ import (
 
 	"subkite.local/subscriptions/db"
 	"subkite.local/subscriptions/internal/adapters/demopanel"
-	"subkite.local/subscriptions/internal/auth"
 	"subkite.local/subscriptions/internal/commerce"
 	"subkite.local/subscriptions/internal/contract"
-	"subkite.local/subscriptions/internal/httpapi"
 	"subkite.local/subscriptions/internal/testdb"
 )
 
@@ -56,16 +53,17 @@ func TestSupportGrantAndRevoke(t *testing.T) {
 	testdb.Each(t, func(t *testing.T, pool *db.DB) {
 		admin := settingsAdmin(t, pool)
 		operator := fetch[contract.User](t, admin, "GET", "/api/me", nil)
-		first := newBrowser(t, admin.origin)
+		userURL := userOrigin(t, pool)
+		first := newBrowser(t, userURL)
 		creds := register(t, first)
 		id := fetch[contract.User](t, first, "GET", "/api/me", nil).ID
-		second := supportLogin(t, admin.origin, creds, id, "user")
+		second := supportLogin(t, userURL, creds, id, "user")
 		path := "/api/admin/users/" + id + "/support"
 		grant := supportChange(true, 1, "加入客服轮值")
 		revoke := supportChange(false, 2, "结束客服轮值")
 		supportAccount(t, admin, id, "user", 1)
 		newBrowser(t, admin.origin).request(t, "POST", path, grant, 401)
-		first.request(t, "POST", path, grant, 403)
+		first.request(t, "POST", path, grant, 404)
 		admin.request(t, "POST", "/api/admin/users/"+operator.ID+"/support", grant, 409)
 		admin.request(t, "POST", path, supportChange(false, 1, "保持原状"), 409)
 		for _, field := range []string{"enabled", "revision", "reason"} {
@@ -86,10 +84,11 @@ func TestSupportGrantAndRevoke(t *testing.T) {
 		supportAccount(t, admin, id, "support", 2)
 		for _, old := range []*browser{first, second} {
 			old.request(t, "GET", "/api/me", nil, 401)
-			old.request(t, "GET", adminTicketsPath, nil, 401)
+			old.request(t, "GET", adminTicketsPath, nil, 404)
 		}
 		first = supportLogin(t, admin.origin, creds, id, "support")
 		second = supportLogin(t, admin.origin, creds, id, "support")
+		personal := supportLogin(t, userURL, creds, id, "support")
 		first.request(t, "POST", path, revoke, 403)
 		stale := admin.request(t, "POST", path, supportChange(false, 1, "过期版本"), 409)
 		require.Equal(t, "support_conflict", ticketResponse[contract.Error](t, stale).Code)
@@ -102,8 +101,10 @@ func TestSupportGrantAndRevoke(t *testing.T) {
 			old.request(t, "GET", "/api/me", nil, 401)
 			old.request(t, "GET", adminTicketsPath, nil, 401)
 		}
-		regular := supportLogin(t, admin.origin, creds, id, "user")
-		regular.request(t, "GET", adminTicketsPath, nil, 403)
+		personal.request(t, "GET", "/api/me", nil, 401)
+		first.request(t, "POST", "/api/auth/login", creds, 401)
+		regular := supportLogin(t, userURL, creds, id, "user")
+		regular.request(t, "GET", adminTicketsPath, nil, 404)
 		admin.request(t, "POST", path, grant, 409)
 		regular.request(t, "GET", "/api/me", nil, 200)
 
@@ -121,7 +122,7 @@ func TestSupportGrantAndRevoke(t *testing.T) {
 func TestSupportDisableAndAuditRollback(t *testing.T) {
 	testdb.Each(t, func(t *testing.T, pool *db.DB) {
 		admin := settingsAdmin(t, pool)
-		b := newBrowser(t, admin.origin)
+		b := newBrowser(t, userOrigin(t, pool))
 		creds := register(t, b)
 		id := fetch[contract.User](t, b, "GET", "/api/me", nil).ID
 		base := "/api/admin/users/" + id
@@ -140,7 +141,8 @@ func TestSupportDisableAndAuditRollback(t *testing.T) {
 		blockAudit(true)
 		admin.request(t, "POST", base+"/support", grant, 500)
 		supportAccount(t, admin, id, "user", 1)
-		b.request(t, "GET", adminTicketsPath, nil, 403)
+		b.request(t, "GET", "/api/me", nil, 200)
+		b.request(t, "GET", adminTicketsPath, nil, 404)
 		blockAudit(false)
 		admin.request(t, "POST", base+"/support", grant, 200)
 		agent := supportLogin(t, admin.origin, creds, id, "support")
@@ -159,8 +161,9 @@ func TestSupportDisableAndAuditRollback(t *testing.T) {
 		admin.request(t, "POST", base+"/enable", reason, 200)
 		require.Empty(t, supportAccount(t, admin, id, "user", 3).DisabledAt)
 		agent.request(t, "GET", "/api/me", nil, 401)
-		regular := supportLogin(t, admin.origin, creds, id, "user")
-		regular.request(t, "GET", adminTicketsPath, nil, 403)
+		agent.request(t, "POST", "/api/auth/login", creds, 401)
+		regular := supportLogin(t, b.origin, creds, id, "user")
+		regular.request(t, "GET", adminTicketsPath, nil, 404)
 
 	})
 }
@@ -168,7 +171,8 @@ func TestSupportDisableAndAuditRollback(t *testing.T) {
 func TestSupportOnlyTicketAdministration(t *testing.T) {
 	testdb.Each(t, func(t *testing.T, pool *db.DB) {
 		admin := settingsAdmin(t, pool)
-		b, owner := newBrowser(t, admin.origin), newBrowser(t, admin.origin)
+		b := newBrowser(t, userOrigin(t, pool))
+		owner := newBrowser(t, b.origin)
 		creds := register(t, b)
 		id := fetch[contract.User](t, b, "GET", "/api/me", nil).ID
 		register(t, owner)
@@ -195,7 +199,9 @@ func TestSupportOnlyTicketAdministration(t *testing.T) {
 		opened := fetch[contract.TicketDetail](t, owner, "POST", ticketsPath, ticketInput())
 		staff := adminTicketsPath + "/" + opened.Ticket.ID
 		agent.request(t, "GET", ticketsPath+"/"+opened.Ticket.ID, nil, 404)
-		require.Empty(t, fetch[contract.TicketPage](t, agent, "GET", ticketsPath, nil).Items)
+		personal := supportLogin(t, b.origin, creds, id, "support")
+		personal.request(t, "GET", ticketsPath+"/"+opened.Ticket.ID, nil, 404)
+		require.Empty(t, fetch[contract.TicketPage](t, personal, "GET", ticketsPath, nil).Items)
 		page := fetch[contract.TicketPage](t, agent, "GET", adminTicketsPath+"?status=waiting_staff", nil)
 		require.Equal(t, []contract.Ticket{opened.Ticket}, page.Items)
 		require.Equal(t, 1, page.WaitingCount)
@@ -212,15 +218,16 @@ func TestSupportOnlyTicketAdministration(t *testing.T) {
 		checkUnread(t, owner, 1)
 
 		// Personal tickets still belong to the support user's own account.
-		own := fetch[contract.TicketDetail](t, agent, "POST", ticketsPath, ticketInput())
+		own := fetch[contract.TicketDetail](t, personal, "POST", ticketsPath, ticketInput())
 		require.Len(t, own.Messages, 1)
 		require.False(t, own.Messages[0].Staff)
 		admin.request(t, "POST", path, supportChange(false, 2, "撤回权限"), 200)
 		pending := ticketReply(answered.Ticket.Revision, "继续处理", true)
 		agent.request(t, "POST", staff+"/reply", pending, 401)
-		regular := supportLogin(t, admin.origin, creds, id, "user")
-		regular.request(t, "POST", staff+"/reply", pending, 403)
-		regular.request(t, "GET", staff+"/context", nil, 403)
+		agent.request(t, "POST", "/api/auth/login", creds, 401)
+		regular := supportLogin(t, b.origin, creds, id, "user")
+		regular.request(t, "POST", staff+"/reply", pending, 404)
+		regular.request(t, "GET", staff+"/context", nil, 404)
 		require.Equal(t, own, fetch[contract.TicketDetail](t, regular, "GET", ticketsPath+"/"+own.Ticket.ID, nil))
 		require.Equal(t, answered, fetch[contract.TicketDetail](t, admin, "GET", staff, nil))
 		checkUnread(t, owner, 1)
@@ -234,16 +241,16 @@ func TestSupportTicketContextPrivacy(t *testing.T) {
 		orders, err := commerce.New(pool, demopanel.Panel{Pool: pool}, key, true)
 		require.NoError(t, err)
 		startWorker(t, orders)
-		server := httptest.NewServer(httpapi.New(pool, auth.New(pool, false), orders, key))
-		t.Cleanup(server.Close)
-		admin, owner := newBrowser(t, server.URL), newBrowser(t, server.URL)
+		userURL, adminURL := shopOrigins(t, pool, orders, key)
+		admin, owner := newBrowser(t, adminURL), newBrowser(t, userURL)
 		admin.request(t, "POST", "/api/setup", contract.SetupRequest{Email: "admin@example.test", Password: rand.Text()}, 200)
-		applicant := newBrowser(t, server.URL)
+		applicant := newBrowser(t, userURL)
 		creds := register(t, applicant)
 		id := fetch[contract.User](t, applicant, "GET", "/api/me", nil).ID
 		reason := "internal-" + rand.Text()
 		admin.request(t, "POST", "/api/admin/users/"+id+"/support", supportChange(true, 1, reason), 200)
-		agent := supportLogin(t, server.URL, creds, id, "support")
+		agent := supportLogin(t, adminURL, creds, id, "support")
+		personal := supportLogin(t, userURL, creds, id, "support")
 		account := register(t, owner)
 		customer := fetch[contract.User](t, owner, "GET", "/api/me", nil)
 		purchase := func() contract.Order {
@@ -256,9 +263,10 @@ func TestSupportTicketContextPrivacy(t *testing.T) {
 		other := purchase()
 		token := strings.TrimPrefix(issue(t, owner, order.SubscriptionID, account.Password), "/sub/")
 		sub := onlySubscription(t, owner)
-		agent.request(t, "GET", "/api/orders/"+order.ID, nil, 403, 404)
-		require.Empty(t, fetch[[]contract.Order](t, agent, "GET", "/api/orders", nil))
-		require.Empty(t, fetch[[]contract.Subscription](t, agent, "GET", "/api/subscriptions", nil))
+		agent.request(t, "GET", "/api/orders/"+order.ID, nil, 404)
+		personal.request(t, "GET", "/api/orders/"+order.ID, nil, 404)
+		require.Empty(t, fetch[[]contract.Order](t, personal, "GET", "/api/orders", nil))
+		require.Empty(t, fetch[[]contract.Subscription](t, personal, "GET", "/api/subscriptions", nil))
 
 		pending := ticketInput()
 		pending["resourceType"], pending["resourceId"] = "order", other.ID
@@ -277,8 +285,8 @@ func TestSupportTicketContextPrivacy(t *testing.T) {
 			in["resourceType"], in["resourceId"] = tc.kind, tc.resource
 			detail := fetch[contract.TicketDetail](t, owner, "POST", ticketsPath, in)
 			path := adminTicketsPath + "/" + detail.Ticket.ID + "/context"
-			newBrowser(t, server.URL).request(t, "GET", path, nil, 401)
-			owner.request(t, "GET", path, nil, 403)
+			newBrowser(t, adminURL).request(t, "GET", path, nil, 401)
+			owner.request(t, "GET", path, nil, 404)
 			hidden := []string{
 				customer.ID, customer.Email, account.Password, sessionToken(t, owner), token, "/sub/",
 				tc.hidden, other.ID, reason, in["body"], in["requestId"], "demo-" + order.ID,
@@ -311,14 +319,14 @@ func TestSupportTicketContextPrivacy(t *testing.T) {
 		}
 		admin.request(t, "POST", "/api/admin/users/"+id+"/support", supportChange(false, 2, "撤回客服"), 200)
 		agent.request(t, "GET", pendingPath, nil, 401)
-		supportLogin(t, server.URL, creds, id, "user").request(t, "GET", pendingPath, nil, 403)
+		supportLogin(t, userURL, creds, id, "user").request(t, "GET", pendingPath, nil, 404)
 	})
 }
 
 func TestSupportConcurrentGrant(t *testing.T) {
 	testdb.Each(t, func(t *testing.T, pool *db.DB) {
 		admin := settingsAdmin(t, pool)
-		target := newBrowser(t, admin.origin)
+		target := newBrowser(t, userOrigin(t, pool))
 		register(t, target)
 		id := fetch[contract.User](t, target, "GET", "/api/me", nil).ID
 		path := "/api/admin/users/" + id + "/support"

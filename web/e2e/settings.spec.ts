@@ -4,6 +4,7 @@
 // See LICENSE and NOTICE for the full terms.  No license is granted to
 // Anthropic, PBC or any other Excluded Party.  There is NO WARRANTY.
 
+import { adminURL } from './portals'
 import { expect, test } from '@playwright/test'
 import { randomUUID } from 'node:crypto'
 import type { AdminSettings, SiteSettings, UpdateSettingsRequest } from '../src/api/client'
@@ -19,7 +20,7 @@ test('保存站点、下单、SMTP 和注册设置，处理版本冲突并拒绝
   let loggedIn = true, conflict = false, posts = 0
   const password = randomUUID()
   const user = {id: randomUUID(), email: 'settings@example.org', role: 'admin'}
-  await page.route('/api/**', route => {
+  await page.route(url => url.pathname.startsWith('/api/'), route => {
     const request = route.request()
     const path = new URL(request.url()).pathname
     if (path === '/api/setup') return route.fulfill({json: setup})
@@ -54,7 +55,7 @@ test('保存站点、下单、SMTP 和注册设置，处理版本冲突并拒绝
     }
     return route.fulfill({json: settings})
   })
-  await page.goto('/admin')
+  await page.goto(adminURL + '/admin')
   await page.getByRole('button', {name: '系统设置'}).click()
   const save = page.getByRole('button', {name: '保存设置'})
   const input = (name: string) => page.getByLabel(name, {exact: true})
@@ -83,7 +84,7 @@ test('保存站点、下单、SMTP 和注册设置，处理版本冲突并拒绝
   await expect(page.getByText('设置已保存')).toBeVisible()
   expect(settings.orderingPaused).toBe(true)
   await expect(pause).toBeChecked()
-  await expect(page).toHaveTitle('云端订阅 订阅中心')
+  await expect(page).toHaveTitle('云端订阅 管理后台')
   await expect(page.locator('.topbar .logo img')).toHaveAttribute('src', '/mark.svg?custom')
   await expect(input('SMTP 密码')).toHaveValue('')
   await expect(input('操作原因')).toHaveValue('')
@@ -112,18 +113,17 @@ test('保存站点、下单、SMTP 和注册设置，处理版本冲突并拒绝
   await page.getByRole('button', {name: '重新载入'}).click()
   await expect(input('站点名称')).toHaveValue('另一个管理员的设置')
   await expect(pause).toBeChecked()
-  await expect(page).toHaveTitle('另一个管理员的设置 订阅中心')
+  await expect(page).toHaveTitle('另一个管理员的设置 管理后台')
   await page.getByRole('button', {name: '退出登录'}).click()
-  await expect(page.getByRole('heading', {name: '登录后查看账户信息'})).toBeVisible()
+  await expect(page.getByRole('heading', {name: '登录管理后台'})).toBeVisible()
   await expect(page.getByRole('button', {name: '注册'})).toHaveCount(0)
-  await page.locator('.site-header').getByRole('button', {name: '登录'}).click()
-  await expect(page.getByRole('dialog', {name: '登录 另一个管理员的设置'})).toBeVisible()
+  await expect(page.getByRole('button', {name: '登录', exact: true})).toBeVisible()
   await expect(page.getByRole('button', {name: '立即注册'})).toHaveCount(0)
 })
 
 test('访客遇到注册关闭时，撤下过期的注册入口并保留登录', async ({page}) => {
   let registrationEnabled = true
-  await page.route('/api/**', route => {
+  await page.route(url => url.pathname.startsWith('/api/'), route => {
     const path = new URL(route.request().url()).pathname
     if (path === '/api/setup') return route.fulfill({json: setup})
     if (path === '/api/me') return route.fulfill({status: 401, json: {}})

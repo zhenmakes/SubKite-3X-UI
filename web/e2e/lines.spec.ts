@@ -4,6 +4,7 @@
 // See LICENSE and NOTICE for the full terms.  No license is granted to
 // Anthropic, PBC or any other Excluded Party.  There is NO WARRANTY.
 
+import { adminURL } from './portals'
 import { expect, test, type Page } from '@playwright/test'
 import type { AdminLine, AdminPlan, LineInput, Subscription } from '../src/api/client'
 
@@ -19,7 +20,7 @@ const plan: AdminPlan = {
 const panel = {id: 'panel-1', name: '主控 A', enabled: true}
 
 async function mockSite(page: Page, role = 'admin') {
-  await page.route('/api/**', route => {
+  await page.route(url => url.pathname.startsWith('/api/'), route => {
     const path = new URL(route.request().url()).pathname
     if (route.request().method() !== 'GET') return route.fulfill({status: 400, json: {message: '未预期的写操作'}})
     if (path === '/api/setup') return route.fulfill({json: {initialized: true, database: 'sqlite'}})
@@ -49,7 +50,7 @@ test('登记线路映射、解绑、启停与确认移除，不请求远端连�
   let record: AdminLine | undefined
   const writes: LineInput[] = []
   let checks = 0
-  await page.route('/api/admin/panels/**', route => { checks++; return route.abort() })
+  await page.route('**/api/admin/panels/**', route => { checks++; return route.abort() })
   await page.route('**/api/admin/lines**', route => {
     const request = route.request()
     if (request.method() === 'GET') return route.fulfill({json: record ? [record] : []})
@@ -65,7 +66,7 @@ test('登记线路映射、解绑、启停与确认移除，不请求远端连�
     record = {...line, ...body, panelName: body.panelId ? panel.name : '', revision: body.revision + 1}
     return route.fulfill({json: record})
   })
-  await page.goto('/admin')
+  await page.goto(adminURL + '/admin')
   const button = (name: string) => page.getByRole('button', {name, exact: true})
   const field = (name: string) => page.getByLabel(name, {exact: true})
   await button('线路管理').press('Enter')
@@ -121,7 +122,7 @@ test('线路列表显示引用，禁止停用在售线路与移除引用，版�
     record = {...record, name: '更新后的线路', revision: 2}
     return route.fulfill({status: 409, json: {code: 'line_conflict', message: '线路已更新'}})
   })
-  await page.goto('/admin')
+  await page.goto(adminURL + '/admin')
   await page.getByRole('button', {name: '线路管理'}).click()
   const row = page.getByRole('row').filter({hasText: line.code})
   await expect(row.getByRole('button', {name: '停用'})).toBeDisabled()
@@ -150,7 +151,7 @@ test('新建套餐按默认顺序选线，键盘调整顺序，替换停用线�
   ]
   let draft = {...plan, active: false, lineCodes: ['OLD'], lines: ['过期线路']}
   const writes: string[][] = []
-  await page.route('/api/admin/lines', route => route.fulfill({json: lines}))
+  await page.route('**/api/admin/lines', route => route.fulfill({json: lines}))
   await page.route('**/api/admin/plans**', route => {
     if (route.request().method() === 'GET') return route.fulfill({json: [draft]})
     const body = route.request().postDataJSON()
@@ -160,7 +161,7 @@ test('新建套餐按默认顺序选线，键盘调整顺序，替换停用线�
     }
     return route.fulfill({json: draft})
   })
-  await page.goto('/admin')
+  await page.goto(adminURL + '/admin')
   const button = (name: string) => page.getByRole('button', {name, exact: true})
   await button('套餐管理').click()
   await expect(button('上架')).toBeDisabled()

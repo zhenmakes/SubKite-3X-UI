@@ -10,7 +10,6 @@ import (
 	"crypto/rand"
 	"encoding/json"
 	"net/http"
-	"net/http/httptest"
 	"strconv"
 	"strings"
 	"testing"
@@ -21,10 +20,8 @@ import (
 
 	"subkite.local/subscriptions/db"
 	"subkite.local/subscriptions/internal/adapters/demopanel"
-	"subkite.local/subscriptions/internal/auth"
 	"subkite.local/subscriptions/internal/commerce"
 	"subkite.local/subscriptions/internal/contract"
-	"subkite.local/subscriptions/internal/httpapi"
 	"subkite.local/subscriptions/internal/testdb"
 )
 
@@ -42,9 +39,8 @@ func setupUsage(t *testing.T, pool *db.DB) usageFixture {
 	orders, err := commerce.New(pool, demopanel.Panel{Pool: pool}, key, true)
 	require.NoError(t, err)
 	startWorker(t, orders)
-	server := httptest.NewServer(httpapi.New(pool, auth.New(pool, false), orders, key))
-	t.Cleanup(server.Close)
-	admin, owner := newBrowser(t, server.URL), newBrowser(t, server.URL)
+	userURL, adminURL := shopOrigins(t, pool, orders, key)
+	admin, owner := newBrowser(t, adminURL), newBrowser(t, userURL)
 	admin.request(t, "POST", "/api/setup", contract.SetupRequest{
 		Email: "operator@example.test", Password: rand.Text(),
 	}, 200)
@@ -75,11 +71,11 @@ func TestUsageAccessAndValidation(t *testing.T) {
 		valid := usageSample(f.sub, now, "0", "12")
 		guest := newBrowser(t, f.admin.origin)
 		guest.request(t, "POST", f.path, valid, 401)
-		f.owner.request(t, "POST", f.path, valid, 403)
-		other := newBrowser(t, f.admin.origin)
+		f.owner.request(t, "POST", f.path, valid, 404)
+		other := newBrowser(t, f.owner.origin)
 		creds := register(t, other)
 		id := fetch[contract.User](t, other, "GET", "/api/me", nil).ID
-		other.request(t, "POST", f.path, valid, 403)
+		other.request(t, "POST", f.path, valid, 404)
 		f.admin.request(t, "POST", "/api/admin/users/"+id+"/support", supportChange(true, 1, "客服轮值"), 200)
 		agent := supportLogin(t, f.admin.origin, creds, id, "support")
 		agent.request(t, "POST", f.path, valid, 403)
@@ -132,7 +128,8 @@ func TestUsageAccessAndValidation(t *testing.T) {
 		accepted := fetch[contract.Subscription](t, f.admin, "POST", f.path, valid)
 		require.Equal(t, "12", accepted.UsedBytes)
 		require.Equal(t, accepted, onlySubscription(t, f.owner))
-		require.Empty(t, fetch[[]contract.Subscription](t, agent, "GET", "/api/subscriptions", nil))
+		personal := supportLogin(t, f.owner.origin, creds, id, "support")
+		require.Empty(t, fetch[[]contract.Subscription](t, personal, "GET", "/api/subscriptions", nil))
 		base := "/api/admin/subscriptions/" + f.sub.ID
 		reason := contract.Reason{Reason: "暂停期间检查"}
 		paused := fetch[contract.Subscription](t, f.admin, "POST", base+"/pause", reason)
@@ -225,7 +222,7 @@ func TestUsageRegressionAndRecovery(t *testing.T) {
 func TestUsageExhaustionAndTopup(t *testing.T) {
 	testdb.Each(t, func(t *testing.T, pool *db.DB) {
 		f := setupUsage(t, pool)
-		guest := newBrowser(t, f.admin.origin)
+		guest := newBrowser(t, f.owner.origin)
 		link := issue(t, f.owner, f.sub.ID, f.creds.Password)
 		guest.request(t, "GET", link, nil, 200)
 		checkUnread(t, f.owner, 3)
@@ -259,7 +256,7 @@ func TestUsageExhaustionAndTopup(t *testing.T) {
 		require.Equal(t, "subscription.exhausted", feed.Items[0].Kind)
 		require.Equal(t, f.sub.ID, feed.Items[0].ResourceID)
 		require.Equal(t, f.sub.PlanName, feed.Items[0].Label)
-		checkUnread(t, f.admin, 0)
+		checkAdminInboxEmpty(t, pool, f.admin)
 
 		plan := adminPlan(t, f.admin, f.sub.PlanID)
 		pending := fetch[contract.Order](t, f.owner, "POST", "/api/orders", contract.Purchase{

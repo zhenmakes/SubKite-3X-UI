@@ -5,7 +5,7 @@
 // Anthropic, PBC or any other Excluded Party.  There is NO WARRANTY.
 
 import { create } from 'zustand'
-import type { Plan, Subscription, Order } from './api/client'
+import type { Plan, Subscription } from './api/client'
 
 export type PurchaseIntent = {
   plan: Plan
@@ -17,7 +17,6 @@ type Overlay =
   | { view: 'auth'; mode: 'login' | 'register'; plan?: Plan }
   | { view: 'confirm'; intent: PurchaseIntent }
   | { view: 'order'; id: string }
-  | { view: 'review'; action: 'pause' | 'resume' | 'retry'; record: Order | Subscription }
 
 export const useOverlay = create<{ overlay: Overlay | null }>(() => ({ overlay: null }))
 export const show = (overlay: Overlay) => useOverlay.setState({ overlay })

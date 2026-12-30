@@ -34,8 +34,8 @@ func panelInput() contract.PanelInput {
 func TestPanelsLifecycle(t *testing.T) {
 	testdb.Each(t, func(t *testing.T, pool *db.DB) {
 		b := settingsAdmin(t, pool)
-		guest, user := newBrowser(t, b.origin), newBrowser(t, b.origin)
-		register(t, user)
+		guest := newBrowser(t, b.origin)
+		support := supportBrowser(t, b, userOrigin(t, pool))
 		in := panelInput()
 		token := *in.Token
 		checkPrivate := func(data []byte) {
@@ -57,7 +57,7 @@ func TestPanelsLifecycle(t *testing.T) {
 		for _, tc := range []struct {
 			browser *browser
 			code    int
-		}{{guest, 401}, {user, 403}} {
+		}{{guest, 401}, {support, 403}} {
 			tc.browser.request(t, "GET", panelsPath, nil, tc.code)
 			for _, url := range []string{panelsPath, path, path + "/check", path + "/remove"} {
 				tc.browser.request(t, "POST", url, in, tc.code)
@@ -139,7 +139,7 @@ func TestPanelsLostKey(t *testing.T) {
 		p := fetch[contract.Panel](t, b, "POST", panelsPath, panelInput())
 		other := make([]byte, 32)
 		rand.Read(other)
-		srv := httptest.NewServer(httpapi.New(pool, auth.New(pool, false), nil, other))
+		srv := httptest.NewServer(httpapi.NewAdmin(pool, auth.NewStaff(pool, false), nil, other))
 		defer srv.Close()
 		restarted := newBrowser(t, srv.URL)
 		restarted.request(t, "POST", "/api/auth/login", creds, 200)

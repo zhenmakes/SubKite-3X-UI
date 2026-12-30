@@ -99,7 +99,7 @@ func TestAdminBootstrapAndSessionExpiry(t *testing.T) {
 }
 func checkAdminBootstrapAndSessionExpiry(t *testing.T, pool *db.DB) {
 	ctx := t.Context()
-	s := New(pool, true)
+	s := NewStaff(pool, true)
 	const email = "operator@example.test"
 	const password = "test admin password"
 	for range 2 {
@@ -115,7 +115,10 @@ func checkAdminBootstrapAndSessionExpiry(t *testing.T, pool *db.DB) {
 	if err != nil || user.Role != "admin" {
 		t.Fatalf("bootstrap login: %v", err)
 	}
-	r := requestWithCookie(w.Result().Cookies()[0].Value)
+	r := browserCookie(t, s, w)
+	if got, err := s.Current(r); err != nil || got != user {
+		t.Fatal("administrator session missing before expiry")
+	}
 	if _, err = pool.ExecContext(ctx, `UPDATE auth_sessions SET created_at=$2, expires_at=$3 WHERE user_id=$1`, user.ID, time.Now().UTC().AddDate(0, 0, -8), time.Now().UTC().AddDate(0, 0, -1)); err != nil {
 		t.Fatal(err)
 	}

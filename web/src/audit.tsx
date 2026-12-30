@@ -6,7 +6,7 @@
 
 import { useEffect, useRef, useState } from 'react'
 import { ChevronLeft, ChevronRight, RotateCcw, Search, SearchX } from 'lucide-react'
-import { useAuditSearch, type AuditEntry, type User } from './api/client'
+import { useAuditSearch, type AuditEntry, type User } from './api/admin'
 import { actionNames, auditDetail, auditInput, emptyFilters, type AuditFilters } from './audit-input'
 import { dateTime } from './domain'
 import { RecordItem } from './records'

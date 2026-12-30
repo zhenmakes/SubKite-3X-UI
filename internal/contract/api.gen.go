@@ -157,6 +157,9 @@ type AdminPlan struct {
 
 // AdminSettings defines model for AdminSettings.
 type AdminSettings struct {
+	// Initialized 站点尚未初始化时返回 false，已完成安装时省略
+	Initialized *bool `json:"initialized,omitempty"`
+
 	// LogoURL HTTPS 地址或以 / 开头的站内路径，留空使用默认图标
 	LogoURL string `json:"logoUrl"`
 
@@ -644,6 +647,9 @@ type SetupStatus struct {
 
 // SiteSettings defines model for SiteSettings.
 type SiteSettings struct {
+	// Initialized 站点尚未初始化时返回 false，已完成安装时省略
+	Initialized *bool `json:"initialized,omitempty"`
+
 	// LogoURL HTTPS 地址或以 / 开头的站内路径，留空使用默认图标
 	LogoURL string `json:"logoUrl"`
 

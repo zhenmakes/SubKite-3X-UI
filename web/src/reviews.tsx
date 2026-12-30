@@ -7,7 +7,7 @@
 import { useState } from 'react'
 import { useMutation } from '@tanstack/react-query'
 import { ScanSearch, Search } from 'lucide-react'
-import { operations, refresh, ReviewConflict, useReviews, type PaymentReview, type User } from './api/client'
+import { operations, refresh, ReviewConflict, useReviews, type PaymentReview, type User } from './api/admin'
 import { dateTime } from './domain'
 import { reasonInput } from './plan-input'
 import { category, difference, nextReview, reviewAmount, reviewStates } from './review-text'

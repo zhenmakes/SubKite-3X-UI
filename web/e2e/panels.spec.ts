@@ -4,9 +4,12 @@
 // See LICENSE and NOTICE for the full terms.  No license is granted to
 // Anthropic, PBC or any other Excluded Party.  There is NO WARRANTY.
 
+import { adminURL } from './portals'
 import { expect, test, type Page } from '@playwright/test'
 import { randomUUID } from 'node:crypto'
 import type { Panel, PanelInput } from '../src/api/client'
+
+test.use({baseURL: adminURL})
 
 const panels = '/api/admin/panels'
 const initial: Panel = {id: randomUUID(), name: '主控 A', origin: 'https://panel.example.test',

@@ -42,14 +42,15 @@ func TestDeviceLabel(t *testing.T) {
 	}
 }
 
-func browserCookie(t *testing.T, w *httptest.ResponseRecorder) *http.Request {
+func browserCookie(t *testing.T, s *Service, w *httptest.ResponseRecorder) *http.Request {
 	t.Helper()
 	cookies := w.Result().Cookies()
-	if len(cookies) != 1 || cookies[0].Name != CookieName || !cookies[0].HttpOnly || !cookies[0].Secure ||
+	if len(cookies) != 1 || cookies[0].Name != s.CookieName() || !cookies[0].HttpOnly || !cookies[0].Secure ||
 		cookies[0].SameSite != http.SameSiteLaxMode || cookies[0].MaxAge != int(sessionTTL.Seconds()) {
 		t.Fatal("invalid session cookie attributes")
 	}
-	r := requestWithCookie(cookies[0].Value)
+	r := httptest.NewRequest(http.MethodGet, "/api/me", nil)
+	r.AddCookie(cookies[0])
 	r.Header.Set("User-Agent", testAgent)
 	return r
 }
@@ -61,7 +62,7 @@ func signInBrowser(t *testing.T, s *Service, email string, register bool) (User,
 	w := httptest.NewRecorder()
 	user, err := s.signIn(w, r, email, oldPassword, register)
 	require.NoError(t, err)
-	return user, browserCookie(t, w)
+	return user, browserCookie(t, s, w)
 }
 
 func currentSession(t *testing.T, s *Service, r *http.Request, id string, count int) Session {
@@ -168,7 +169,7 @@ func TestChangePasswordRollbackAndRotation(t *testing.T) {
 		require.Zero(t, count)
 
 		require.NoError(t, s.ChangePassword(w, first, u.ID, oldPassword, newPassword))
-		replacement := browserCookie(t, w)
+		replacement := browserCookie(t, s, w)
 		require.True(t, before.ID != currentSession(t, s, replacement, u.ID, 1).ID)
 		for _, old := range []*http.Request{first, second} {
 			_, err = s.Current(old)
@@ -258,12 +259,12 @@ func TestConcurrentPasswordChangeAndLogin(t *testing.T) {
 		require.True(t, lose.w.Header().Get("Set-Cookie") == "")
 		// A login may precede the change. Its session cannot survive it.
 		if old.err == nil {
-			_, err := s.Current(browserCookie(t, old.w))
+			_, err := s.Current(browserCookie(t, s, old.w))
 			require.ErrorIs(t, err, ErrUnauthorized)
 		} else {
 			require.ErrorIs(t, old.err, ErrUnauthorized)
 		}
-		currentSession(t, s, browserCookie(t, win.w), u.ID, 1)
+		currentSession(t, s, browserCookie(t, s, win.w), u.ID, 1)
 		var count int
 		require.NoError(t, pool.QueryRowContext(t.Context(), "SELECT COUNT(*) FROM notifications WHERE kind='account.password'").Scan(&count))
 		require.Equal(t, 1, count)

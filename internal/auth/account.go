@@ -70,17 +70,17 @@ func deviceLabel(agent string) string {
 
 // Sessions uses one database snapshot for both the caller and the list.
 func (s *Service) Sessions(r *http.Request, userID string) ([]Session, error) {
-	digest := sessionDigest(r)
+	digest := s.sessionDigest(r)
 	if digest == nil {
 		return nil, ErrUnauthorized
 	}
 	rows, err := s.pool.QueryContext(r.Context(), `
 		SELECT s.public_id, s.device, s.token_hash=$1, s.created_at, s.expires_at
 		FROM auth_sessions caller JOIN users u ON u.id=caller.user_id
-		JOIN auth_sessions s ON s.user_id=u.id
+		JOIN auth_sessions s ON s.user_id=u.id AND s.scope=caller.scope
 		WHERE caller.token_hash=$1 AND u.id=$2 AND u.disabled_at IS NULL
-		  AND caller.expires_at>$3 AND s.expires_at>$3
-		ORDER BY (s.token_hash=$1) DESC, s.created_at DESC, s.public_id`, digest, userID, time.Now().UTC())
+		  AND caller.expires_at>$3 AND s.expires_at>$3 AND caller.scope=$4 AND `+s.roleCondition()+`
+		ORDER BY (s.token_hash=$1) DESC, s.created_at DESC, s.public_id`, digest, userID, time.Now().UTC(), s.scope)
 	if err != nil {
 		return nil, err
 	}
@@ -106,18 +106,18 @@ func (s *Service) Sessions(r *http.Request, userID string) ([]Session, error) {
 // Another request can revoke this session after HTTP authentication but
 // before our transaction starts or while it waits for the user lock.
 func (s *Service) lockCurrent(r *http.Request, tx *sql.Tx, userID string) (string, error) {
-	digest := sessionDigest(r)
+	digest := s.sessionDigest(r)
 	if digest == nil {
 		return "", ErrUnauthorized
 	}
 	ctx := r.Context()
 	var active int
 	err := tx.QueryRowContext(ctx, s.pool.ForUpdate(
-		"SELECT 1 FROM users WHERE id=$1 AND disabled_at IS NULL"), userID).Scan(&active)
+		"SELECT 1 FROM users WHERE id=$1 AND disabled_at IS NULL AND "+s.roleCondition()), userID).Scan(&active)
 	var id string
 	if err == nil {
 		err = tx.QueryRowContext(ctx, s.pool.ForUpdate(`SELECT public_id FROM auth_sessions
-			WHERE user_id=$1 AND token_hash=$2 AND expires_at>$3`), userID, digest, time.Now().UTC()).Scan(&id)
+			WHERE user_id=$1 AND token_hash=$2 AND expires_at>$3 AND scope=$4`), userID, digest, time.Now().UTC(), s.scope).Scan(&id)
 	}
 	if errors.Is(err, sql.ErrNoRows) {
 		return "", ErrUnauthorized
@@ -132,7 +132,7 @@ func accountAudit(ctx context.Context, tx *sql.Tx, userID, action, detail string
 }
 
 func (s *Service) ChangePassword(w http.ResponseWriter, r *http.Request, userID, currentPassword, newPassword string) error {
-	if sessionDigest(r) == nil {
+	if s.sessionDigest(r) == nil {
 		return ErrUnauthorized
 	}
 	if !validPassword(newPassword) || currentPassword == newPassword {
@@ -177,7 +177,7 @@ func (s *Service) ChangePassword(w http.ResponseWriter, r *http.Request, userID,
 		if e != nil {
 			return e
 		}
-		token, e = issueSession(r, tx, userID)
+		token, e = s.issueSession(r, tx, userID)
 		if e != nil {
 			return e
 		}
@@ -206,11 +206,11 @@ func (s *Service) RevokeSession(r *http.Request, userID, id string) (int64, erro
 			return ErrInvalid
 		}
 		action := "session.revoke_others"
-		query := "DELETE FROM auth_sessions WHERE user_id=$1 AND public_id<>$2 AND expires_at>$3"
-		args := []any{userID, current, time.Now().UTC()}
+		query := "DELETE FROM auth_sessions WHERE user_id=$1 AND public_id<>$2 AND expires_at>$3 AND scope=$4"
+		args := []any{userID, current, time.Now().UTC(), s.scope}
 		if id != "" {
 			action = "session.revoke"
-			query += " AND public_id=$4"
+			query += " AND public_id=$5"
 			args = append(args, id)
 		}
 		result, err := tx.ExecContext(ctx, query, args...)

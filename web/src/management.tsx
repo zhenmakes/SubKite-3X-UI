@@ -14,7 +14,7 @@ import type { z } from 'zod'
 import {
   operations, refresh, SupportConflict, useAdminLines, useAdminPlans, useAdminUsers,
   type AdminLine, type AdminPlan, type AdminUser, type User,
-} from './api/client'
+} from './api/admin'
 import { dateTime, formatGB, money } from './domain'
 import { canPublish, maxPlanLines, planDefaults, planInput, reasonInput } from './plan-input'
 import { Records, RecordItem } from './records'

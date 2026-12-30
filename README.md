@@ -6,6 +6,15 @@ SubKite 是一套自托管的订阅管理系统。用户可以选购套餐、查
 
 > **项目状态**　当前版本用于开发与评估。付款和服务交付均为模拟流程，不会实际扣款或开通外部服务。请使用测试数据，并将演示环境限制在受信任的网络内。
 
+## 选择入口
+
+| Compose 默认入口 | 可登录账号 | 主要操作 |
+| --- | --- | --- |
+| [用户中心](http://localhost:8080/) `8080` | 普通用户、客服 | 注册、购买、管理本人订阅、查看通知、提交工单 |
+| [管理后台](http://localhost:9090/) `9090` | 管理员、客服 | 首次安装、运营管理。客服仅可处理工单和查看关联进度 |
+
+两端各自登录。客服可用同一账号分别登录两个入口，在用户中心办理个人业务，在后台处理工单。查看会话、退出登录和撤销其他设备仅影响当前端。改密会撤销两端的全部旧会话，并在当前端重新登录。
+
 ## 核心功能
 
 | 模块 | 功能 |
@@ -27,7 +36,7 @@ SubKite 是一套自托管的订阅管理系统。用户可以选购套餐、查
 
 ## 部署方式
 
-SubKite 使用 Go 提供 API 和后台任务，使用 React 与 TypeScript 构建前端。Caddy 托管静态资源，并将 API 请求转发给应用。两种数据库模式提供相同的业务功能。
+SubKite 使用 React 与 TypeScript 分别构建用户中心和管理后台。同一个 Caddy 容器托管两套页面，并将各端的 API 请求分别转发到同一个 Go 进程的两个监听端口。Go 进程同时执行后台任务。两种数据库模式提供相同的业务功能。
 
 | 数据库 | 适用场景 | Compose 服务 |
 | --- | --- | --- |
@@ -35,7 +44,7 @@ SubKite 使用 Go 提供 API 和后台任务，使用 React 与 TypeScript 构�
 | 内置 PostgreSQL | 由 Compose 一同管理数据库 | `app`、`web`、`postgres` |
 | 外部 PostgreSQL | 连接已有的专用数据库 | `app`、`web` |
 
-应用在启动时检查并应用业务表和任务队列的迁移。迁移失败时，应用会停止启动。升级前请备份数据库并保留原应用密钥。如需回退到仅支持固定线路的版本，请恢复升级前的备份。切换数据库模式不会自动转移已有数据。
+应用启动时自动迁移业务表和任务队列。迁移失败时，应用会停止启动。升级前请备份数据库并保留原应用密钥。如需回退到单入口或仅支持固定线路的旧版，请恢复升级前的备份。切换数据库模式不会自动转移已有数据。
 
 ## 快速开始
 
@@ -46,13 +55,13 @@ docker compose up -d
 docker compose ps
 ```
 
-1. 等待应用就绪，在运行 Docker 的电脑上打开 [http://localhost:8080/](http://localhost:8080/)。
-2. 按安装向导创建首位管理员。完成后系统会自动登录。已有管理员的数据库会跳过向导。
-3. 使用预置套餐，或在[线路管理](deploy/README.md#线路管理)中新建模拟线路，再到「套餐管理」中选线并上架。默认开放自助注册，可另行注册普通测试账号，体验购买、模拟支付与订阅交付。
+1. 等待应用就绪，在运行 Docker 的电脑上打开[管理后台](http://localhost:9090/)。
+2. 按安装向导创建首位管理员，完成后自动登录后台。已有管理员的数据库会跳过向导。升级后，原管理员需在后台重新登录。
+3. 使用预置套餐，或在[线路管理](deploy/README.md#线路管理)中新建模拟线路，再到「套餐管理」中选线并上架。另开[用户中心](http://localhost:8080/)注册普通测试账号，体验购买、模拟支付与订阅交付。无需退出后台。
 4. 管理员可在[系统设置](deploy/README.md#系统设置)中调整站点信息和注册开关，无需修改 `.env`。
 5. 如有获授权的 3X-UI 测试主控，可在[面板管理](deploy/README.md#面板管理)中登记。只有手动检查才会向主控发送只读请求。模拟购买和交付无需配置主控。
 
-所有部署方式共用 [compose.yaml](compose.yaml)。如需调整访问地址、时区或数据库，参考 [.env.example](.env.example) 配置可选的 `.env`。请勿提交实际环境配置、凭据或数据库文件。
+所有部署方式共用 [compose.yaml](compose.yaml)。用户中心使用 `WEB_PORT`、`WEB_URL`，兼容旧的 `APP_PORT`、`APP_URL`。管理后台单独使用 `ADMIN_PORT`、`ADMIN_URL`，首次安装限制以管理端地址为准。可参考 [.env.example](.env.example) 配置可选的 `.env`。请勿提交实际环境配置、凭据或数据库文件。
 
 **已有部署请先阅读[升级说明](deploy/README.md#升级已有部署)**，确认原数据库和存储卷。PostgreSQL 配置、反向代理和管理员初始化详见[部署指南](deploy/README.md)。
 
@@ -80,6 +89,15 @@ SubKite is a self-hosted subscription management system. Customers can compare p
 
 > **Project status**　This release is intended for development and evaluation. It simulates payments and fulfillment. It does not collect funds or activate external services. Use test data and keep the demo on a trusted network.
 
+### Choose a portal
+
+| Default Compose address | Who can sign in | Main tasks |
+| --- | --- | --- |
+| [Customer portal](http://localhost:8080/) `8080` | Customers and support staff | Register, shop, manage personal subscriptions, read notifications and open tickets |
+| [Staff portal](http://localhost:9090/) `9090` | Administrators and support staff | Set up the site and manage operations. Support staff can only handle tickets and check linked service status |
+
+Each portal requires its own sign-in. Support staff can use the same account in both portals for personal purchases and support work. Viewing sessions, signing out and revoking devices affect only the current portal. A password change ends all existing sessions in both portals and signs you back in on the current one.
+
 ### Features
 
 | Area | Capabilities |
@@ -101,7 +119,7 @@ Each new purchase records the price, term, allowance, and ordered list of lines 
 
 ### Deployment
 
-Go runs the API and background jobs. React and TypeScript power the web interface. Caddy serves the static assets and forwards API requests. Both database options support the same application features.
+The customer and staff portals have separate React and TypeScript builds. A single Caddy container serves both sites and forwards their API requests to separate ports on one Go process. The same process runs background jobs. Both database options support the same application features.
 
 | Database | Recommended use | Compose services |
 | --- | --- | --- |
@@ -109,7 +127,7 @@ Go runs the API and background jobs. React and TypeScript power the web interfac
 | Bundled PostgreSQL | Manage the database with the application in Compose | `app`, `web`, `postgres` |
 | External PostgreSQL | Connect to an existing dedicated database | `app`, `web` |
 
-The application checks and applies schema and job queue migrations at startup. A migration failure stops startup. Back up the database and retain the original application key before upgrading. To return to a version that only supports fixed lines, restore the pre-upgrade backup. Switching database engines does not transfer existing records.
+The application checks and applies schema and job queue migrations at startup. A migration failure stops startup. Back up the database and retain the original application key before upgrading. To return to a version with a single portal or fixed lines, restore the pre-upgrade backup. Switching database engines does not transfer existing records.
 
 ### Quick start
 
@@ -120,13 +138,13 @@ docker compose up -d
 docker compose ps
 ```
 
-1. Wait for the application to become healthy, then open [http://localhost:8080/](http://localhost:8080/) on the Docker host.
-2. Create the first administrator in the setup wizard. The wizard signs you in automatically. Databases with an existing administrator skip this step.
-3. Use the sample plan or add simulated lines in [Line management](deploy/README.md#线路管理), then select them in the plan editor and publish the plan. Self-registration is enabled by default. Create a separate test account to try checkout, simulated payments, and fulfillment.
+1. Wait for the application to become healthy, then open the [staff portal](http://localhost:9090/) on the Docker host.
+2. Create the first administrator in the setup wizard. The wizard signs you in to the staff portal. Databases with an existing administrator skip this step. After upgrading, existing administrators must sign in again on the staff portal.
+3. Use the sample plan or add simulated lines in [Line management](deploy/README.md#线路管理), then select them in the plan editor and publish the plan. Open the [customer portal](http://localhost:8080/) in another tab and register a separate test account to try checkout, simulated payments, and fulfillment. You can stay signed in to the staff portal.
 4. Administrators can change the site name, logo, and registration policy in [System settings](deploy/README.md#系统设置) without editing `.env`.
 5. If you have permission to use a 3X-UI test panel, add it in [Panel management](deploy/README.md#面板管理). Only a manual check sends a read-only request to the panel. Simulated checkout and fulfillment work without a panel.
 
-All deployment options use [compose.yaml](compose.yaml). To customize the site address, time zone, or database, use [.env.example](.env.example) as a template for an optional `.env` file. Keep environment files, credentials, and databases out of version control.
+All deployment options use [compose.yaml](compose.yaml). Set `WEB_PORT` and `WEB_URL` for the customer portal. The legacy names `APP_PORT` and `APP_URL` still work. The staff portal uses `ADMIN_PORT` and `ADMIN_URL`. Its address determines the local access rules for setup. Use [.env.example](.env.example) as a template for an optional `.env` file. Keep environment files, credentials, and databases out of version control.
 
 **For an existing installation, read the [upgrade instructions](deploy/README.md#升级已有部署) first.** Confirm the database and volumes before you start the new version. The [deployment guide](deploy/README.md) covers PostgreSQL, reverse proxies, and administrator setup.
 

@@ -18,9 +18,18 @@ import (
 
 func (a *API) GetSite(w http.ResponseWriter, r *http.Request) {
 	site, err := a.q.PublicSite(r.Context())
-	respond(w, contract.SiteSettings{
+	if err != nil {
+		fail(w, err)
+		return
+	}
+	out := contract.SiteSettings{
 		SiteName: site.SiteName, LogoURL: site.LogoUrl, RegistrationEnabled: site.RegistrationEnabled, OrderingPaused: site.OrderingPaused,
-	}, err)
+	}
+	ready, err := a.auth.Initialized(r.Context())
+	if !ready {
+		out.Initialized = &ready
+	}
+	respond(w, out, err)
 }
 
 // Explicitly select response fields. A credential never goes back to a browser.

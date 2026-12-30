@@ -5,7 +5,8 @@
 // Anthropic, PBC or any other Excluded Party.  There is NO WARRANTY.
 
 // Package tests exercises the running local demo through its public HTTP API.
-// Set SUBKITE_TEST_URL to the loopback origin of a disposable demo with its worker.
+// Set SUBKITE_TEST_URL and SUBKITE_TEST_ADMIN_URL to the two loopback origins
+// of a disposable demo with its worker.
 // The test leaves synthetic orders in that instance. Do not use a live store.
 package tests
 
@@ -46,13 +47,13 @@ func demoOrigin(raw string) (string, string, bool) {
 	if err != nil || port == 0 {
 		return "", "", false
 	}
-	return "http://" + u.Host, net.JoinHostPort("127.0.0.1", u.Port()), true
+	return "http://" + u.Host, net.JoinHostPort("127.0.0.1", strconv.FormatUint(port, 10)), true
 }
 
 func newBrowser(t *testing.T, raw string) *browser {
 	t.Helper()
 	origin, address, valid := demoOrigin(raw)
-	require.True(t, valid, "SUBKITE_TEST_URL must be http://127.0.0.1:PORT or http://localhost:PORT")
+	require.True(t, valid, "test origin must be http://127.0.0.1:PORT or http://localhost:PORT")
 	jar, err := cookiejar.New(nil)
 	require.NoError(t, err)
 	// Pin even localhost to loopback, ignoring DNS overrides, proxy environment
@@ -177,7 +178,7 @@ func byteCount(t *testing.T, raw string) int64 {
 }
 
 func TestLoopbackGuard(t *testing.T) {
-	for _, origin := range []string{"http://localhost:8080/", "http://127.0.0.1:8080"} {
+	for _, origin := range []string{"http://localhost:8080/", "http://127.0.0.1:8080", "http://localhost:08080"} {
 		_, addr, ok := demoOrigin(origin)
 		require.True(t, ok)
 		require.Equal(t, "127.0.0.1:8080", addr)
@@ -195,7 +196,15 @@ func TestLocalDemoLifecycle(t *testing.T) {
 	if origin == "" {
 		t.Skip("set SUBKITE_TEST_URL to a disposable loopback demo with the worker running")
 	}
+	adminOrigin := os.Getenv("SUBKITE_TEST_ADMIN_URL")
+	_, userAddr, userOK := demoOrigin(origin)
+	_, adminAddr, adminOK := demoOrigin(adminOrigin)
+	require.True(t, userOK && adminOK && userAddr != adminAddr, "set distinct loopback user and admin test URLs")
+	admin := newBrowser(t, adminOrigin)
+	admin.request(t, "GET", "/api/plans", nil, 404)
+	admin.request(t, "GET", "/api/admin/users", nil, 401)
 	owner, other, downloader := newBrowser(t, origin), newBrowser(t, origin), newBrowser(t, origin)
+	owner.request(t, "GET", "/api/setup", nil, 404)
 	plans := fetch[[]contract.Plan](t, owner, "GET", "/api/plans", nil)
 	index := slices.IndexFunc(plans, func(p contract.Plan) bool { return p.ID == "duo" })
 	require.NotEqual(t, -1, index, "demo plan duo missing")
@@ -210,8 +219,9 @@ func TestLocalDemoLifecycle(t *testing.T) {
 	owner.request(t, "GET", "/api/me", nil, 401)
 	owner.request(t, "POST", "/api/auth/login", account, 200)
 	secondAccount := register(t, other)
-	other.request(t, "GET", "/api/admin/orders", nil, 403)
-	other.request(t, "GET", "/api/admin/subscriptions", nil, 403)
+	other.request(t, "GET", "/api/admin/orders", nil, 404)
+	other.request(t, "GET", "/api/admin/subscriptions", nil, 404)
+	admin.request(t, "POST", "/api/auth/login", secondAccount, 401)
 
 	newOrder := contract.Purchase{PlanID: plan.ID, Kind: "purchase", RequestID: rand.Text()}
 	order := fetch[contract.Order](t, owner, "POST", "/api/orders", newOrder)
@@ -294,12 +304,11 @@ func TestLocalDemoLifecycle(t *testing.T) {
 			t.Skip("optional demo admin credentials not supplied")
 		}
 		require.True(t, credentials.Email != "" && credentials.Password != "", "both admin settings are required")
-		admin := newBrowser(t, origin)
 		adminUser := fetch[contract.User](t, admin, "POST", "/api/auth/login", credentials)
 		require.Equal(t, "admin", adminUser.Role)
 		route := "/api/admin/subscriptions/" + url.PathEscape(original.ID)
 		reason := contract.Reason{Reason: "isolated lifecycle test"}
-		owner.request(t, "POST", route+"/pause", reason, 403)
+		owner.request(t, "POST", route+"/pause", reason, 404)
 		paused := fetch[contract.Subscription](t, admin, "POST", route+"/pause", reason)
 		require.Equal(t, "paused", paused.Status)
 		downloader.request(t, "GET", current, nil, 404)

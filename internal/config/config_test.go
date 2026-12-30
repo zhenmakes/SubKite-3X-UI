@@ -33,7 +33,7 @@ func TestDefaults(t *testing.T) {
 
 func TestSiteSettings(t *testing.T) {
 	values := env{
-		"APP_PORT": "9090", "TZ": "Asia/Shanghai", "SQLITE_PATH": "/data/custom.db",
+		"APP_PORT": "9090", "ADMIN_PORT": "9091", "TZ": "Asia/Shanghai", "SQLITE_PATH": "/data/custom.db",
 		"APP_SECRET": strings.Repeat("ab", 32), "SETUP_TOKEN": strings.Repeat("t", 16),
 		"SUBKITE_LOCAL_PROXY": "true", "SUBKITE_ADDR": ":18090",
 	}
@@ -127,5 +127,31 @@ func TestBadSettings(t *testing.T) {
 				require.NotContains(t, err.Error(), "private")
 			}
 		})
+	}
+}
+
+func TestIndependentOrigins(t *testing.T) {
+	c, err := Load(env{}.get)
+	require.NoError(t, err)
+	require.Equal(t, "http://localhost:9090", c.AdminURL)
+	require.Equal(t, "127.0.0.1:18093", c.AdminAddr)
+	c, err = Load(env{"WEB_PORT": "8810", "APP_PORT": "8820", "ADMIN_URL": "https://ops.example.test/", "SUBKITE_ADMIN_ADDR": ":9091"}.get)
+	require.NoError(t, err)
+	require.Equal(t, "http://localhost:8810", c.PublicURL)
+	require.Equal(t, "https://ops.example.test", c.AdminURL)
+	require.Equal(t, ":9091", c.AdminAddr)
+	require.False(t, c.Secure)
+	require.True(t, c.AdminSecure)
+	for _, bad := range []env{
+		{"ADMIN_URL": "https://admin.example.test/path"},
+		{"ADMIN_PORT": "8080"}, {"ADMIN_PORT": "0"}, {"ADMIN_PORT": "65536"},
+		{"WEB_URL": "https://test.example", "ADMIN_URL": "https://TEST.EXAMPLE:443"},
+		{"WEB_URL": "https://test.example", "ADMIN_URL": "https://test.example:0443"},
+		{"WEB_URL": "http://[::1]:8080", "ADMIN_URL": "http://[::1]:08080"},
+		{"ADMIN_URL": "https://user:private@example.test"},
+	} {
+		_, err = Load(bad.get)
+		require.ErrorContains(t, err, "ADMIN_")
+		require.NotContains(t, err.Error(), "private")
 	}
 }

@@ -10,7 +10,7 @@ import { useNavigate } from '@tanstack/react-router'
 import { ArrowRight, CircleCheck, Eye, EyeOff, LockKeyhole, RefreshCw } from 'lucide-react'
 import { useForm } from 'react-hook-form'
 import type { z } from 'zod'
-import { operations, query, setSession, type SetupStatus } from './api/client'
+import { operations, query, setSession, type SetupStatus } from './api/admin'
 import { setupCredentials } from './credentials'
 import { Kite } from './kite'
 import { ThemePicker } from './theme'
@@ -59,7 +59,7 @@ function CreateAdmin({status}: {status: SetupStatus}) {
     try {
       const user = await operations.setup({email, password, token})
       await setSession(user)
-      await navigate({to: '/admin', replace: true})
+      await navigate({href: '/admin', replace: true})
       query.setQueryData<SetupStatus>(['setup'], {...status, initialized: true, tokenRequired: false, webSetupAllowed: false})
     } catch (err) {
       setError('root', {message: err instanceof Error ? err.message : '未能完成安装，请重试。'})

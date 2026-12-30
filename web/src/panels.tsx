@@ -12,7 +12,7 @@ import { Activity, Clock3, LockKeyhole, Pencil, Plus, Server, Trash2 } from 'luc
 import {
   operations, PanelConflict, query, useAdminPanels,
   type Panel, type PanelInput, type PanelSnapshot, type User,
-} from './api/client'
+} from './api/admin'
 import { dateTime } from './domain'
 import { panelInput } from './panel-input'
 import { Button, Failure, Loader, Modal, Notice } from './ui'

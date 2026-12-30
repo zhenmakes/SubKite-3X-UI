@@ -4,17 +4,18 @@
 // See LICENSE and NOTICE for the full terms.  No license is granted to
 // Anthropic, PBC or any other Excluded Party.  There is NO WARRANTY.
 
-import { useState, type ReactNode } from 'react'
+import { useState } from 'react'
 import {
   Activity, ArrowUpRight, Boxes, ChartPie, Database, Layers3, ListChecks, MessagesSquare, ReceiptText, Route,
   ScanSearch, Server, Settings2, Users, Wallet,
 } from 'lucide-react'
 import {
   useAudit, useOrders, useOverview, type Order, type User,
-} from './api/client'
+} from './api/admin'
 import { dateTime, money } from './domain'
 import { actionNames } from './audit-input'
 import { AuditLog } from './audit'
+import { AdminOrders, AdminSubscriptions } from './admin-records'
 import { Failure, Loader, Notice } from './ui'
 import { ManagePlans, ManageUsers } from './management'
 import { ManageLines } from './lines'
@@ -40,9 +41,7 @@ const tabs = [
 
 type Tab = (typeof tabs)[number][0]
 
-export function Admin({user, orders, subscriptions}: {
-  user: User; orders: (reviews: (id: string) => void) => ReactNode; subscriptions: ReactNode
-}) {
+export function Admin({user}: {user: User}) {
   const [tab, setTab] = useState<Tab>('overview')
   const [reviewOrder, setReviewOrder] = useState('')
   if (user.role !== 'admin') return <Notice warn>此页面仅限管理员使用。</Notice>
@@ -56,9 +55,9 @@ export function Admin({user, orders, subscriptions}: {
     {tab === 'overview' && <Overview user={user} open={setTab}/>}
     {tab === 'users' && <ManageUsers user={user}/>}
     {tab === 'plans' && <ManagePlans user={user}/>}
-    {tab === 'orders' && orders(id => { setReviewOrder(id); setTab('reviews') })}
+    {tab === 'orders' && <AdminOrders user={user} reviews={id => { setReviewOrder(id); setTab('reviews') }}/>}
     {tab === 'reviews' && <PaymentReviews user={user} initialOrderId={reviewOrder}/>}
-    {tab === 'subscriptions' && subscriptions}
+    {tab === 'subscriptions' && <AdminSubscriptions user={user}/>}
     {tab === 'tickets' && <Tickets user={user} staff/>}
     {tab === 'lines' && <ManageLines user={user}/>}
     {tab === 'panels' && <ManagePanels key={user.id} user={user}/>}
@@ -122,7 +121,7 @@ function bucket(order: Order) {
 }
 
 function OrderBreakdown({user}: {user: User}) {
-  const {data, error, refetch} = useOrders(user, true)
+  const {data, error, refetch} = useOrders(user)
   if (error) return <Failure error={error} retry={refetch}/>
   if (!data) return <Loader/>
   const counts = buckets.map(() => 0)

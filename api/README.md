@@ -1,6 +1,18 @@
 # SubKite HTTP 契约
 
-[openapi.yaml](openapi.yaml) 描述用户端和运营后台共用的同源 JSON 接口。下载内容和渠道回调有独立的认证方式与报文格式，另见[数据与接口设计](../docs/04-数据与接口设计.md)。
+[openapi.yaml](openapi.yaml) 在同一份规范中描述用户端和管理端的 JSON 接口。每个路径的 `x-portal` 标注可用入口。浏览器应向当前页面的同源地址请求 API。下载内容和渠道回调有独立的认证方式与报文格式，另见[数据与接口设计](../docs/04-数据与接口设计.md)。
+
+## 入口矩阵
+
+| `x-portal` | Compose 默认地址 | 接口范围 |
+| --- | --- | --- |
+| `user` | `http://localhost:8080` | `/api/auth/register`、`/api/plans`、`/api/orders`、`/api/subscriptions`、`/api/notifications`、`/api/tickets` 及其子路径 |
+| `staff` | `http://localhost:9090` | `/api/setup`、`/api/admin/*` |
+| `both` | 分别使用当前端地址 | `/api/site`、`/api/auth/login`、`/api/auth/logout`、`/api/me` 及 `/api/me/*` |
+
+两个 Go 路由器按入口注册路径。请求另一端专属路径返回 404，登录后也不能跨端访问。两端均提供 `GET /healthz`。仅用户端提供 `GET /sub/{token}` 与本地签名回执 `POST /api/demo/receipt`，这两个接口独立于网站 JSON 契约。
+
+用户端允许普通用户和客服登录，管理端允许管理员和客服登录。登录时角色与入口不符返回 `401 unauthorized`，不会建立会话。用户端 Cookie 为 `subkite_session`，管理端为 `subkite_admin_session`。即使浏览器向同一主机的两个端口发送两枚 Cookie，后端也只读取本端名称，并验证数据库会话的 `scope`。更改 Cookie 名称无法跨端使用会话。
 
 ## 重新生成
 
@@ -9,7 +21,7 @@
 ```sh
 pnpm --dir web install --frozen-lockfile
 go generate ./api
-go test -mod=readonly ./internal/contract
+go test -mod=readonly ./internal/contract ./internal/httpapi
 ```
 
 更新规范后将以下文件与规范一起评审。生成命令会覆盖这两份文件。
@@ -19,20 +31,21 @@ go test -mod=readonly ./internal/contract
 
 ## 接入约定
 
-- 进入网站时先查询 `GET /api/setup`。若 `initialized` 为真，跳过向导。否则根据 `webSetupAllowed` 决定是否可以在当前入口安装，`database` 用于展示数据库模式。
-- 使用 `POST /api/setup` 提交邮箱、密码。若 `tokenRequired` 为真，还需提交 `token`。成功后返回管理员信息并建立会话。若返回 `409 setup_complete`，刷新状态并使用已有账号登录。安装令牌不得写入 URL、日志或持久化缓存。
-- 首次安装、登录和注册成功后由浏览器管理 `subkite_session` Cookie。所有网站 POST 请求统一发送 `X-Requested-With: XMLHttpRequest`，不要将后台服务凭据交给浏览器。
+- 用户端通过 `GET /api/site` 判断安装状态。返回 `initialized: false` 表示等待管理员初始化。完成安装后该字段可以省略。未完成安装时注册会返回 `403 setup_required`。
+- 管理端先查询 `GET /api/setup`。若 `initialized` 为真，跳过向导。否则根据 `webSetupAllowed` 决定是否可以在管理端安装，`database` 用于展示数据库模式。
+- 在管理端使用 `POST /api/setup` 提交邮箱、密码。若 `tokenRequired` 为真，还需提交 `token`。成功后返回管理员信息并建立管理端会话。若返回 `409 setup_complete`，刷新状态并使用已有账号登录。安装令牌不得写入 URL、日志或持久化缓存。
+- 所有网站 JSON 接口的 POST 请求统一发送 `X-Requested-With: XMLHttpRequest`。由浏览器管理 Cookie，避免在日志或应用存储中记录凭据。
 - 金额与字节数在 JSON 中均为十进制整数字符串。显示时再换算为对应币种或 GiB。
 - 同一购买动作重试时复用 `requestId`，续费与加量需额外提供 `subscriptionId`。支付接口仅用于本地模拟。前端下单携带公开套餐的 `revision` 作为 `planRevision`。套餐变更时返回 409，请获取最新价格后重新确认。
 - 订阅地址仅在签发时返回。重新签发会撤销旧地址，不要将地址或密码写入日志和持久化缓存。
-- 管理端 `/api/admin/` 下的接口仅限管理员。用户禁用、恢复以及套餐变更必须给出原因。更新套餐时需携带当前 `revision`，防止覆盖其他管理员的操作。
+- 管理端 `/api/admin/` 下的接口默认仅限管理员，[客服授权](#客服授权)仅开放指定的工单操作。用户禁用、恢复以及套餐变更必须给出原因。更新套餐时需携带当前 `revision`，防止覆盖其他管理员的操作。
 - Go 处理函数负责解析请求体，并检查身份、权限、数据归属及业务规则。出错时使用相应 HTTP 状态码和 `Error` 结构。
 
 ## 系统设置
 
 | 接口 | 可见范围与行为 |
 | --- | --- |
-| `GET /api/site` | 无需登录，仅返回 `siteName`、`logoUrl`、`registrationEnabled` 和 `orderingPaused`。关闭注册时，`POST /api/auth/register` 返回 `403 registration_closed`，已有账号仍可登录 |
+| `GET /api/site` | 两端均可匿名读取 `siteName`、`logoUrl`、`registrationEnabled`、`orderingPaused` 和可选的 `initialized`。关闭注册时，用户端 `POST /api/auth/register` 返回 `403 registration_closed`，已有账号仍可登录 |
 | `GET /api/admin/settings` | 管理员读取当前设置及 `revision`。邮件密码仅通过 `smtp.hasPassword` 标识是否已设置 |
 | `POST /api/admin/settings` | 管理员提交完整设置、当前 `revision` 和 2 至 300 字的操作原因 `reason`。成功后返回更新后的设置并记录审计日志。收到 `409 settings_conflict` 时应重新读取配置并核对差异，避免直接重试覆盖他人变更 |
 
@@ -73,7 +86,7 @@ SMTP 模式支持 `starttls` 和 `tls`。保存只校验配置，不执行连接
 
 ## 站内通知
 
-通知只对所属账号可见。管理员登录后也只能读取自己的收件箱。所有通知编号均为十进制字符串，客户端应原样传回，避免转换为 JavaScript 数字时损失精度。
+通知接口仅在用户端开放，登录后只能读取本人收件箱。客服需在用户端查看个人通知。管理端不提供收件箱或代查他人通知的接口。所有通知编号均为十进制字符串，客户端应原样传回，避免转换为 JavaScript 数字时损失精度。
 
 | 接口 | 行为 |
 | --- | --- |
@@ -86,20 +99,20 @@ SMTP 模式支持 `starttls` 和 `tls`。保存只校验配置，不执行连接
 
 ## 账号安全
 
-账号安全接口要求有效会话。设备名称由登录时浏览器声明的系统和浏览器类别组成，仅用于帮助用户辨认会话。接口不会返回原始 User-Agent、IP、Cookie 或凭据摘要。
+账号安全接口要求当前端的有效会话。设备名称由登录时浏览器声明的系统和浏览器类别组成，仅用于帮助用户辨认会话。接口不会返回原始 User-Agent、IP、Cookie 或凭据摘要。
 
 | 接口 | 行为 |
 | --- | --- |
-| `GET /api/me/sessions` | 列出本人的有效会话，当前会话置顶。管理编号独立于登录令牌 |
-| `POST /api/me/sessions/{id}/revoke` | 退出指定的其他会话。当前会话请使用原有退出登录接口。过期、已撤销或他人的记录均返回 404 |
-| `POST /api/me/sessions/revoke-others` | 保留当前登录，返回退出的其他有效会话数，重复提交可以返回 0 |
-| `POST /api/me/password` | 提交 `currentPassword` 和 `newPassword`。验证成功后撤销所有旧会话，为当前浏览器签发新 Cookie，写入审计及站内通知 |
+| `GET /api/me/sessions` | 仅列出本人在当前端的有效会话，当前会话置顶。管理编号独立于登录令牌 |
+| `POST /api/me/sessions/{id}/revoke` | 退出当前端指定的其他会话。当前会话请使用 `POST /api/auth/logout`。过期、已撤销、属于另一端或他人的记录均返回 404 |
+| `POST /api/me/sessions/revoke-others` | 保留当前登录，仅退出本端其他有效会话，返回退出数量，重复提交可以返回 0 |
+| `POST /api/me/password` | 提交 `currentPassword` 和 `newPassword`。验证成功后撤销两端所有旧会话，仅为当前端签发新 Cookie，写入审计及站内通知 |
 
 新密码至少 8 个字符，最多 72 个 UTF-8 字节，须与当前密码不同。当前密码错误返回 403，客户端应允许重新输入。返回 401 表示会话已经失效。修改密码不会重置订阅下载链接。
 
 ## 工单中心
 
-用户接口的基础路径为 `/api/tickets`，仅限本人。客服和管理员使用 `/api/admin/tickets` 处理全站工单。两者共用列表、详情和回复的数据结构，工作人员以普通用户身份提问时仍使用用户接口。
+用户端的 `/api/tickets` 仅限本人。客服和管理员登录管理端后使用 `/api/admin/tickets` 处理全站工单。两者共用列表、详情和回复的数据结构。客服办理个人业务时需在用户端单独登录，管理员要体验用户流程需另行注册普通测试账号。
 
 | 操作 | 参数和行为 |
 | --- | --- |
@@ -114,7 +127,7 @@ SMTP 模式支持 `starttls` 和 `tls`。保存只校验配置，不执行连接
 
 ## 客服授权
 
-账号接口使用 `user`、`support`、`admin` 区分普通用户、客服和管理员。客服保留本人账号的用户功能。管理接口仅允许其访问工单列表、详情、关联进度和回复。客服无法查询后台用户列表、全站订单、全部订阅、审计、配置或凭据。
+账号接口使用 `user`、`support`、`admin` 区分普通用户、客服和管理员。客服在两端均返回 `support`，可在用户端办理本人业务。管理端的 `/api/admin/*` 仅向客服开放工单列表、详情、关联进度和回复（含结单）。客服无法查询后台用户列表、全站订单、全部订阅、审计、配置或凭据。授权或撤权会撤销两端的旧会话。
 
 - 管理员从用户列表读取目标账号的 `supportRevision`。提交 `POST /api/admin/users/{id}/support` 时传入 `enabled`、`revision` 和 `reason`。只能为启用中的普通用户授权。撤权或授权后，该账号必须重新登录。禁用账号会同时撤销客服权限，重新启用后需单独授权。
 - `GET /api/admin/tickets/{id}/context` 只接受工单编号。服务端根据原始关联和归属查询订单或订阅，返回资源编号、套餐名、状态、时间和线路进度。不返回账号信息、价格、支付明细、面板映射或下载凭据。工单未关联业务时返回 404。

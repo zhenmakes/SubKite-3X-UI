@@ -74,8 +74,9 @@ func TestTicketsAccessAndResourceOwnership(t *testing.T) {
 		order := payAndWait(t, owner, pending)
 		guest.request(t, "GET", ticketsPath, nil, 401)
 		guest.request(t, "POST", ticketsPath, ticketInput(), 401)
-		guest.request(t, "GET", adminTicketsPath, nil, 401)
-		owner.request(t, "GET", adminTicketsPath, nil, 403)
+		staffGuest := newBrowser(t, admin.origin)
+		staffGuest.request(t, "GET", adminTicketsPath, nil, 401)
+		owner.request(t, "GET", adminTicketsPath, nil, 404)
 		for _, resource := range []struct{ kind, id string }{
 			{"order", order.ID}, {"subscription", order.SubscriptionID},
 		} {
@@ -94,7 +95,7 @@ func TestTicketsAccessAndResourceOwnership(t *testing.T) {
 				path   string
 				status int
 			}{
-				{guest, own, 401}, {guest, staff, 401}, {owner, staff, 403}, {other, own, 404}, {admin, own, 404},
+				{guest, own, 401}, {staffGuest, staff, 401}, {owner, staff, 404}, {other, own, 404}, {admin, own, 404},
 			} {
 				tc.b.request(t, "GET", tc.path, nil, tc.status)
 				tc.b.request(t, "POST", tc.path+"/reply", ticketReply(detail.Ticket.Revision, "请求关闭", true), tc.status)
@@ -108,7 +109,7 @@ func TestTicketsAccessAndResourceOwnership(t *testing.T) {
 func TestTicketsValidation(t *testing.T) {
 	testdb.Each(t, func(t *testing.T, pool *db.DB) {
 		admin := settingsAdmin(t, pool)
-		owner := newBrowser(t, admin.origin)
+		owner := newBrowser(t, userOrigin(t, pool))
 		register(t, owner)
 		for _, query := range []string{"?before=0", "?before=-1", "?before=9223372036854775808", "?status=unknown"} {
 			owner.request(t, "GET", ticketsPath+query, nil, 400)
@@ -152,7 +153,7 @@ func TestTicketsValidation(t *testing.T) {
 func TestTicketsConversationAndPrivacy(t *testing.T) {
 	testdb.Each(t, func(t *testing.T, pool *db.DB) {
 		admin := settingsAdmin(t, pool)
-		owner := newBrowser(t, admin.origin)
+		owner := newBrowser(t, userOrigin(t, pool))
 		credentials := register(t, owner)
 		user := fetch[contract.User](t, owner, "GET", "/api/me", nil)
 		operator := fetch[contract.User](t, admin, "GET", "/api/me", nil)
@@ -268,7 +269,7 @@ func TestTicketsConversationAndPrivacy(t *testing.T) {
 func TestTicketsPaginationAndWaitingCounts(t *testing.T) {
 	testdb.Each(t, func(t *testing.T, pool *db.DB) {
 		admin := settingsAdmin(t, pool)
-		owner := newBrowser(t, admin.origin)
+		owner := newBrowser(t, userOrigin(t, pool))
 		register(t, owner)
 		ids := make([]string, 21)
 		for i := range ids {
@@ -276,9 +277,10 @@ func TestTicketsPaginationAndWaitingCounts(t *testing.T) {
 			in["subject"] += strconv.Itoa(i)
 			ids[i] = fetch[contract.TicketDetail](t, owner, "POST", ticketsPath, in).Ticket.ID
 		}
-		// An administrator can also open a personal ticket. Only the staff
-		// routes include it together with other customers' conversations.
-		own := fetch[contract.TicketDetail](t, admin, "POST", ticketsPath, ticketInput())
+		// A second customer contributes to the staff queue only.
+		other := newBrowser(t, owner.origin)
+		register(t, other)
+		own := fetch[contract.TicketDetail](t, other, "POST", ticketsPath, ticketInput())
 		require.Equal(t, 22, fetch[contract.TicketPage](t, admin, "GET", adminTicketsPath, nil).WaitingCount)
 		admin.request(t, "POST", adminTicketsPath+"/"+ids[0]+"/reply", ticketReply(1, "请确认", false), 200)
 		checkPages := func(b *browser, path, newest string, waiting int) {
@@ -304,7 +306,7 @@ func TestTicketsPaginationAndWaitingCounts(t *testing.T) {
 			require.Equal(t, waiting, second.WaitingCount)
 		}
 		// The reply moves the oldest ticket to the top of the owner's list.
-		// The filtered staff queue instead starts with the administrator's ticket.
+		// The filtered staff queue instead starts with the second customer's ticket.
 		checkPages(owner, ticketsPath, ids[0], 1)
 		checkPages(admin, adminTicketsPath+"?status=waiting_staff", own.Ticket.ID, 21)
 		closed := fetch[contract.TicketDetail](t, owner, "POST", ticketsPath+"/"+ids[1]+"/reply", ticketReply(1, "自行解决", true))
@@ -330,14 +332,14 @@ func TestTicketsPaginationAndWaitingCounts(t *testing.T) {
 		require.Len(t, reply.Items, 1)
 		require.Equal(t, ids[0], reply.Items[0].ID)
 		require.Equal(t, 1, reply.WaitingCount)
-		require.Zero(t, fetch[contract.TicketPage](t, admin, "GET", ticketsPath, nil).WaitingCount)
+		require.Zero(t, fetch[contract.TicketPage](t, other, "GET", ticketsPath, nil).WaitingCount)
 	})
 }
 
 func TestTicketsConcurrentReplyAndClose(t *testing.T) {
 	testdb.Each(t, func(t *testing.T, pool *db.DB) {
 		admin := settingsAdmin(t, pool)
-		owner := newBrowser(t, admin.origin)
+		owner := newBrowser(t, userOrigin(t, pool))
 		register(t, owner)
 		start := fetch[contract.TicketDetail](t, owner, "POST", ticketsPath, ticketInput())
 		own := ticketsPath + "/" + start.Ticket.ID

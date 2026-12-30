@@ -23,6 +23,8 @@ import (
 type Config struct {
 	Driver, DatabaseURL string
 	Addr, PublicURL     string
+	AdminAddr, AdminURL string
+	AdminSecure         bool
 	Secure, LocalProxy  bool
 	SetupToken          string
 	Secret              []byte
@@ -44,6 +46,27 @@ func validPort(port string) bool {
 	return err == nil && n > 0
 }
 
+// ListenAddresses also supplies the healthcheck without requiring database credentials.
+func ListenAddresses(get Lookup) (string, string) {
+	return first(get("SUBKITE_ADDR"), "127.0.0.1:18090"), first(get("SUBKITE_ADMIN_ADDR"), "127.0.0.1:18093")
+}
+
+func origin(raw, name string) (string, bool, error) {
+	u, err := url.Parse(raw)
+	if err != nil || u.Hostname() == "" || u.User != nil || (u.Scheme != "http" && u.Scheme != "https") ||
+		(u.Path != "" && u.Path != "/") || strings.ContainsAny(raw, "?#") || strings.HasSuffix(u.Host, ":") || (u.Port() != "" && !validPort(u.Port())) {
+		return "", false, errors.New(name + " must be an HTTP(S) origin without credentials, path, query or fragment")
+	}
+	// Browsers treat decimal ports with leading zeroes as the same origin.
+	if port := u.Port(); port != "" {
+		u.Host = net.JoinHostPort(u.Hostname(), strings.TrimLeft(port, "0"))
+	}
+	if (u.Scheme == "http" && u.Port() == "80") || (u.Scheme == "https" && u.Port() == "443") {
+		u.Host = strings.TrimSuffix(u.Host, ":"+u.Port())
+	}
+	return u.Scheme + "://" + u.Host, u.Scheme == "https", nil
+}
+
 // Load leaves explicitly supplied secrets out of all diagnostics.
 func Load(get Lookup) (Config, error) {
 	var c Config
@@ -55,21 +78,31 @@ func Load(get Lookup) (Config, error) {
 			return c, errors.New("invalid TZ, use an IANA time zone")
 		}
 	}
-	port := first(get("APP_PORT"), "8080")
+	port := first(get("WEB_PORT"), get("APP_PORT"), "8080")
+	adminPort := first(get("ADMIN_PORT"), "9090")
 	if !validPort(port) {
-		return c, errors.New("APP_PORT must be in 1..65535")
+		return c, errors.New("APP_PORT or WEB_PORT must be in 1..65535")
 	}
-	c.Addr = first(get("SUBKITE_ADDR"), "127.0.0.1:18090")
+	if !validPort(adminPort) {
+		return c, errors.New("ADMIN_PORT must be in 1..65535")
+	}
+	if strings.TrimLeft(port, "0") == strings.TrimLeft(adminPort, "0") {
+		return c, errors.New("ADMIN_PORT must differ from the user port")
+	}
+	c.Addr, c.AdminAddr = ListenAddresses(get)
 	c.LocalProxy = get("SUBKITE_LOCAL_PROXY") == "true"
-	origin := first(get("APP_URL"), get("SUBKITE_PUBLIC_URL"), "http://localhost:"+port)
-	u, err := url.Parse(origin)
-	if err != nil || u.Hostname() == "" || u.User != nil || (u.Scheme != "http" && u.Scheme != "https") ||
-		(u.Path != "" && u.Path != "/") || strings.ContainsAny(origin, "?#") || strings.HasSuffix(u.Host, ":") ||
-		(u.Port() != "" && !validPort(u.Port())) {
-		return c, errors.New("APP_URL must be an HTTP(S) origin without credentials, path, query or fragment")
+	var err error
+	c.PublicURL, c.Secure, err = origin(first(get("WEB_URL"), get("APP_URL"), get("SUBKITE_PUBLIC_URL"), "http://localhost:"+port), "APP_URL / WEB_URL")
+	if err != nil {
+		return c, err
 	}
-	c.PublicURL = u.Scheme + "://" + u.Host
-	c.Secure = u.Scheme == "https"
+	c.AdminURL, c.AdminSecure, err = origin(first(get("ADMIN_URL"), "http://localhost:"+adminPort), "ADMIN_URL")
+	if err != nil {
+		return c, err
+	}
+	if strings.EqualFold(c.AdminURL, c.PublicURL) {
+		return c, errors.New("ADMIN_URL must differ from the user origin")
+	}
 	c.SetupToken = get("SETUP_TOKEN")
 	if token := c.SetupToken; token != "" && (len(token) < 16 || len(token) > 256 || strings.IndexFunc(token, unicode.IsSpace) >= 0) {
 		return c, errors.New("SETUP_TOKEN must be 16 to 256 bytes without whitespace")

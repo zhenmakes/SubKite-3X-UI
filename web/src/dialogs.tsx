@@ -5,15 +5,14 @@
 // Anthropic, PBC or any other Excluded Party.  There is NO WARRANTY.
 
 import { useState } from 'react'
-import { zodResolver } from '@hookform/resolvers/zod'
 import { useMutation } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
-import { ArrowRight, CircleCheck, Eye, EyeOff } from 'lucide-react'
-import { useForm } from 'react-hook-form'
-import type { z } from 'zod'
-import { operations, query, refresh, setSession, useOrder, useSite, type Order, type Plan, type Subscription, type User } from './api/client'
+import { ArrowRight } from 'lucide-react'
+import { CredentialFields } from './sign-in'
+import { useCredentials } from './credentials'
+import { allowedRole } from './entry'
+import { operations, query, refresh, setSession, useOrder, useSite, type Plan, type User } from './api/customer'
 import { dateTime, formatGB, kindText, money } from './domain'
-import { credentials } from './credentials'
 import { reviewSummary } from './review-text'
 import { OrderTimeline } from './order-timeline'
 import { hide, show, useOverlay, type PurchaseIntent } from './overlay'
@@ -27,21 +26,19 @@ export function Dialogs({user}: {user?: User | null}) {
   switch (current.view) {
     case 'confirm': return <Confirm {...current.intent}/>
     case 'order': return <Checkout user={user} id={current.id}/>
-    case 'review': return user.role === 'admin' ? <Review {...current}/> : null
   }
 }
 
 function Auth({mode, plan}: {mode: 'login' | 'register'; plan?: Plan}) {
-  const [visible, setVisible] = useState(false)
   const {data: site} = useSite()
   const name = site?.siteName || 'SubKite'
   const signup = mode === 'register'
-  const {register, handleSubmit, formState: {errors, isSubmitting}, setError} = useForm<z.infer<typeof credentials>>({
-    resolver: zodResolver(credentials),
-  })
+  const form = useCredentials()
+  const {handleSubmit, formState: {isSubmitting}, setError} = form
   const submit = handleSubmit(async data => {
     try {
       const user = await operations[mode](data)
+      if (!allowedRole(user.role)) throw new Error('请使用普通用户或客服账号登录订阅中心。')
       await setSession(user)
       if (plan) show({view: 'confirm', intent: {kind: 'purchase', plan}})
       else hide()
@@ -55,21 +52,7 @@ function Auth({mode, plan}: {mode: 'login' | 'register'; plan?: Plan}) {
   return <Modal close={hide} busy={isSubmitting} title={signup ? `创建 ${name} 账号` : `登录 ${name}`}
     description={plan ? `${signup ? '注册' : '登录'}后继续确认「${plan.name}」订单。` : '使用邮箱管理你的订阅和订单。'}>
     <form onSubmit={submit} className="form-grid" noValidate>
-      <label className="field">邮箱地址
-        <input {...register('email')} type="email" autoComplete="email" placeholder="you@example.com" aria-invalid={!!errors.email} />
-        {errors.email && <small role="alert">{errors.email.message}</small>}
-      </label>
-      <label className="field">密码
-        <span className="relative flex items-center">
-          <input {...register('password')} type={visible ? 'text' : 'password'} autoComplete={signup ? 'new-password' : 'current-password'}
-            placeholder={signup ? '至少 8 个字符' : '请输入密码'} aria-invalid={!!errors.password} style={{paddingRight: 45}} />
-          <button className="input-icon" type="button" aria-label={visible ? '隐藏密码' : '显示密码'} onClick={() => setVisible(!visible)}>
-            {visible ? <EyeOff size={18}/> : <Eye size={18}/>}
-          </button>
-        </span>
-        {errors.password && <small role="alert">{errors.password.message}</small>}
-      </label>
-      {errors.root && <Notice warn>{errors.root.message}</Notice>}
+      <CredentialFields form={form} signup={signup}/>
       <Button type="submit" size="lg" loading={isSubmitting}>{signup ? '注册并登录' : '登录'}</Button>
       {site?.registrationEnabled && <div className="subtext text-center">
         {signup ? '已有账号？' : '还没有账号？'}
@@ -164,27 +147,5 @@ function Checkout({user, id}: {user: User; id: string}) {
       </div>
       <OrderTimeline user={user} order={order}/>
     </>}
-  </Modal>
-}
-
-function Review({action, record}: {action: 'retry' | 'pause' | 'resume'; record: Subscription | Order}) {
-  const [reason, setReason] = useState('')
-  const operation = useMutation<Order | Subscription, Error>({
-    mutationFn: () => operations[action](record.id, reason.trim()),
-    onSuccess: () => refresh(),
-  })
-  const title = { retry: '重新交付', pause: '暂停订阅', resume: '恢复订阅' }[action]
-  return <Modal close={hide} title={title} description={`${record.planName} · ${record.id}`} busy={operation.isPending}>
-    {operation.isSuccess ? <div className="grid gap-5">
-      <div className="flex gap-2 items-center"><CircleCheck className="ready"/>操作已提交 <Status value={operation.data.status}/></div>
-      <Button onClick={hide}>完成</Button>
-    </div> : <form className="form-grid" onSubmit={e => {e.preventDefault(); if(reason.trim()) operation.mutate()}}>
-      <Notice>{action === 'retry' ? '沿用原订单的权益，请先确认订单需要重新交付。' : '此操作会更改用户订阅状态，原因将记入审计记录。'}</Notice>
-      <label className="field">操作原因
-        <textarea rows={3} required maxLength={300} value={reason} onChange={e => setReason(e.target.value)} placeholder="请填写核对结果与操作原因" />
-      </label>
-      {operation.error && <Failure error={operation.error}/>}
-      <Button type="submit" variant={action === 'pause' ? 'danger' : 'primary'} loading={operation.isPending} disabled={!reason.trim()}>确认{title}</Button>
-    </form>}
   </Modal>
 }

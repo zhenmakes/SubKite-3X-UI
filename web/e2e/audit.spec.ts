@@ -4,8 +4,11 @@
 // See LICENSE and NOTICE for the full terms.  No license is granted to
 // Anthropic, PBC or any other Excluded Party.  There is NO WARRANTY.
 
+import { adminURL } from './portals'
 import { expect, test } from '@playwright/test'
 import type { AuditEntry, AuditSearchInput } from '../src/api/client'
+
+test.use({baseURL: adminURL})
 
 // The selected calendar day is 23 hours long in this time zone.
 test.use({timezoneId: 'America/New_York'})

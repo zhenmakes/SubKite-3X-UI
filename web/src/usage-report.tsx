@@ -7,7 +7,7 @@
 import { useRef, useState } from 'react'
 import { useMutation } from '@tanstack/react-query'
 import { AlertTriangle, CheckCircle2 } from 'lucide-react'
-import { NoResponse, operations, refresh, UsageConflict, type Subscription, type UsageInput } from './api/client'
+import { NoResponse, operations, refresh, UsageConflict, type Subscription, type UsageInput } from './api/admin'
 import { dateTime, formatGB, usage } from './domain'
 import { reasonInput } from './plan-input'
 import { previewUsage, readingBytes, readingText, trustedReadings, usageAttempt, type UsageUnit } from './usage-input'

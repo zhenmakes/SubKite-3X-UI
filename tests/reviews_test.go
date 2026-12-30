@@ -15,7 +15,6 @@ import (
 	"encoding/json"
 	"io"
 	"net/http"
-	"net/http/httptest"
 	"strconv"
 	"strings"
 	"testing"
@@ -25,10 +24,8 @@ import (
 
 	"subkite.local/subscriptions/db"
 	"subkite.local/subscriptions/internal/adapters/demopanel"
-	"subkite.local/subscriptions/internal/auth"
 	"subkite.local/subscriptions/internal/commerce"
 	"subkite.local/subscriptions/internal/contract"
-	"subkite.local/subscriptions/internal/httpapi"
 	"subkite.local/subscriptions/internal/testdb"
 )
 
@@ -47,13 +44,12 @@ func setupReviews(t *testing.T, pool *db.DB) reviewFixture {
 	orders, err := commerce.New(pool, demopanel.Panel{Pool: pool}, key, true)
 	require.NoError(t, err)
 	startWorker(t, orders)
-	server := httptest.NewServer(httpapi.New(pool, auth.New(pool, false), orders, key))
-	t.Cleanup(server.Close)
-	admin, owner := newBrowser(t, server.URL), newBrowser(t, server.URL)
+	userURL, adminURL := shopOrigins(t, pool, orders, key)
+	admin, owner := newBrowser(t, adminURL), newBrowser(t, userURL)
 	admin.request(t, "POST", "/api/setup", contract.SetupRequest{
 		Email: "operator@example.test", Password: rand.Text(),
 	}, 200)
-	return reviewFixture{admin, owner, newBrowser(t, server.URL), register(t, owner), key}
+	return reviewFixture{admin, owner, newBrowser(t, userURL), register(t, owner), key}
 }
 
 func (f reviewFixture) purchase(t *testing.T) contract.Order {
@@ -111,7 +107,7 @@ func TestPaymentReviewsAccessAndValidation(t *testing.T) {
 		require.Equal(t, event.Currency, item.ReceivedCurrency)
 		path := reviewsPath + "/" + item.ID
 		start := reviewAction("start", 1, "核对币种")
-		applicant := newBrowser(t, f.admin.origin)
+		applicant := newBrowser(t, f.owner.origin)
 		creds := register(t, applicant)
 		id := fetch[contract.User](t, applicant, "GET", "/api/me", nil).ID
 		f.admin.request(t, "POST", "/api/admin/users/"+id+"/support", supportChange(true, 1, "客服排班"), 200)
@@ -119,7 +115,7 @@ func TestPaymentReviewsAccessAndValidation(t *testing.T) {
 		for _, tc := range []struct {
 			b      *browser
 			status int
-		}{{f.guest, 401}, {f.owner, 403}, {support, 403}} {
+		}{{newBrowser(t, f.admin.origin), 401}, {f.owner, 404}, {support, 403}} {
 			tc.b.request(t, "GET", reviewsPath, nil, tc.status)
 			tc.b.request(t, "POST", path, start, tc.status)
 		}
@@ -249,7 +245,7 @@ func TestPaymentReviewsReturnAndPrivacy(t *testing.T) {
 			require.Equal(t, order.PlanName, feed.Items[i].Label)
 		}
 		checkUnread(t, f.owner, 2)
-		checkUnread(t, f.admin, 0)
+		checkAdminInboxEmpty(t, pool, f.admin)
 		audit := ticketResponse[[]contract.AuditEntry](t, f.admin.request(t, "GET", "/api/admin/audit", nil, 200),
 			event.Transaction, sessionToken(t, f.admin), f.creds.Password)
 		var actions []string

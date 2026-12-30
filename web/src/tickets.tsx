@@ -5,6 +5,7 @@
 // Anthropic, PBC or any other Excluded Party.  There is NO WARRANTY.
 
 import { useEffect, useRef, useState } from 'react'
+import { adminEntry } from './entry'
 import { useNavigate, useRouterState } from '@tanstack/react-router'
 import { ArrowLeft, ChevronRight, Headset, Layers3, MessagesSquare, Plus, ReceiptText, UserRound } from 'lucide-react'
 import { query, TicketUnavailable, useTicket, useTicketContext, useTickets, type Ticket, type TicketDetail, type User } from './api/client'
@@ -57,7 +58,7 @@ export function Tickets({user, staff = false}: {user: User; staff?: boolean}) {
       <ArrowLeft size={15} aria-hidden/>返回工单列表
     </button>
     {page.view === 'new'
-      ? <NewTicket user={user} selection={page.selection} key={current} saved={({ticket}) => open('ticket-' + ticket.id, true)}/>
+      ? !adminEntry && <NewTicket user={user} selection={page.selection} key={current} saved={({ticket}) => open('ticket-' + ticket.id, true)}/>
       : <Conversation key={page.id} user={user} staff={staff} id={page.id}/>}
   </div>
 
@@ -152,7 +153,7 @@ function Conversation({user, staff, id}: {user: User; staff: boolean; id: string
       <div className="ticket-toolbar"><h2>{ticket.subject}</h2><TicketStatus status={ticket.status} staff={staff}/></div>
       <div className="ticket-meta"><span>工单编号 {ticket.id}</span><span>{resourceName(ticket)}</span></div>
     </header>
-    {staff && ['order', 'subscription'].includes(ticket.resourceType) && <TicketProgress user={user} ticket={ticket}/>}
+    {adminEntry && staff && ['order', 'subscription'].includes(ticket.resourceType) && <TicketProgress user={user} ticket={ticket}/>}
     <ol aria-label="沟通记录">
       {messages.map((message, index) => {
         const Icon = message.staff ? Headset : UserRound

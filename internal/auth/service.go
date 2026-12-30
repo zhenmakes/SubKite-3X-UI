@@ -27,8 +27,11 @@ import (
 )
 
 const (
-	CookieName = "subkite_session"
-	sessionTTL = 7 * 24 * time.Hour
+	CookieName      = "subkite_session"
+	StaffCookieName = "subkite_admin_session"
+	sessionTTL      = 7 * 24 * time.Hour
+	userScope       = "user"
+	staffScope      = "staff"
 )
 
 var (
@@ -63,11 +66,34 @@ func sessionUser(row *sql.Row) (User, error) {
 type Service struct {
 	pool   *db.DB
 	secure bool
+	scope  string
 	limits limiter
 }
 
 func New(pool *db.DB, secureCookie bool) *Service {
-	return &Service{pool: pool, secure: secureCookie}
+	return &Service{pool: pool, secure: secureCookie, scope: userScope}
+}
+
+func NewStaff(pool *db.DB, secureCookie bool) *Service {
+	return &Service{pool: pool, secure: secureCookie, scope: staffScope}
+}
+
+func (s *Service) IsStaff() bool { return s.scope == staffScope }
+
+func (s *Service) CookieName() string {
+	if s.IsStaff() {
+		return StaffCookieName
+	}
+	return CookieName
+}
+
+// The listener selects the policy. A support account may sign in on either
+// side, but its sessions, including renewed ones, belong to just one side.
+func (s *Service) roleCondition() string {
+	if s.IsStaff() {
+		return "(role='admin' OR (role='user' AND support_enabled))"
+	}
+	return "role='user'"
 }
 
 func credentials(email, password string) (string, error) {
@@ -95,6 +121,9 @@ func (s *Service) Login(w http.ResponseWriter, r *http.Request, email, password 
 }
 
 func (s *Service) signIn(w http.ResponseWriter, r *http.Request, email, password string, registering bool) (User, error) {
+	if registering && s.IsStaff() {
+		return User{}, ErrUnauthorized
+	}
 	ctx := r.Context()
 	email, err := credentials(email, password)
 	if err != nil {
@@ -113,7 +142,7 @@ func (s *Service) signIn(w http.ResponseWriter, r *http.Request, email, password
 		hash = string(h)
 	} else {
 		hash, err = verify(ctx, s.pool, `SELECT password_hash FROM users
-            WHERE email = $1 AND disabled_at IS NULL`, email, password)
+            WHERE email = $1 AND disabled_at IS NULL AND `+s.roleCondition(), email, password)
 		if err != nil {
 			return User{}, err
 		}
@@ -128,7 +157,7 @@ func (s *Service) signIn(w http.ResponseWriter, r *http.Request, email, password
 	// exact hash in case an operator changed it while verification was running.
 	args := []any{email, hash}
 	query := s.pool.ForUpdate(`SELECT id, email, role, support_enabled FROM users
-        WHERE email = $1 AND password_hash = $2 AND disabled_at IS NULL`)
+        WHERE email = $1 AND password_hash = $2 AND disabled_at IS NULL AND ` + s.roleCondition())
 	missing := ErrUnauthorized
 	if registering {
 		// Serialize account creation with the administrator closing registration.
@@ -153,7 +182,7 @@ func (s *Service) signIn(w http.ResponseWriter, r *http.Request, email, password
 	if err != nil {
 		return User{}, err
 	}
-	token, err := issueSession(r, tx, user.ID)
+	token, err := s.issueSession(r, tx, user.ID)
 	if err != nil {
 		return User{}, err
 	}
@@ -166,20 +195,20 @@ func (s *Service) signIn(w http.ResponseWriter, r *http.Request, email, password
 
 // issueSession rotates the old browser session inside the caller's transaction.
 // The cookie must not be exposed until after the transaction commits.
-func issueSession(r *http.Request, tx *sql.Tx, userID string) (string, error) {
+func (s *Service) issueSession(r *http.Request, tx *sql.Tx, userID string) (string, error) {
 	ctx := r.Context()
-	if old := sessionDigest(r); old != nil {
-		if _, err := tx.ExecContext(ctx, "DELETE FROM auth_sessions WHERE token_hash = $1", old); err != nil {
+	if old := s.sessionDigest(r); old != nil {
+		if _, err := tx.ExecContext(ctx, "DELETE FROM auth_sessions WHERE token_hash=$1 AND scope=$2", old, s.scope); err != nil {
 			return "", err
 		}
 	}
-	if _, err := tx.ExecContext(ctx, "DELETE FROM auth_sessions WHERE expires_at <= CURRENT_TIMESTAMP"); err != nil {
+	if _, err := tx.ExecContext(ctx, "DELETE FROM auth_sessions WHERE expires_at <= CURRENT_TIMESTAMP AND scope=$1", s.scope); err != nil {
 		return "", err
 	}
 	token, digest := newToken()
 	// Both databases generate public_id independently of the cookie and its digest.
-	_, err := tx.ExecContext(ctx, `INSERT INTO auth_sessions(token_hash, user_id, expires_at, device)
-        VALUES ($1, $2, $3, $4)`, digest, userID, time.Now().UTC().Add(sessionTTL), deviceLabel(r.UserAgent()))
+	_, err := tx.ExecContext(ctx, `INSERT INTO auth_sessions(token_hash, user_id, expires_at, device, scope)
+        VALUES ($1, $2, $3, $4, $5)`, digest, userID, time.Now().UTC().Add(sessionTTL), deviceLabel(r.UserAgent()), s.scope)
 	if err != nil {
 		return "", err
 	}
@@ -187,14 +216,15 @@ func issueSession(r *http.Request, tx *sql.Tx, userID string) (string, error) {
 }
 
 func (s *Service) Current(r *http.Request) (User, error) {
-	digest := sessionDigest(r)
+	digest := s.sessionDigest(r)
 	if digest == nil {
 		return User{}, ErrUnauthorized
 	}
 	user, err := sessionUser(s.pool.QueryRowContext(r.Context(), `
         SELECT u.id, u.email, u.role, u.support_enabled
         FROM auth_sessions s JOIN users u ON u.id = s.user_id
-        WHERE s.token_hash = $1 AND s.expires_at > CURRENT_TIMESTAMP AND u.disabled_at IS NULL`, digest))
+        WHERE s.token_hash=$1 AND s.scope=$2 AND s.expires_at > CURRENT_TIMESTAMP
+            AND u.disabled_at IS NULL AND `+s.roleCondition(), digest, s.scope))
 	if errors.Is(err, sql.ErrNoRows) {
 		return User{}, ErrUnauthorized
 	}
@@ -202,8 +232,8 @@ func (s *Service) Current(r *http.Request) (User, error) {
 }
 
 func (s *Service) Logout(w http.ResponseWriter, r *http.Request) error {
-	if digest := sessionDigest(r); digest != nil {
-		if _, err := s.pool.ExecContext(r.Context(), "DELETE FROM auth_sessions WHERE token_hash = $1", digest); err != nil {
+	if digest := s.sessionDigest(r); digest != nil {
+		if _, err := s.pool.ExecContext(r.Context(), "DELETE FROM auth_sessions WHERE token_hash=$1 AND scope=$2", digest, s.scope); err != nil {
 			return err
 		}
 	}
@@ -224,7 +254,7 @@ func (s *Service) confirmedHash(ctx context.Context, userID, password string) (s
 		return "", ErrRateLimit
 	}
 	return verify(ctx, s.pool, `SELECT password_hash FROM users
-        WHERE id = $1 AND disabled_at IS NULL`, userID, password)
+        WHERE id = $1 AND disabled_at IS NULL AND `+s.roleCondition(), userID, password)
 }
 
 func verify(ctx context.Context, pool *db.DB, query, key, password string) (string, error) {
@@ -246,7 +276,7 @@ func verify(ctx context.Context, pool *db.DB, query, key, password string) (stri
 
 func (s *Service) cookie(w http.ResponseWriter, token string, age int) {
 	http.SetCookie(w, &http.Cookie{
-		Name: CookieName, Value: token, Path: "/", HttpOnly: true,
+		Name: s.CookieName(), Value: token, Path: "/", HttpOnly: true,
 		Secure: s.secure, SameSite: http.SameSiteLaxMode, MaxAge: age,
 	})
 }
@@ -258,8 +288,8 @@ func newToken() (string, []byte) {
 	return base64.RawURLEncoding.EncodeToString(token[:]), digest[:]
 }
 
-func sessionDigest(r *http.Request) []byte {
-	c, err := r.Cookie(CookieName)
+func (s *Service) sessionDigest(r *http.Request) []byte {
+	c, err := r.Cookie(s.CookieName())
 	if err != nil || len(c.Value) != base64.RawURLEncoding.EncodedLen(32) {
 		return nil
 	}
