@@ -39,6 +39,24 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/admin/payments/alipay": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 查看支付宝沙箱配置和回调地址，不返回密钥 */
+        get: operations["GetAlipaySettings"];
+        put?: never;
+        /** 保存支付宝沙箱配置，停用后保留已有交易的查单和回调能力 */
+        post: operations["UpdateAlipaySettings"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/admin/settings": {
         parameters: {
             query?: never;
@@ -512,6 +530,40 @@ export interface paths {
         get: operations["GetOrder"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/orders/{id}/checkout": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 按本人订单的价格快照发起支付宝沙箱电脑网站支付 */
+        post: operations["CheckoutOrder"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/orders/{id}/check-payment": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 向支付宝查询本人已发起的交易，验签后核对入账 */
+        post: operations["CheckOrderPayment"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1117,8 +1169,34 @@ export interface components {
             revision: number;
             reason: string;
         };
+        Checkout: {
+            /** @description 支付宝电脑网站支付沙箱跳转地址 */
+            url: string;
+        };
+        AlipaySettings: {
+            revision: number;
+            enabled: boolean;
+            appId: string;
+            sellerId: string;
+            hasKeys: boolean;
+            notifyUrl: string;
+            returnUrl: string;
+        };
+        UpdateAlipaySettings: {
+            revision: number;
+            enabled: boolean;
+            appId: string;
+            sellerId: string;
+            /** @description 沙箱应用私钥，和支付宝公钥一起更换 */
+            privateKey?: string;
+            /** @description 沙箱支付宝公钥，和应用私钥一起更换 */
+            alipayPublicKey?: string;
+            reason: string;
+        };
         SiteSettings: {
             siteName: string;
+            /** @description 当前允许支付宝沙箱付款，仅供测试 */
+            alipaySandbox?: boolean;
             /** @description HTTPS 地址或以 / 开头的站内路径，留空使用默认图标 */
             logoUrl: string;
             /** @description 站点尚未初始化时返回 false，已完成安装时省略 */
@@ -1188,7 +1266,7 @@ export interface components {
             orders: number;
             /** @description 已成功入账的订单数，不含待核对的付款 */
             paidOrders: number;
-            /** @description 入账总额，单位为人民币分，不含历史模拟记录和赠送 */
+            /** @description 入账总额，单位为人民币分，不含沙箱、历史模拟记录和赠送 */
             revenueMinor: string;
             /** @description 已交付、未过期且仍可使用的订阅数 */
             activeSubscriptions: number;
@@ -1400,6 +1478,8 @@ export interface components {
             orderId: string;
             /** @description 旧版模拟回执，不涉及真实资金 */
             legacyPayment?: boolean;
+            /** @description 支付宝沙箱回执，不计入实收 */
+            alipaySandbox?: boolean;
             planName: string;
             /** @description duplicate、cancelled、expired、amount、currency、target 或 legacy */
             code: string;
@@ -1426,7 +1506,7 @@ export interface components {
             revision: number;
         };
         OrderEvent: {
-            /** @description order.created、order.cancelled、order.granted、payment.applied、payment.review、payment.checking、payment.returned、delivery.partial、delivery.failed、delivery.retry 或 delivery.delivered */
+            /** @description order.created、order.cancelled、order.granted、payment.alipay_checkout、payment.applied、payment.review、payment.checking、payment.returned、delivery.partial、delivery.failed、delivery.retry 或 delivery.delivered */
             kind: string;
             createdAt: string;
         };
@@ -1463,6 +1543,8 @@ export interface components {
             gifted?: boolean;
             /** @description 旧版模拟支付记录，不计收入 */
             legacyPayment?: boolean;
+            /** @description 已在支付宝沙箱发起支付，不计入实收 */
+            alipayAttempt?: boolean;
             /** @description 仅管理员订单列表提示符合测试交付条件的面板显示名 */
             xuiTestPanel?: string;
             id: string;
@@ -1725,6 +1807,52 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SiteSettings"];
+                };
+            };
+            default: components["responses"]["ApiError"];
+        };
+    };
+    GetAlipaySettings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 当前沙箱配置 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AlipaySettings"];
+                };
+            };
+            default: components["responses"]["ApiError"];
+        };
+    };
+    UpdateAlipaySettings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateAlipaySettings"];
+            };
+        };
+        responses: {
+            /** @description 已保存的沙箱配置 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AlipaySettings"];
                 };
             };
             default: components["responses"]["ApiError"];
@@ -2391,6 +2519,53 @@ export interface operations {
                     "application/json": components["schemas"]["Order"];
                 };
             };
+            default: components["responses"]["ApiError"];
+        };
+    };
+    CheckoutOrder: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ResourceID"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 仅用于跳转到沙箱收银台，不代表已经支付 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Checkout"];
+                };
+            };
+            default: components["responses"]["ApiError"];
+        };
+    };
+    CheckOrderPayment: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ResourceID"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 已核对的订单 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Order"];
+                };
+            };
+            409: components["responses"]["ApiError"];
             default: components["responses"]["ApiError"];
         };
     };

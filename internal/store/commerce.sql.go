@@ -49,6 +49,17 @@ func (q *Queries) ActivateSubscription(ctx context.Context, arg ActivateSubscrip
 	return i, err
 }
 
+const alipayAttempted = `-- name: AlipayAttempted :one
+SELECT EXISTS (SELECT 1 FROM alipay_attempts WHERE order_id=$1)
+`
+
+func (q *Queries) AlipayAttempted(ctx context.Context, orderID string) (bool, error) {
+	row := q.db.QueryRowContext(ctx, alipayAttempted, orderID)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
+}
+
 const applyIncrease = `-- name: ApplyIncrease :one
 UPDATE subscriptions SET quota_bytes=quota_bytes + CAST($1 AS bigint),
     expires_at=$2, line_snapshot=$3,
@@ -311,7 +322,8 @@ func (q *Queries) FindSubscription(ctx context.Context, id string) (Subscription
 }
 
 const listOrders = `-- name: ListOrders :many
-SELECT id, owner_id, request_id, kind, plan_id, plan_name, amount_minor, currency, days, quota_bytes, target_id, subscription_id, status, jp, us, created_at, pay_before, paid_at, line_snapshot, review_pending, review_returned, xui_delivery, legacy_payment, granted_at FROM orders WHERE CAST($1 AS boolean) OR owner_id=$2
+SELECT orders.id, orders.owner_id, orders.request_id, orders.kind, orders.plan_id, orders.plan_name, orders.amount_minor, orders.currency, orders.days, orders.quota_bytes, orders.target_id, orders.subscription_id, orders.status, orders.jp, orders.us, orders.created_at, orders.pay_before, orders.paid_at, orders.line_snapshot, orders.review_pending, orders.review_returned, orders.xui_delivery, orders.legacy_payment, orders.granted_at, EXISTS (SELECT 1 FROM alipay_attempts a WHERE a.order_id=orders.id) AS alipay_attempt
+FROM orders WHERE CAST($1 AS boolean) OR owner_id=$2
 ORDER BY created_at DESC
 `
 
@@ -320,40 +332,46 @@ type ListOrdersParams struct {
 	OwnerID string
 }
 
-func (q *Queries) ListOrders(ctx context.Context, arg ListOrdersParams) ([]Order, error) {
+type ListOrdersRow struct {
+	Order         Order
+	AlipayAttempt bool
+}
+
+func (q *Queries) ListOrders(ctx context.Context, arg ListOrdersParams) ([]ListOrdersRow, error) {
 	rows, err := q.db.QueryContext(ctx, listOrders, arg.IsAdmin, arg.OwnerID)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	items := []Order{}
+	items := []ListOrdersRow{}
 	for rows.Next() {
-		var i Order
+		var i ListOrdersRow
 		if err := rows.Scan(
-			&i.ID,
-			&i.OwnerID,
-			&i.RequestID,
-			&i.Kind,
-			&i.PlanID,
-			&i.PlanName,
-			&i.AmountMinor,
-			&i.Currency,
-			&i.Days,
-			&i.QuotaBytes,
-			&i.TargetID,
-			&i.SubscriptionID,
-			&i.Status,
-			&i.Jp,
-			&i.Us,
-			&i.CreatedAt,
-			&i.PayBefore,
-			&i.PaidAt,
-			&i.LineSnapshot,
-			&i.ReviewPending,
-			&i.ReviewReturned,
-			&i.XuiDelivery,
-			&i.LegacyPayment,
-			&i.GrantedAt,
+			&i.Order.ID,
+			&i.Order.OwnerID,
+			&i.Order.RequestID,
+			&i.Order.Kind,
+			&i.Order.PlanID,
+			&i.Order.PlanName,
+			&i.Order.AmountMinor,
+			&i.Order.Currency,
+			&i.Order.Days,
+			&i.Order.QuotaBytes,
+			&i.Order.TargetID,
+			&i.Order.SubscriptionID,
+			&i.Order.Status,
+			&i.Order.Jp,
+			&i.Order.Us,
+			&i.Order.CreatedAt,
+			&i.Order.PayBefore,
+			&i.Order.PaidAt,
+			&i.Order.LineSnapshot,
+			&i.Order.ReviewPending,
+			&i.Order.ReviewReturned,
+			&i.Order.XuiDelivery,
+			&i.Order.LegacyPayment,
+			&i.Order.GrantedAt,
+			&i.AlipayAttempt,
 		); err != nil {
 			return nil, err
 		}

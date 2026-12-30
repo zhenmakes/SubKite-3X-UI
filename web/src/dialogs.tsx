@@ -4,15 +4,16 @@
 // See LICENSE and NOTICE for the full terms.  No license is granted to
 // Anthropic, PBC or any other Excluded Party.  There is NO WARRANTY.
 
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useMutation } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
-import { ArrowRight } from 'lucide-react'
+import { ArrowRight, ArrowUpRight } from 'lucide-react'
 import { CredentialFields } from './sign-in'
 import { useCredentials } from './credentials'
 import { allowedRole } from './entry'
 import { operations, query, refresh, setSession, useOrder, useSite, type Plan, type User } from './api/customer'
 import { dateTime, formatGB, kindText, money, orderSource } from './domain'
+import { sandboxActions, sandboxAmount, sandboxURL } from './alipay'
 import { reviewSummary } from './review-text'
 import { OrderTimeline } from './order-timeline'
 import { hide, show, useOverlay, type PurchaseIntent } from './overlay'
@@ -22,14 +23,14 @@ export function Dialogs({user}: {user?: User | null}) {
   const current = useOverlay(s => s.overlay)
   if (!current) return null
   if (current.view === 'auth') return <Auth key={current.mode} {...current}/>
-  if (!user) return <Auth mode="login"/>
+  if (!user) return <Auth mode="login" resumeOrder={current.view === 'order' && current.fromAlipay}/>
   switch (current.view) {
     case 'confirm': return <Confirm {...current.intent}/>
-    case 'order': return <Checkout user={user} id={current.id}/>
+    case 'order': return <Checkout key={user.id + current.id} user={user} id={current.id} fromAlipay={current.fromAlipay}/>
   }
 }
 
-function Auth({mode, plan}: {mode: 'login' | 'register'; plan?: Plan}) {
+function Auth({mode, plan, resumeOrder}: {mode: 'login' | 'register'; plan?: Plan; resumeOrder?: boolean}) {
   const {data: site} = useSite()
   const name = site?.siteName || 'SubKite'
   const signup = mode === 'register'
@@ -41,7 +42,7 @@ function Auth({mode, plan}: {mode: 'login' | 'register'; plan?: Plan}) {
       if (!allowedRole(user.role)) throw new Error('请使用普通用户或客服账号登录订阅中心。')
       await setSession(user)
       if (plan) show({view: 'confirm', intent: {kind: 'purchase', plan}})
-      else hide()
+      else if (!resumeOrder) hide()
     } catch (err) {
       setError('root', {message: err instanceof Error ? err.message : '操作未完成，请重试。'})
     }
@@ -67,6 +68,8 @@ function Confirm({kind, subscription, plan}: PurchaseIntent) {
   const [requestId] = useState(() => crypto.randomUUID())
   const {data: site} = useSite()
   const topup = kind === 'topup'
+  const amount = topup ? plan.topupMinor : plan.priceMinor
+  const sandbox = site?.alipaySandbox && !subscription?.xuiDelivery && sandboxAmount(plan.currency, amount)
   const buy = useMutation({
     mutationFn: () => operations.buy({kind, requestId, planId: plan.id, planRevision: plan.revision, subscriptionId: subscription?.id}),
     onError: () => query.invalidateQueries({queryKey: ['plans']}),
@@ -79,7 +82,9 @@ function Confirm({kind, subscription, plan}: PurchaseIntent) {
     description="本站已暂停新购、续费和加购。已有订单仍可在订单记录中处理。">
     <Button className="w-full" onClick={hide}>知道了</Button>
   </Modal>
-  return <Modal title="确认订单" description="暂未开放在线支付。提交订单不会扣款，也不会自动开通权益。"
+  return <Modal title="确认订单" description={sandbox
+    ? '提交后可使用支付宝沙箱测试支付。仅用于本地模拟交付，不涉及真实扣款。'
+    : '暂未开放在线支付。提交订单不会扣款，也不会自动开通权益。'}
     busy={buy.isPending} close={hide}>
     <Details rows={[
       ['购买项目', `${plan.name} · ${kindText[kind]}`],
@@ -87,7 +92,7 @@ function Confirm({kind, subscription, plan}: PurchaseIntent) {
       ['线路', subscription ? subscription.lines?.map(line => line.name).join('、') || '保留原线路' : plan.lines.join('、')],
       ['有效期', topup ? '保持不变' : `${subscription ? '延长 ' : ''}${plan.days} 天`],
       ['共享流量', `${subscription ? '增加 ' : ''}${formatGB(topup ? plan.topupBytes : plan.quotaBytes)}`],
-      ['订单原价', <b className="amount" key="price">{money(topup ? plan.topupMinor : plan.priceMinor, plan.currency)}</b>],
+      ['订单原价', <b className="amount" key="price">{money(amount, plan.currency)}</b>],
     ]}/>
     {subscription && <Notice>原有线路、已用流量及订阅地址保持不变。{topup ? '加购流量不延长有效期。' : '续费从原到期时间起算。'}</Notice>}
     {buy.error && <Failure error={buy.error}/>}
@@ -113,16 +118,38 @@ const testHelp: Record<string, string> = {
   delivered: '测试交付已完成。可在「我的订阅」中获取真实客户端配置，仅限测试使用。',
 }
 
-function Checkout({user, id}: {user: User; id: string}) {
-  const {data: order, error, refetch} = useOrder(user, id)
+function Checkout({user, id, fromAlipay}: {user: User; id: string; fromAlipay?: boolean}) {
+  const {data: site} = useSite()
+  const {data: order, error, refetch, dataUpdatedAt} = useOrder(user, id)
+  const {checkout, check, closing} = sandboxActions(order, site?.alipaySandbox, dataUpdatedAt)
   const action = useMutation({
-    mutationFn: () => operations.cancel(id),
+    networkMode: 'always',
+    async mutationFn(operation: 'cancel' | 'checkout' | 'checkPayment') {
+      if (operation !== 'checkout') return operations[operation](id)
+      const {url} = await operations.checkout(id)
+      if (query.getQueryData<User>(['me'])?.id === user.id) window.location.assign(sandboxURL(url))
+    },
     onSuccess(order) {
+      if (!order || query.getQueryData<User>(['me'])?.id !== user.id) return
       query.setQueryData(['order', user.id, id], order)
       void refresh()
     },
-    onError: () => { void refetch() },
+    onError: (_, operation) => {
+      if (operation === 'checkout') void query.invalidateQueries({queryKey: ['site']})
+      if (query.getQueryData<User>(['me'])?.id === user.id) void refetch()
+    },
   })
+  const checked = useRef(false)
+  const {mutate, isPending, variables} = action
+  useEffect(() => {
+    if (fromAlipay && check && !checked.current) {
+      checked.current = true
+      mutate('checkPayment')
+    }
+  }, [fromAlipay, check, mutate])
+  const pendingHelp = check && order?.status === 'pending' ? '若已付款，请先查询支付结果，避免重复支付。'
+    : checkout ? '请使用支付宝沙箱买家账号完成测试。沙箱不涉及真实扣款。'
+    : closing ? '距离截止不足 1 分钟，无法发起新的沙箱支付。' : ''
   return <Modal title="订单详情" description="查看订单信息与交付进度" close={hide} busy={action.isPending}>
     {error ? <Failure error={error} retry={refetch}/> : !order ? <Loader/> : <>
       <Details rows={[
@@ -137,23 +164,30 @@ function Checkout({user, id}: {user: User; id: string}) {
       {order.lines?.length > 0 && <LineStatus lines={order.lines}/>}
       <Notice warn={['review', 'failed'].includes(order.status)}>
         {order.legacyPayment && '此历史记录不涉及真实资金。'}
-        {(order.xuiDelivery && testHelp[order.status]) || orderHelp[order.status] || '请稍后刷新订单。'}
+        {order.alipayAttempt && '此沙箱订单不涉及真实资金。'}
+        {pendingHelp || (order.xuiDelivery && testHelp[order.status]) || orderHelp[order.status] || '请稍后刷新订单。'}
+        {check && '两次查单请间隔至少 5 秒。'}
       </Notice>
       {reviewSummary(order) && !['review', 'returned'].includes(order.status) &&
         <Notice warn={order.reviewPending > 0}>另有未入账的异常款项。核对和退回登记不影响原订单权益。</Notice>}
       {!action.isPending && <Link to="/tickets" hash={'order-' + order.id} className="text-link mt-3" onClick={hide}>
         就此订单新建工单 <ArrowRight size={14}/>
       </Link>}
-      {action.error && <Failure error={action.error}/>}
+      {action.error && (order.status === 'pending' || check) && <Failure error={action.error}/>}
       <div className="actions mt-5">
         {order.status === 'pending' ? <>
-          <Button loading={action.isPending} onClick={() => action.mutate()} variant="outline">取消订单</Button>
-          <Button className="flex-1" onClick={hide} disabled={action.isPending}>返回</Button>
+          {checkout && <Button className="w-full" size="lg" disabled={isPending} loading={isPending && variables === 'checkout'}
+            onClick={() => mutate('checkout')}>支付宝沙箱支付 <ArrowUpRight size={16} aria-hidden/></Button>}
+          <Button disabled={isPending} loading={isPending && variables === 'cancel'}
+            onClick={() => mutate('cancel')} variant="outline">取消订单</Button>
+          {!check && <Button className="flex-1" variant={checkout ? 'outline' : 'primary'} onClick={hide} disabled={isPending}>返回</Button>}
         </> : order.status === 'delivered' ?
           <Button asChild size="lg" className="w-full"><Link to="/subscriptions" onClick={() => { void refresh(); hide() }}>
             查看我的订阅 <ArrowRight size={17}/>
           </Link></Button> :
-          <Button className="w-full" variant="outline" onClick={hide}>返回</Button>}
+          !check && <Button className="w-full" variant="outline" onClick={hide}>返回</Button>}
+        {check && <Button className="flex-1" variant="outline" disabled={isPending} loading={isPending && variables === 'checkPayment'}
+          onClick={() => mutate('checkPayment')}>{isPending && variables === 'checkPayment' ? '正在查单' : '查询支付结果'}</Button>}
       </div>
       <OrderTimeline user={user} order={order}/>
     </>}

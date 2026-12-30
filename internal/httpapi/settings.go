@@ -12,6 +12,7 @@ import (
 	"net/http"
 
 	"subkite.local/subscriptions/internal/contract"
+	"subkite.local/subscriptions/internal/payments"
 	"subkite.local/subscriptions/internal/settings"
 	"subkite.local/subscriptions/internal/store"
 )
@@ -24,6 +25,14 @@ func (a *API) GetSite(w http.ResponseWriter, r *http.Request) {
 	}
 	out := contract.SiteSettings{
 		SiteName: site.SiteName, LogoURL: site.LogoUrl, RegistrationEnabled: site.RegistrationEnabled, OrderingPaused: site.OrderingPaused,
+	}
+	enabled, err := payments.Enabled(r.Context(), a.pool)
+	if err != nil {
+		fail(w, err)
+		return
+	}
+	if enabled {
+		out.AlipaySandbox = &enabled
 	}
 	ready, err := a.auth.Initialized(r.Context())
 	if !ready {

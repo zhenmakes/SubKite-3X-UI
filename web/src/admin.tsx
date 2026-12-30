@@ -20,6 +20,7 @@ import { ManagePlans, ManageUsers } from './management'
 import { ManageLines } from './lines'
 import { ManagePanels } from './panels'
 import { Settings } from './settings'
+import { Payments } from './payments'
 import { Tickets } from './tickets'
 import { PaymentReviews } from './reviews'
 import './admin.css'
@@ -45,6 +46,7 @@ export function Admin({user}: {user: User}) {
     {tab === 'tickets' && <Tickets user={user} staff/>}
     {tab === 'lines' && <ManageLines user={user}/>}
     {tab === 'panels' && <ManagePanels key={user.id} user={user}/>}
+    {tab === 'payments' && <Payments user={user}/>}
     {tab === 'audit' && <AuditLog user={user}/>}
     {tab === 'settings' && <Settings user={user}/>}
   </>
@@ -56,7 +58,7 @@ function Overview({user, open}: {user: User; open: (tab: AdminView) => void}) {
   if (!data) return <Loader/>
 
   const metrics = [
-    {label: '累计实收', value: money(data.revenueMinor, 'CNY'), detail: `${data.paidOrders} 笔已付款`, icon: Wallet, tab: 'orders'},
+    {label: '累计实收', value: money(data.revenueMinor, 'CNY'), detail: `${data.paidOrders} 笔已付款 · 不含沙箱`, icon: Wallet, tab: 'orders'},
     {label: '普通用户', value: data.users, detail: `${data.disabledUsers} 个已禁用`, icon: Users, tab: 'users'},
     {label: '有效订阅', value: data.activeSubscriptions, detail: `${data.activePlans} 个在售套餐`, icon: Layers3, tab: 'subscriptions'},
     {label: '待跟进订单', value: data.attentionOrders, detail: `共 ${data.orders} 笔订单`, icon: ListChecks, tab: 'orders'},

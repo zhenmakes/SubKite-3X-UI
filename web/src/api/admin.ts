@@ -105,6 +105,17 @@ export function useAdminSettings(user: User) {
   })
 }
 
+export function useAlipaySettings(user: User) {
+  return useQuery({
+    queryKey: ['admin', user.id, 'alipay'],
+    enabled: user.role === 'admin',
+    queryFn: ({signal}) => unwrap(api.GET('/api/admin/payments/alipay', {signal})),
+    staleTime: 0,
+    gcTime: 0,
+    refetchOnWindowFocus: false,
+  })
+}
+
 export function useAudit(user: User) {
   return useQuery({
     queryKey: ['admin', user.id, 'audit'],
@@ -125,6 +136,7 @@ export function useAuditSearch(user: User, body?: AuditSearchInput) {
 }
 
 export const operations = {
+  updateAlipay: (body: Model['UpdateAlipaySettings']) => unwrap(api.POST('/api/admin/payments/alipay', {body})),
   reviewPayment: (id: string, body: Model['PaymentReviewInput']) =>
     unwrap(api.POST('/api/admin/payment-reviews/{id}', {params: {path: {id}}, body})),
   reportUsage: (id: string, body: UsageInput) =>

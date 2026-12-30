@@ -46,7 +46,7 @@ func TestGrantUpgradeAndRollbackGuard(t *testing.T) {
 		require.NoError(t, err)
 		block := func() {
 			t.Helper()
-			_, err := p.Down(ctx)
+			_, err := p.DownTo(ctx, version-1)
 			require.ErrorContains(t, err, "restore_pre_grant_backup")
 		}
 		exec("UPDATE orders SET granted_at=CURRENT_TIMESTAMP WHERE id='waiting'")

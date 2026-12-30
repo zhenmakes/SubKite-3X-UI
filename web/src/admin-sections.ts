@@ -6,7 +6,7 @@
 
 import { useRouterState } from '@tanstack/react-router'
 import {
-  Activity, Boxes, ChartPie, Layers3, MessagesSquare, ReceiptText, Route, ScanSearch, Server, Settings2, Users,
+  Activity, Boxes, ChartPie, CreditCard, Layers3, MessagesSquare, ReceiptText, Route, ScanSearch, Server, Settings2, Users,
 } from 'lucide-react'
 
 export const sections = [
@@ -26,6 +26,7 @@ export const sections = [
     {id: 'panels', name: '面板管理', icon: Server},
   ]},
   {label: '系统管理', items: [
+    {id: 'payments', name: '支付渠道', icon: CreditCard},
     {id: 'audit', name: '审计日志', icon: Activity},
     {id: 'settings', name: '系统设置', icon: Settings2},
   ]},

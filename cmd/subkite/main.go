@@ -79,6 +79,7 @@ func run(ctx context.Context, args []string) error {
 	if err != nil {
 		return err
 	}
+	orders.SetPaymentOrigin(cfg.PublicURL)
 	if cfg.XUITestPanelID != "" {
 		orders.EnableXUITest(cfg.XUITestPanelID, xui.Client{})
 	}

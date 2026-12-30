@@ -15,6 +15,7 @@ describe('权益与成交显示', () => {
     expect(canGrant({...order, ownerId: ''})).toBe(false)
     expect(canGrant({...order, gifted: true})).toBe(false)
     expect(canGrant({...order, legacyPayment: true})).toBe(false)
+    expect(canGrant({...order, alipayAttempt: true})).toBe(false)
     expect(canGrant({...order, reviewPending: 1})).toBe(false)
     expect(canGrant({...order, xuiDelivery: true})).toBe(false)
     expect(canGrant({...order, xuiDelivery: true, xuiTestPanel: ' '})).toBe(false)
@@ -26,6 +27,7 @@ describe('权益与成交显示', () => {
   it('赠送权益和历史模拟订单独立标记', () => {
     expect(orderSource({gifted: true})).toBe('管理员赠送')
     expect(orderSource({legacyPayment: true})).toBe('历史模拟订单')
+    expect(orderSource({alipayAttempt: true})).toBe('支付宝沙箱')
     expect(orderSource({})).toBe('')
   })
   it('订单进度精确到秒，其余时间保持原有分钟精度', () => {

@@ -4,7 +4,7 @@
 
 SubKite 是一套自托管的订阅管理系统。用户可以选购套餐、查看订单、续费和管理订阅。运营人员可以管理用户与套餐，跟踪订单交付进度，并通过审计日志核对变更。
 
-> **项目状态**　当前版本用于开发与评估。暂未接入在线支付。用户可提交或取消订单，管理员可按订单赠送权益。默认交付直连样例。可选的[主控测试交付](deploy/README.md#主控测试交付)会在管理员逐单批准后写入真实客户端。仅在获授权的隔离环境中启用，使用测试数据和专用令牌。
+> **项目状态**　当前版本用于开发与评估。可通过 [PayKoi](https://github.com/zhenmakes/paykoi) 接入[支付宝电脑网站支付沙箱](deploy/README.md#支付宝沙箱)，默认关闭，暂不支持生产收款。管理员也可以单独赠送权益。沙箱订单只交付本地直连样例。[主控测试交付](deploy/README.md#主控测试交付)需管理员逐单批准，仅限获授权的隔离环境。
 
 ## 选择入口
 
@@ -26,6 +26,7 @@ SubKite 是一套自托管的订阅管理系统。用户可以选购套餐、查
 | 工单中心 | 提交问题、关联本人订单或订阅，查看回复和结单记录。客服与管理员可筛选、回复、关闭工单并查看关联业务进度 |
 | 模拟用量 | 按线路核对累计计数，显示共享额度、可信采集时间和异常提示。额度用尽时停止订阅下载 |
 | 付款核对 | 按订单和状态筛选异常回执，逐笔核对并登记退回结果，保留原有订阅权益 |
+| 支付渠道 | 管理员配置支付宝沙箱。用户可跳转收银台、主动查单，服务端验签后入账。沙箱流水不计入实收 |
 | 运营后台 | 运营总览、客服授权、用户禁用与恢复、套餐编辑与上下架、订阅暂停与恢复、按操作类型和日期查询审计历史 |
 | 系统设置 | 站点名称与 Logo、自助注册开关、暂停与恢复下单、SMTP 配置校验与保存（暂不发送邮件） |
 | 面板管理 | 登记多个 3X-UI 主控，手动测试连接、同步远程节点和入站，查看本地快照 |
@@ -90,7 +91,7 @@ SubKite 采用源码可用许可 [AGPLNC-1.0](LICENSE)（PerryLink 版，2026-12
 
 SubKite is a self-hosted subscription management system. Customers can compare plans side by side, track order timelines, renew subscriptions, and manage access. Operators can manage accounts and plans, track fulfillment, and review changes in the audit log.
 
-> **Project status**　This release is for development and evaluation. Online payments are unavailable. Customers can place or cancel orders. Administrators can grant the requested benefits at no charge. The default profile uses direct connections. Optional [test fulfillment](deploy/README.md#主控测试交付) writes real client configurations after an administrator approves each order. Use only an authorized, isolated test environment with synthetic data and a dedicated token.
+> **Project status**　For development and evaluation. [PayKoi](https://github.com/zhenmakes/paykoi) provides an optional [Alipay desktop checkout sandbox](deploy/README.md#支付宝沙箱), disabled by default. Production payments are unavailable. Sandbox payments only deliver local direct-connection profiles. Administrators can also grant benefits at no charge. [Test fulfillment](deploy/README.md#主控测试交付) requires explicit approval per order in an authorized, isolated environment.
 
 ### Choose a portal
 
@@ -112,6 +113,7 @@ Each portal requires its own sign-in. Support staff can use the same account in 
 | Support tickets | Open a ticket about an order or subscription, follow replies and review the resolution. Support staff and administrators can review linked service status, filter, reply to and close tickets |
 | Simulated usage | Check cumulative per-line readings against the shared allowance, show the last trusted sample and flag anomalies. Exhausted subscriptions cannot download a configuration |
 | Payment review | Review unusual receipts and record completed returns without transferring funds or changing existing entitlements |
+| Payment channels | Configure Alipay sandbox checkout, verify signed notifications and query payment status. Revenue excludes sandbox transactions |
 | Administration | Dashboard, support access controls, account suspension and reactivation, plan editing and publication, subscription controls, searchable audit history by action and date |
 | System settings | Site name and logo, self-registration controls, pause or resume new orders, SMTP configuration and validation (email delivery is not yet available) |
 | Panel management | Register multiple 3X-UI panels, test connections, manually sync remote nodes and inbounds, and view local snapshots |

@@ -16,7 +16,7 @@ export type PurchaseIntent = {
 type Overlay =
   | { view: 'auth'; mode: 'login' | 'register'; plan?: Plan }
   | { view: 'confirm'; intent: PurchaseIntent }
-  | { view: 'order'; id: string }
+  | { view: 'order'; id: string; fromAlipay?: boolean }
 
 export const useOverlay = create<{ overlay: Overlay | null }>(() => ({ overlay: null }))
 export const show = (overlay: Overlay) => useOverlay.setState({ overlay })

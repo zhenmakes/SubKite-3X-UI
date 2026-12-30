@@ -27,13 +27,13 @@ const messages: Record<string, NoticeText> = {
     title: '管理员已赠送权益', detail: '本次赠送免费，可在订单详情中查看交付进度。', resource: 'order', tone: 'success',
   },
   'payment.applied': {
-    title: '历史模拟入账', detail: '此订单来自旧版演示，未实际扣款。', resource: 'order', tone: 'normal',
+    title: '测试付款已入账', detail: '沙箱和历史模拟订单均不涉及真实扣款。请在订单详情中查看交付进度。', resource: 'order', tone: 'success',
   },
   'payment.review': {
     title: '付款待核对', detail: '请保留订单号，联系管理员核对付款情况。', resource: 'order', tone: 'attention',
   },
   'payment.returned': {
-    title: '异常款项已登记退回', detail: '一笔未入账的款项已完成核对。退回登记不影响已交付权益，历史模拟记录不涉及实际资金。', resource: 'order', tone: 'normal',
+    title: '异常款项已登记退回', detail: '一笔未入账的款项已完成核对。退回登记不影响已交付权益，沙箱和历史模拟记录不涉及实际资金。', resource: 'order', tone: 'normal',
   },
   'delivery.partial': {
     title: '订单' + statusText.partial, detail: '线路尚未全部就绪，可在订单详情中查看进度。', resource: 'order', tone: 'attention',

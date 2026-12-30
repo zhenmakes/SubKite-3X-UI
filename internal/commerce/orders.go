@@ -35,11 +35,12 @@ var (
 )
 
 type Service struct {
-	pool  *db.DB
-	jobs  *river.Client[*sql.Tx]
-	panel Panel
-	key   []byte
-	test  *testDelivery
+	pool          *db.DB
+	jobs          *river.Client[*sql.Tx]
+	panel         Panel
+	key           []byte
+	test          *testDelivery
+	paymentOrigin string
 }
 
 // New creates either a producer-only client or a producer plus workers.

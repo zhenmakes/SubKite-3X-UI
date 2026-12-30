@@ -66,13 +66,14 @@ export const accessAllowed = (s: string) => s === 'active'
 export const canExtend = (s: string) => accessAllowed(s) || s === 'exhausted'
 export const waitingForPanel = (sub: Subscription) => !!sub.xuiDelivery && !!(sub.xuiSyncPending || sub.usageReview)
 
-export function orderSource(order: Pick<Order, 'gifted' | 'legacyPayment'>) {
+export function orderSource(order: Pick<Order, 'gifted' | 'legacyPayment' | 'alipayAttempt'>) {
   if (order.gifted) return '管理员赠送'
-  return order.legacyPayment ? '历史模拟订单' : ''
+  if (order.legacyPayment) return '历史模拟订单'
+  return order.alipayAttempt ? '支付宝沙箱' : ''
 }
 
-export function canGrant(order: Pick<Order, 'status' | 'ownerId' | 'gifted' | 'legacyPayment' | 'reviewPending' | 'xuiDelivery' | 'xuiTestPanel'>) {
-  return order.status === 'pending' && !!order.ownerId?.trim() && !order.gifted && !order.legacyPayment &&
+export function canGrant(order: Pick<Order, 'status' | 'ownerId' | 'gifted' | 'legacyPayment' | 'alipayAttempt' | 'reviewPending' | 'xuiDelivery' | 'xuiTestPanel'>) {
+  return order.status === 'pending' && !!order.ownerId?.trim() && !order.gifted && !order.legacyPayment && !order.alipayAttempt &&
     order.reviewPending === 0 && (!order.xuiDelivery || !!order.xuiTestPanel?.trim())
 }
 

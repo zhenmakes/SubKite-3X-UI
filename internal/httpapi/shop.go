@@ -39,7 +39,7 @@ func publicLines(snapshot string) []contract.Line {
 	return result
 }
 
-func orderDTO(o store.Order) contract.Order {
+func orderDTO(o store.Order, attempted bool) contract.Order {
 	out := contract.Order{ID: o.ID, ReviewPending: int(o.ReviewPending), ReviewReturned: int(o.ReviewReturned), Kind: o.Kind, Status: commerce.OrderStatus(o, time.Now()), PlanName: o.PlanName, AmountMinor: decimal(o.AmountMinor), Currency: o.Currency, CreatedAt: date(o.CreatedAt.Time), PayBefore: date(o.PayBefore.Time), SubscriptionID: o.SubscriptionID.String, Lines: publicLines(o.LineSnapshot)}
 	if o.GrantedAt.Valid {
 		out.Gifted = &o.GrantedAt.Valid
@@ -50,7 +50,18 @@ func orderDTO(o store.Order) contract.Order {
 	if o.XuiDelivery {
 		out.XuiDelivery = &o.XuiDelivery
 	}
+	if attempted {
+		out.AlipayAttempt = &attempted
+	}
 	return out
+}
+func (a *API) respondOrder(w http.ResponseWriter, r *http.Request, o store.Order, err error) {
+	if err != nil {
+		fail(w, err)
+		return
+	}
+	attempted, err := a.q.AlipayAttempted(r.Context(), o.ID)
+	respond(w, orderDTO(o, attempted), err)
 }
 func (a *API) ListPlans(w http.ResponseWriter, r *http.Request) {
 	plans, e := a.catalog(r.Context(), false)
@@ -69,8 +80,9 @@ func (a *API) listOrders(w http.ResponseWriter, r *http.Request, admin bool) {
 	if admin && u.Role == "admin" && a.orders != nil {
 		option = a.orders.TestPanelOption(r.Context())
 	}
-	for _, o := range records {
-		row := orderDTO(o)
+	for _, record := range records {
+		o := record.Order
+		row := orderDTO(o, record.AlipayAttempt)
 		if admin && u.Role == "admin" {
 			row.OwnerID = &o.OwnerID
 			if row.Status == "pending" && o.Kind != "purchase" {
@@ -116,15 +128,15 @@ func (a *API) CreateOrder(w http.ResponseWriter, r *http.Request) {
 		in.Target = *body.SubscriptionID
 	}
 	o, e := a.orders.Create(r.Context(), in)
-	respond(w, orderDTO(o), e)
+	a.respondOrder(w, r, o, e)
 }
 func (a *API) GetOrder(w http.ResponseWriter, r *http.Request, id string) {
 	o, e := a.q.OwnedOrder(r.Context(), store.OwnedOrderParams{ID: id, OwnerID: viewer(r).ID})
-	respond(w, orderDTO(o), e)
+	a.respondOrder(w, r, o, e)
 }
 func (a *API) CancelOrder(w http.ResponseWriter, r *http.Request, id string) {
 	o, e := a.orders.Cancel(r.Context(), id, viewer(r).ID)
-	respond(w, orderDTO(o), e)
+	a.respondOrder(w, r, o, e)
 }
 func reason(w http.ResponseWriter, r *http.Request) string {
 	var body contract.Reason
@@ -156,7 +168,7 @@ func (a *API) GrantOrder(w http.ResponseWriter, r *http.Request, id string) {
 		return
 	}
 	o, err := a.orders.Grant(r.Context(), viewer(r).ID, id, why, *body.XuiDelivery)
-	respond(w, orderDTO(o), err)
+	a.respondOrder(w, r, o, err)
 }
 
 func (a *API) RetryOrder(w http.ResponseWriter, r *http.Request, id string) {
@@ -165,7 +177,7 @@ func (a *API) RetryOrder(w http.ResponseWriter, r *http.Request, id string) {
 		return
 	}
 	o, e := a.orders.Retry(r.Context(), viewer(r).ID, id, why)
-	respond(w, orderDTO(o), e)
+	a.respondOrder(w, r, o, e)
 }
 func (a *API) setPause(w http.ResponseWriter, r *http.Request, id string, state bool) {
 	why := reason(w, r)

@@ -225,7 +225,7 @@ export function useOrders(user: User) {
 export function useOrderEvents(user: User, order: Order) {
   return useInfiniteQuery({
     // Reload the latest page when payment, delivery or review status changes.
-    queryKey: ['order-events', user.id, adminEntry, order.id, order.status, order.reviewPending, order.reviewReturned],
+    queryKey: ['order-events', user.id, adminEntry, order.id, order.status, order.alipayAttempt, order.reviewPending, order.reviewReturned],
     enabled: !adminEntry || user.role === 'admin',
     initialPageParam: '',
     queryFn: ({pageParam, signal}) => {

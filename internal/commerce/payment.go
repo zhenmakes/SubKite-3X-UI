@@ -20,7 +20,7 @@ import (
 
 // PaymentChannel is selected by the server. Verify must authenticate the
 // original payload and check merchant, environment and successful settlement
-// before returning a channel-scoped transaction ID. No channel ships enabled.
+// before returning a channel-scoped transaction ID.
 type PaymentChannel interface {
 	Verify(context.Context, []byte, http.Header) (Receipt, error)
 }
@@ -32,8 +32,7 @@ type Receipt struct {
 	Currency    string
 }
 
-// Receive is the only entry to payment accounting. It has no public HTTP
-// route until a provider-specific adapter is configured.
+// Receive verifies a raw receipt before entering the accounting transaction.
 func (s *Service) Receive(ctx context.Context, channel PaymentChannel, raw []byte, header http.Header) (o store.Order, err error) {
 	if channel == nil {
 		return o, ErrDisabled
@@ -42,6 +41,12 @@ func (s *Service) Receive(ctx context.Context, channel PaymentChannel, raw []byt
 	if err != nil {
 		return o, err
 	}
+	return s.applyVerified(ctx, event)
+}
+
+// applyVerified is shared by signed notifications and authenticated queries.
+// No caller can supply an unverified receipt via a browser endpoint.
+func (s *Service) applyVerified(ctx context.Context, event Receipt) (o store.Order, err error) {
 	if event.Amount <= 0 || strings.TrimSpace(event.Order) == "" || strings.TrimSpace(event.Transaction) == "" ||
 		len(event.Transaction) > 160 || strings.TrimSpace(event.Currency) == "" {
 		return o, ErrInvalid

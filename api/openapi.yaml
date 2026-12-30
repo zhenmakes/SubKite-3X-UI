@@ -79,6 +79,42 @@ paths:
                 $ref: '#/components/schemas/SiteSettings'
         default:
           $ref: '#/components/responses/ApiError'
+  /api/admin/payments/alipay:
+    x-portal: staff
+    get:
+      operationId: GetAlipaySettings
+      security:
+        - adminSession: []
+      summary: 查看支付宝沙箱配置和回调地址，不返回密钥
+      responses:
+        '200':
+          description: 当前沙箱配置
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AlipaySettings'
+        default:
+          $ref: '#/components/responses/ApiError'
+    post:
+      operationId: UpdateAlipaySettings
+      security:
+        - adminSession: []
+      summary: 保存支付宝沙箱配置，停用后保留已有交易的查单和回调能力
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateAlipaySettings'
+      responses:
+        '200':
+          description: 已保存的沙箱配置
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AlipaySettings'
+        default:
+          $ref: '#/components/responses/ApiError'
   /api/admin/settings:
     x-portal: staff
     get:
@@ -653,6 +689,40 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Order'
+        default:
+          $ref: '#/components/responses/ApiError'
+  /api/orders/{id}/checkout:
+    x-portal: user
+    post:
+      operationId: CheckoutOrder
+      summary: 按本人订单的价格快照发起支付宝沙箱电脑网站支付
+      parameters:
+        - $ref: '#/components/parameters/ResourceID'
+      responses:
+        '200':
+          description: 仅用于跳转到沙箱收银台，不代表已经支付
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Checkout'
+        default:
+          $ref: '#/components/responses/ApiError'
+  /api/orders/{id}/check-payment:
+    x-portal: user
+    post:
+      operationId: CheckOrderPayment
+      summary: 向支付宝查询本人已发起的交易，验签后核对入账
+      parameters:
+        - $ref: '#/components/parameters/ResourceID'
+      responses:
+        '200':
+          description: 已核对的订单
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Order'
+        '409':
+          $ref: '#/components/responses/ApiError'
         default:
           $ref: '#/components/responses/ApiError'
   /api/orders/{id}/cancel:
@@ -1517,11 +1587,40 @@ components:
       properties:
         revision: {type: integer, minimum: 1}
         reason: {type: string, minLength: 2, maxLength: 300}
+    Checkout:
+      type: object
+      required: [url]
+      properties:
+        url: {type: string, description: 支付宝电脑网站支付沙箱跳转地址}
+    AlipaySettings:
+      type: object
+      required: [revision, enabled, appId, sellerId, hasKeys, notifyUrl, returnUrl]
+      properties:
+        revision: {type: integer, minimum: 1}
+        enabled: {type: boolean}
+        appId: {type: string}
+        sellerId: {type: string}
+        hasKeys: {type: boolean}
+        notifyUrl: {type: string}
+        returnUrl: {type: string}
+    UpdateAlipaySettings:
+      type: object
+      required: [revision, enabled, appId, sellerId, reason]
+      additionalProperties: false
+      properties:
+        revision: {type: integer, minimum: 1}
+        enabled: {type: boolean}
+        appId: {type: string, maxLength: 32}
+        sellerId: {type: string, maxLength: 32}
+        privateKey: {type: string, writeOnly: true, description: 沙箱应用私钥，和支付宝公钥一起更换}
+        alipayPublicKey: {type: string, writeOnly: true, description: 沙箱支付宝公钥，和应用私钥一起更换}
+        reason: {type: string, minLength: 2, maxLength: 300}
     SiteSettings:
       type: object
       required: [siteName, logoUrl, registrationEnabled, orderingPaused]
       properties:
         siteName: {type: string, minLength: 1, maxLength: 48}
+        alipaySandbox: {type: boolean, description: 当前允许支付宝沙箱付款，仅供测试}
         logoUrl: {type: string, maxLength: 1024, description: 'HTTPS 地址或以 / 开头的站内路径，留空使用默认图标'}
         initialized: {type: boolean, description: 站点尚未初始化时返回 false，已完成安装时省略}
         registrationEnabled: {type: boolean}
@@ -1623,7 +1722,7 @@ components:
         revenueMinor:
           type: string
           pattern: '^[0-9]+$'
-          description: 入账总额，单位为人民币分，不含历史模拟记录和赠送
+          description: 入账总额，单位为人民币分，不含沙箱、历史模拟记录和赠送
         activeSubscriptions:
           type: integer
           description: 已交付、未过期且仍可使用的订阅数
@@ -1962,6 +2061,7 @@ components:
         id: {type: string}
         orderId: {type: string}
         legacyPayment: {type: boolean, description: 旧版模拟回执，不涉及真实资金}
+        alipaySandbox: {type: boolean, description: 支付宝沙箱回执，不计入实收}
         planName: {type: string}
         code: {type: string, description: 'duplicate、cancelled、expired、amount、currency、target 或 legacy'}
         state: {type: string, description: 'open、checking 或 returned'}
@@ -1996,7 +2096,7 @@ components:
       properties:
         kind:
           type: string
-          description: 'order.created、order.cancelled、order.granted、payment.applied、payment.review、payment.checking、payment.returned、delivery.partial、delivery.failed、delivery.retry 或 delivery.delivered'
+          description: 'order.created、order.cancelled、order.granted、payment.alipay_checkout、payment.applied、payment.review、payment.checking、payment.returned、delivery.partial、delivery.failed、delivery.retry 或 delivery.delivered'
         createdAt: {type: string}
     OrderEventPage:
       type: object
@@ -2034,6 +2134,7 @@ components:
         ownerId: {type: string, description: 仅管理员订单列表提供的接收用户编号}
         gifted: {type: boolean, description: 由管理员赠送，amountMinor 是原价，实收为零}
         legacyPayment: {type: boolean, description: 旧版模拟支付记录，不计收入}
+        alipayAttempt: {type: boolean, description: 已在支付宝沙箱发起支付，不计入实收}
         xuiTestPanel: {type: string, description: 仅管理员订单列表提示符合测试交付条件的面板显示名}
         id:
           type: string

@@ -181,7 +181,7 @@ type AdminOverview struct {
 	// PaidOrders 已成功入账的订单数，不含待核对的付款
 	PaidOrders int `json:"paidOrders"`
 
-	// RevenueMinor 入账总额，单位为人民币分，不含历史模拟记录和赠送
+	// RevenueMinor 入账总额，单位为人民币分，不含沙箱、历史模拟记录和赠送
 	RevenueMinor string `json:"revenueMinor"`
 
 	// Users 所有普通用户，包括已禁用的账号
@@ -214,6 +214,9 @@ type AdminPlan struct {
 
 // AdminSettings defines model for AdminSettings.
 type AdminSettings struct {
+	// AlipaySandbox 当前允许支付宝沙箱付款，仅供测试
+	AlipaySandbox *bool `json:"alipaySandbox,omitempty"`
+
 	// Initialized 站点尚未初始化时返回 false，已完成安装时省略
 	Initialized *bool `json:"initialized,omitempty"`
 
@@ -242,6 +245,17 @@ type AdminUser struct {
 	Role            string `json:"role"`
 	Subscriptions   int    `json:"subscriptions"`
 	SupportRevision int    `json:"supportRevision"`
+}
+
+// AlipaySettings defines model for AlipaySettings.
+type AlipaySettings struct {
+	AppID     string `json:"appId"`
+	Enabled   bool   `json:"enabled"`
+	HasKeys   bool   `json:"hasKeys"`
+	NotifyURL string `json:"notifyUrl"`
+	ReturnURL string `json:"returnUrl"`
+	Revision  int    `json:"revision"`
+	SellerID  string `json:"sellerId"`
 }
 
 // AuditEntry defines model for AuditEntry.
@@ -304,6 +318,12 @@ type ChangePasswordInput struct {
 
 	// NewPassword 至少 8 个字符，最多 72 个 UTF-8 字节，必须与原密码不同
 	NewPassword *string `json:"newPassword,omitempty"`
+}
+
+// Checkout defines model for Checkout.
+type Checkout struct {
+	// URL 支付宝电脑网站支付沙箱跳转地址
+	URL string `json:"url"`
 }
 
 // Credentials defines model for Credentials.
@@ -407,9 +427,11 @@ type NotificationPage struct {
 
 // Order defines model for Order.
 type Order struct {
-	AmountMinor string `json:"amountMinor"`
-	CreatedAt   string `json:"createdAt"`
-	Currency    string `json:"currency"`
+	// AlipayAttempt 已在支付宝沙箱发起支付，不计入实收
+	AlipayAttempt *bool  `json:"alipayAttempt,omitempty"`
+	AmountMinor   string `json:"amountMinor"`
+	CreatedAt     string `json:"createdAt"`
+	Currency      string `json:"currency"`
 
 	// Gifted 由管理员赠送，amountMinor 是原价，实收为零
 	Gifted *bool  `json:"gifted,omitempty"`
@@ -450,7 +472,7 @@ type Order struct {
 type OrderEvent struct {
 	CreatedAt string `json:"createdAt"`
 
-	// Kind order.created、order.cancelled、order.granted、payment.applied、payment.review、payment.checking、payment.returned、delivery.partial、delivery.failed、delivery.retry 或 delivery.delivered
+	// Kind order.created、order.cancelled、order.granted、payment.alipay_checkout、payment.applied、payment.review、payment.checking、payment.returned、delivery.partial、delivery.failed、delivery.retry 或 delivery.delivered
 	Kind string `json:"kind"`
 }
 
@@ -584,6 +606,9 @@ type PanelSnapshotXrayState string
 
 // PaymentReview defines model for PaymentReview.
 type PaymentReview struct {
+	// AlipaySandbox 支付宝沙箱回执，不计入实收
+	AlipaySandbox *bool `json:"alipaySandbox,omitempty"`
+
 	// Code duplicate、cancelled、expired、amount、currency、target 或 legacy
 	Code             string `json:"code"`
 	CreatedAt        string `json:"createdAt"`
@@ -791,6 +816,9 @@ type SetupStatus struct {
 
 // SiteSettings defines model for SiteSettings.
 type SiteSettings struct {
+	// AlipaySandbox 当前允许支付宝沙箱付款，仅供测试
+	AlipaySandbox *bool `json:"alipaySandbox,omitempty"`
+
 	// Initialized 站点尚未初始化时返回 false，已完成安装时省略
 	Initialized *bool `json:"initialized,omitempty"`
 
@@ -935,6 +963,20 @@ type TicketReply struct {
 // UnreadCount defines model for UnreadCount.
 type UnreadCount struct {
 	UnreadCount int `json:"unreadCount"`
+}
+
+// UpdateAlipaySettings defines model for UpdateAlipaySettings.
+type UpdateAlipaySettings struct {
+	// AlipayPublicKey 沙箱支付宝公钥，和应用私钥一起更换
+	AlipayPublicKey *string `json:"alipayPublicKey,omitempty"`
+	AppID           string  `json:"appId"`
+	Enabled         bool    `json:"enabled"`
+
+	// PrivateKey 沙箱应用私钥，和支付宝公钥一起更换
+	PrivateKey *string `json:"privateKey,omitempty"`
+	Reason     string  `json:"reason"`
+	Revision   int     `json:"revision"`
+	SellerID   string  `json:"sellerId"`
 }
 
 // UpdateSettingsRequest defines model for UpdateSettingsRequest.
@@ -1098,6 +1140,9 @@ type SyncPanelJSONRequestBody = PanelCheck
 // ReviewPaymentJSONRequestBody defines body for ReviewPayment for application/json ContentType.
 type ReviewPaymentJSONRequestBody = PaymentReviewInput
 
+// UpdateAlipaySettingsJSONRequestBody defines body for UpdateAlipaySettings for application/json ContentType.
+type UpdateAlipaySettingsJSONRequestBody = UpdateAlipaySettings
+
 // CreatePlanJSONRequestBody defines body for CreatePlan for application/json ContentType.
 type CreatePlanJSONRequestBody = PlanInput
 
@@ -1220,6 +1265,12 @@ type ServerInterface interface {
 	// ReviewPayment 开始核对或登记已退回的异常款项，仅记录结果，不发起退款
 	// (POST /api/admin/payment-reviews/{id})
 	ReviewPayment(w http.ResponseWriter, r *http.Request, id ResourceID)
+	// GetAlipaySettings 查看支付宝沙箱配置和回调地址，不返回密钥
+	// (GET /api/admin/payments/alipay)
+	GetAlipaySettings(w http.ResponseWriter, r *http.Request)
+	// UpdateAlipaySettings 保存支付宝沙箱配置，停用后保留已有交易的查单和回调能力
+	// (POST /api/admin/payments/alipay)
+	UpdateAlipaySettings(w http.ResponseWriter, r *http.Request)
 	// AdminPlans 查询全部套餐，含已下架套餐
 	// (GET /api/admin/plans)
 	AdminPlans(w http.ResponseWriter, r *http.Request)
@@ -1319,6 +1370,12 @@ type ServerInterface interface {
 	// CancelOrder 取消本人未支付的订单
 	// (POST /api/orders/{id}/cancel)
 	CancelOrder(w http.ResponseWriter, r *http.Request, id string)
+	// CheckOrderPayment 向支付宝查询本人已发起的交易，验签后核对入账
+	// (POST /api/orders/{id}/check-payment)
+	CheckOrderPayment(w http.ResponseWriter, r *http.Request, id ResourceID)
+	// CheckoutOrder 按本人订单的价格快照发起支付宝沙箱电脑网站支付
+	// (POST /api/orders/{id}/checkout)
+	CheckoutOrder(w http.ResponseWriter, r *http.Request, id ResourceID)
 	// ListOrderEvents 用户按记录倒序查看本人订单的进度，每页最多 30 条
 	// (GET /api/orders/{id}/events)
 	ListOrderEvents(w http.ResponseWriter, r *http.Request, id ResourceID, params ListOrderEventsParams)
@@ -1477,6 +1534,18 @@ func (_ Unimplemented) AdminPaymentReviews(w http.ResponseWriter, r *http.Reques
 // ReviewPayment 开始核对或登记已退回的异常款项，仅记录结果，不发起退款
 // (POST /api/admin/payment-reviews/{id})
 func (_ Unimplemented) ReviewPayment(w http.ResponseWriter, r *http.Request, id ResourceID) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// GetAlipaySettings 查看支付宝沙箱配置和回调地址，不返回密钥
+// (GET /api/admin/payments/alipay)
+func (_ Unimplemented) GetAlipaySettings(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// UpdateAlipaySettings 保存支付宝沙箱配置，停用后保留已有交易的查单和回调能力
+// (POST /api/admin/payments/alipay)
+func (_ Unimplemented) UpdateAlipaySettings(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -1675,6 +1744,18 @@ func (_ Unimplemented) GetOrder(w http.ResponseWriter, r *http.Request, id strin
 // CancelOrder 取消本人未支付的订单
 // (POST /api/orders/{id}/cancel)
 func (_ Unimplemented) CancelOrder(w http.ResponseWriter, r *http.Request, id string) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// CheckOrderPayment 向支付宝查询本人已发起的交易，验签后核对入账
+// (POST /api/orders/{id}/check-payment)
+func (_ Unimplemented) CheckOrderPayment(w http.ResponseWriter, r *http.Request, id ResourceID) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// CheckoutOrder 按本人订单的价格快照发起支付宝沙箱电脑网站支付
+// (POST /api/orders/{id}/checkout)
+func (_ Unimplemented) CheckoutOrder(w http.ResponseWriter, r *http.Request, id ResourceID) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -2223,6 +2304,34 @@ func (siw *ServerInterfaceWrapper) ReviewPayment(w http.ResponseWriter, r *http.
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.ReviewPayment(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetAlipaySettings operation middleware
+func (siw *ServerInterfaceWrapper) GetAlipaySettings(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetAlipaySettings(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// UpdateAlipaySettings operation middleware
+func (siw *ServerInterfaceWrapper) UpdateAlipaySettings(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.UpdateAlipaySettings(w, r)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -2926,6 +3035,58 @@ func (siw *ServerInterfaceWrapper) CancelOrder(w http.ResponseWriter, r *http.Re
 	handler.ServeHTTP(w, r)
 }
 
+// CheckOrderPayment operation middleware
+func (siw *ServerInterfaceWrapper) CheckOrderPayment(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id ResourceID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", chi.URLParam(r, "id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.CheckOrderPayment(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// CheckoutOrder operation middleware
+func (siw *ServerInterfaceWrapper) CheckoutOrder(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id ResourceID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", chi.URLParam(r, "id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.CheckoutOrder(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // ListOrderEvents operation middleware
 func (siw *ServerInterfaceWrapper) ListOrderEvents(w http.ResponseWriter, r *http.Request) {
 
@@ -3326,6 +3487,12 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 		r.Get(options.BaseURL+"/api/site", wrapper.GetSite)
 	})
 	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/api/admin/payments/alipay", wrapper.GetAlipaySettings)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/api/admin/payments/alipay", wrapper.UpdateAlipaySettings)
+	})
+	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/api/admin/settings", wrapper.GetAdminSettings)
 	})
 	r.Group(func(r chi.Router) {
@@ -3417,6 +3584,12 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 	})
 	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/api/orders/{id}", wrapper.GetOrder)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/api/orders/{id}/checkout", wrapper.CheckoutOrder)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/api/orders/{id}/check-payment", wrapper.CheckOrderPayment)
 	})
 	r.Group(func(r chi.Router) {
 		r.Post(options.BaseURL+"/api/orders/{id}/cancel", wrapper.CancelOrder)

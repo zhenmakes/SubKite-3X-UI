@@ -31,12 +31,12 @@ test('侧栏按业务分组，折叠后可键盘导航并保留页面和偏好',
   const nav = await openAdminMenu(page)
   const button = (name: string) => page.getByRole('button', {name, exact: true})
   const current = nav.locator('a[aria-current=page]')
-  await expect(nav.getByRole('link')).toHaveCount(11)
+  await expect(nav.getByRole('link')).toHaveCount(12)
   await expect(current).toHaveAccessibleName('运营总览')
   for (const [name, labels] of [
     ['业务管理', ['用户管理', '套餐管理', '订单管理', '付款核对', '订阅管理', '工单管理']],
     ['资源管理', ['线路管理', '面板管理']],
-    ['系统管理', ['审计日志', '系统设置']],
+    ['系统管理', ['支付渠道', '审计日志', '系统设置']],
   ] as const) {
     await expect(nav.getByRole('group', {name}).getByRole('link')).toHaveText([...labels])
   }

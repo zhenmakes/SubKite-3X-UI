@@ -11,6 +11,7 @@ import { syncResult } from './inventory'
 export const actionNames: Record<string, string> = {
   'order.granted': '赠送权益', 'order.xui_approved': '批准测试交付',
   'payment.checking': '开始付款核对', 'payment.returned': '登记异常款项已退回',
+  'payment.alipay_settings': '修改支付宝沙箱配置', 'payment.alipay_checkout': '发起支付宝沙箱支付',
   'usage.accepted': '计入模拟用量', 'usage.regression': '用量计数回退',
   'ticket.created': '新建工单', 'ticket.replied': '回复工单', 'ticket.closed': '关闭工单',
   'account.password': '修改登录密码', 'session.revoke': '退出指定会话', 'session.revoke_others': '退出其他会话',
@@ -24,7 +25,7 @@ export const actionNames: Record<string, string> = {
   'subscription.pause': '暂停订阅', 'subscription.resume': '恢复订阅', 'subscription.link_issued': '签发订阅链接',
   'subscription.link_revoked': '撤销订阅链接',
   'delivery.partial': statusText.partial, 'delivery.failed': '交付失败', 'delivery.delivered': '完成交付', 'delivery.retry': '重新交付',
-  'order.created': '创建订单', 'order.cancelled': '取消订单', 'payment.review': '收款待核对', 'payment.applied': '历史模拟入账',
+  'order.created': '创建订单', 'order.cancelled': '取消订单', 'payment.review': '收款待核对', 'payment.applied': '测试付款入账',
 }
 
 export function auditAction(entry: AuditEntry) {
@@ -33,6 +34,7 @@ export function auditAction(entry: AuditEntry) {
 }
 
 export function auditDetail(entry: AuditEntry) {
+  if (entry.action === 'payment.alipay_checkout') return '支付宝电脑网站支付 · 沙箱测试'
   if (entry.action === 'usage.regression' && !entry.actor && entry.detail === 'xui') return '测试主控汇总用量低于上次可信读数'
   if (entry.action === 'panel.synced') return syncResult(entry.detail)
   if (entry.action === 'admin.created' && entry.detail === 'web') return '网页安装向导'

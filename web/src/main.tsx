@@ -19,6 +19,17 @@ import { hide, show, useOverlay } from './overlay'
 import { ThemePicker } from './theme'
 import { SessionControls } from './session-controls'
 import { allowedRole } from './entry'
+import { alipayReturn } from './alipay'
+
+// Remove gateway parameters before the router or any API request uses this URL.
+if (location.pathname === '/orders' && location.search) {
+  const params = new URLSearchParams(location.search)
+  if (params.has('alipay')) {
+    history.replaceState(history.state, '', '/orders')
+    const id = alipayReturn(params)
+    if (id) show({view: 'order', id, fromAlipay: true})
+  }
+}
 
 const Account = lazyRouteComponent(() => import('./account'), 'Account')
 const Dialogs = lazy(() => import('./dialogs').then(m => ({default: m.Dialogs})))
@@ -86,7 +97,7 @@ function Header({workspace}: {workspace: boolean}) {
 }
 
 function Layout() {
-  const {data: user} = useSession()
+  const {data: user, isPending} = useSession()
   const path = useRouterState({select: state => state.location.pathname})
   const workspace = !!user && ['/subscriptions', '/orders', '/notifications', '/security', '/tickets'].includes(path.replace(/\/$/, ''))
   const hasOverlay = useOverlay(s => s.overlay !== null)
@@ -104,7 +115,7 @@ function Layout() {
         <Legal/>
       </footer>
     </div>
-    {hasOverlay && <Suspense fallback={<div className="modal-overlay" role="status" aria-label="正在加载"/>}><Dialogs user={user}/></Suspense>}
+    {hasOverlay && !isPending && <Suspense fallback={<div className="modal-overlay" role="status" aria-label="正在加载"/>}><Dialogs user={user}/></Suspense>}
   </div>
 }
 
