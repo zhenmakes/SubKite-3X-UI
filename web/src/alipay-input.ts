@@ -10,6 +10,10 @@ import { reasonInput } from './plan-input'
 
 type Saved = Model['AlipaySettings']
 
+export function alipayAccount(saved: Saved, sandbox: boolean) {
+  return sandbox === (saved.sandbox ?? true) ? saved : saved.alternate ?? {appId: '', sellerId: '', hasKeys: false}
+}
+
 // Password inputs strip pasted line breaks. Normalize a full PEM block to
 // the same Base64 format accepted by the server for single-line keys.
 const key = z.string().trim().transform(value =>
@@ -18,30 +22,36 @@ const key = z.string().trim().transform(value =>
 export function alipayInput(saved: Saved) {
   return z.object({
     enabled: z.boolean(),
+    sandbox: z.boolean(),
+    confirmLive: z.boolean(),
     appId: z.string().trim(),
     sellerId: z.string().trim(),
     privateKey: key,
     alipayPublicKey: key,
     reason: reasonInput,
   }).superRefine((values, ctx) => {
-    const {enabled, appId, sellerId, privateKey, alipayPublicKey} = values
+    const {enabled, sandbox, confirmLive, appId, sellerId, privateKey, alipayPublicKey} = values
+    const account = alipayAccount(saved, sandbox)
     const error = (field: keyof typeof values, message: string) => ctx.addIssue({code: 'custom', path: [field], message})
-    if (!enabled && !saved.hasKeys && !appId && !sellerId && !privateKey && !alipayPublicKey) return
+    if (enabled && !sandbox && !confirmLive) error('confirmLive', '请确认启用真实收款')
+    if (!enabled && !account.hasKeys && !appId && !sellerId && !privateKey && !alipayPublicKey) return
     if (!/^\d{1,32}$/.test(appId)) error('appId', '请输入 1 至 32 位数字的 APP ID')
     if (!/^\d{1,32}$/.test(sellerId)) error('sellerId', '请输入 1 至 32 位数字的卖家 UID')
-    const changed = appId !== saved.appId || sellerId !== saved.sellerId
-    if (!saved.hasKeys || changed || privateKey || alipayPublicKey) {
-      const hint = saved.hasKeys && changed ? '应用或卖家已改变，请重新填写' : '请填写'
+    const changed = appId !== account.appId || sellerId !== account.sellerId
+    if (!account.hasKeys || changed || privateKey || alipayPublicKey) {
+      const hint = account.hasKeys && changed ? '应用或卖家已改变，请重新填写' : '请填写'
       if (!privateKey) error('privateKey', hint + '应用私钥')
       if (!alipayPublicKey) error('alipayPublicKey', hint + '支付宝公钥')
     }
-  }).transform(({privateKey, alipayPublicKey, ...values}): Model['UpdateAlipaySettings'] => ({
-    ...values, revision: saved.revision, ...(privateKey && {privateKey, alipayPublicKey}),
+  }).transform(({privateKey, alipayPublicKey, confirmLive, ...values}): Model['UpdateAlipaySettings'] => ({
+    ...values, revision: saved.revision, ...(!values.sandbox && values.enabled && {confirmLive}),
+    ...(privateKey && {privateKey, alipayPublicKey}),
   }))
 }
 
 export type AlipayForm = z.input<ReturnType<typeof alipayInput>>
 
-export function alipayDefaults({enabled, appId, sellerId}: Saved): AlipayForm {
-  return {enabled, appId, sellerId, privateKey: '', alipayPublicKey: '', reason: ''}
+export function alipayDefaults(saved: Saved, sandbox = saved.sandbox ?? true): AlipayForm {
+  const {appId, sellerId} = alipayAccount(saved, sandbox)
+  return {enabled: saved.enabled, sandbox, confirmLive: false, appId, sellerId, privateKey: '', alipayPublicKey: '', reason: ''}
 }

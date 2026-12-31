@@ -92,7 +92,7 @@ func TestAdminStripeSettings(t *testing.T) {
 		const origin = "https://shop.example.test"
 		orders.SetPaymentOrigin(origin)
 		want := contract.StripeSettings{
-			Revision: 1, WebhookURL: origin + commerce.StripeWebhookPath, ReturnURL: origin + "/orders?stripe=return",
+			Revision: 1, Sandbox: new(true), WebhookURL: origin + commerce.StripeWebhookPath, ReturnURL: origin + "/orders?stripe=return",
 		}
 		require.Equal(t, want, request(staff, admin, nil, 200))
 		request(staff, admin, map[string]any{"revision": 1, "reason": "缺少开关"}, 400)
@@ -123,7 +123,7 @@ func TestAdminStripeSettings(t *testing.T) {
 		// An invalidated public origin must never prevent an emergency switch-off.
 		orders.SetPaymentOrigin("")
 		disable := contract.UpdateStripeSettings{Revision: 3, Enabled: false, Reason: "暂时停用"}
-		want = contract.StripeSettings{Revision: 4, HasKey: true}
+		want = contract.StripeSettings{Revision: 4, Sandbox: new(true), HasKey: true}
 		require.Equal(t, want, request(staff, admin, disable, 200))
 		orders.SetPaymentOrigin("http://127.0.0.1:8080")
 		restart := contract.UpdateStripeSettings{Revision: 4, Enabled: true, Reason: "本地测试"}
@@ -138,5 +138,45 @@ func TestAdminStripeSettings(t *testing.T) {
 			FROM audit_log a JOIN users u ON u.id=a.actor_id WHERE a.action='payment.stripe_settings'`).Scan(&audited, &total))
 		require.Equal(t, 4, audited)
 		require.Equal(t, 4, total)
+
+		live := contract.UpdateStripeSettings{
+			Revision: 5, Enabled: true, Sandbox: new(false), ConfirmLive: new(true),
+			APIKey: new("rk_live_" + rand.Text()), WebhookSecret: new("whsec_" + rand.Text()), Reason: "正式收款",
+		}
+		for _, source := range []string{"http://localhost:8080", "https://localhost", "https://127.0.0.2", "https://[::1]", "https://shop.local", "https://10.0.0.1"} {
+			orders.SetPaymentOrigin(source)
+			request(staff, admin, live, 400)
+		}
+		orders.SetPaymentOrigin(origin)
+		for _, payload := range []string{
+			`{"revision":5,"enabled":false,"sandbox":null,"reason":"空环境"}`,
+			`{"revision":5,"enabled":false,"sandbox":false,"sandbox":true,"reason":"重复环境"}`,
+			`{"revision":5,"enabled":false,"confirmLive":false,"confirmLive":true,"reason":"重复确认"}`,
+		} {
+			request(staff, admin, json.RawMessage(payload), 400)
+		}
+		confirmed := request(staff, admin, live, 200)
+		require.Equal(t, new(false), confirmed.Sandbox)
+		require.True(t, confirmed.Enabled && confirmed.HasWebhookSecret && confirmed.HasKey)
+		require.Equal(t, &contract.StripeCredentialSummary{HasKey: true}, confirmed.Alternate)
+		require.Equal(t, confirmed, request(staff, admin, nil, 200))
+		orders.SetPaymentOrigin("")
+		disable.Revision = 6
+		request(staff, admin, disable, 400)
+		disable.Sandbox = new(false)
+		stopped := request(staff, admin, disable, 200)
+		require.False(t, stopped.Enabled)
+		require.True(t, stopped.HasKey && stopped.HasWebhookSecret)
+		require.Equal(t, new(false), stopped.Sandbox)
+		orders.SetPaymentOrigin("http://localhost:8080")
+		restart.Sandbox, restart.Revision = new(true), 7
+		resumed := request(staff, admin, restart, 200)
+		require.Equal(t, new(true), resumed.Sandbox)
+		require.True(t, resumed.Enabled && resumed.HasKey && !resumed.HasWebhookSecret)
+		require.Equal(t, &contract.StripeCredentialSummary{HasKey: true, HasWebhookSecret: true}, resumed.Alternate)
+		var detail string
+		require.NoError(t, pool.QueryRowContext(ctx, `SELECT detail FROM audit_log
+			WHERE action='payment.stripe_settings' AND detail LIKE '%正式收款'`).Scan(&detail))
+		require.Contains(t, detail, "正式 · 启用")
 	})
 }

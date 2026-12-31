@@ -239,6 +239,9 @@ type AdminPlan struct {
 
 // AdminSettings defines model for AdminSettings.
 type AdminSettings struct {
+	// AlipayLive 当前允许支付宝正式付款
+	AlipayLive *bool `json:"alipayLive,omitempty"`
+
 	// AlipaySandbox 当前允许支付宝沙箱付款，仅供测试
 	AlipaySandbox *bool `json:"alipaySandbox,omitempty"`
 
@@ -254,6 +257,9 @@ type AdminSettings struct {
 	Revision            int          `json:"revision"`
 	SiteName            string       `json:"siteName"`
 	SMTP                SMTPSettings `json:"smtp"`
+
+	// StripeLive 当前允许 Stripe 正式付款
+	StripeLive *bool `json:"stripeLive,omitempty"`
 
 	// StripeSandbox 当前允许 Stripe 测试付款
 	StripeSandbox *bool `json:"stripeSandbox,omitempty"`
@@ -275,15 +281,26 @@ type AdminUser struct {
 	SupportRevision int    `json:"supportRevision"`
 }
 
+// AlipayCredentialSummary defines model for AlipayCredentialSummary.
+type AlipayCredentialSummary struct {
+	AppID    string `json:"appId"`
+	HasKeys  bool   `json:"hasKeys"`
+	SellerID string `json:"sellerId"`
+}
+
 // AlipaySettings defines model for AlipaySettings.
 type AlipaySettings struct {
-	AppID     string `json:"appId"`
-	Enabled   bool   `json:"enabled"`
-	HasKeys   bool   `json:"hasKeys"`
-	NotifyURL string `json:"notifyUrl"`
-	ReturnURL string `json:"returnUrl"`
-	Revision  int    `json:"revision"`
-	SellerID  string `json:"sellerId"`
+	Alternate *AlipayCredentialSummary `json:"alternate,omitempty"`
+	AppID     string                   `json:"appId"`
+	Enabled   bool                     `json:"enabled"`
+	HasKeys   bool                     `json:"hasKeys"`
+	NotifyURL string                   `json:"notifyUrl"`
+	ReturnURL string                   `json:"returnUrl"`
+	Revision  int                      `json:"revision"`
+
+	// Sandbox 使用沙箱。旧客户端省略时仅允许继续使用沙箱。
+	Sandbox  *bool  `json:"sandbox,omitempty"`
+	SellerID string `json:"sellerId"`
 }
 
 // AuditEntry defines model for AuditEntry.
@@ -353,7 +370,10 @@ type Checkout struct {
 	// ExpiresAt 本次收银台最晚有效时间
 	ExpiresAt *time.Time `json:"expiresAt,omitempty"`
 
-	// Method desktop、wap 和 qr 为支付宝沙箱入口，stripe 为 Stripe 托管收银台
+	// Live true 表示正式收银台，须与请求一致
+	Live *bool `json:"live,omitempty"`
+
+	// Method desktop、wap 和 qr 为支付宝入口，stripe 为 Stripe 托管收银台
 	Method CheckoutMethod `json:"method"`
 
 	// QRCode 仅扫码支付返回，原样在本地编码为二维码
@@ -363,7 +383,7 @@ type Checkout struct {
 	URL *string `json:"url,omitempty"`
 }
 
-// CheckoutMethod desktop、wap 和 qr 为支付宝沙箱入口，stripe 为 Stripe 托管收银台
+// CheckoutMethod desktop、wap 和 qr 为支付宝入口，stripe 为 Stripe 托管收银台
 type CheckoutMethod string
 
 // Credentials defines model for Credentials.
@@ -467,7 +487,7 @@ type NotificationPage struct {
 
 // Order defines model for Order.
 type Order struct {
-	// AlipayAttempt 已在支付宝沙箱发起支付，不计入实收
+	// AlipayAttempt 已通过支付宝发起支付
 	AlipayAttempt *bool  `json:"alipayAttempt,omitempty"`
 	AmountMinor   string `json:"amountMinor"`
 	CreatedAt     string `json:"createdAt"`
@@ -487,7 +507,10 @@ type Order struct {
 	// OwnerID 仅管理员订单列表提供的接收用户编号
 	OwnerID   *string `json:"ownerId,omitempty"`
 	PayBefore string  `json:"payBefore"`
-	PlanName  string  `json:"planName"`
+
+	// PaymentLive 已绑定正式支付，历史尝试省略表示沙箱
+	PaymentLive *bool  `json:"paymentLive,omitempty"`
+	PlanName    string `json:"planName"`
 
 	// ReviewPending 尚未处理的异常回执数
 	ReviewPending int `json:"reviewPending"`
@@ -498,11 +521,14 @@ type Order struct {
 	// Status pending、paid、processing、partial、failed、delivered、cancelled、expired、review 或 returned
 	Status string `json:"status"`
 
-	// StripeAttempt 已在 Stripe 测试环境发起支付，不计入实收
+	// StripeAttempt 已通过 Stripe 发起支付
 	StripeAttempt *bool `json:"stripeAttempt,omitempty"`
 
 	// SubscriptionID 订单尚未关联订阅时为空字符串，管理员列表的待处理续费和加购显示目标订阅编号
 	SubscriptionID string `json:"subscriptionId"`
+
+	// TargetLive 续费或加量时沿用原订阅购买环境，省略表示未限定
+	TargetLive *bool `json:"targetLive,omitempty"`
 
 	// XuiDelivery 已批准的 3X-UI 测试订单，或需批准的测试订阅续费与加量
 	XuiDelivery *bool `json:"xuiDelivery,omitempty"`
@@ -649,6 +675,9 @@ type PanelSnapshotXrayState string
 
 // PaymentReview defines model for PaymentReview.
 type PaymentReview struct {
+	// AlipayLive 支付宝正式回执
+	AlipayLive *bool `json:"alipayLive,omitempty"`
+
 	// AlipaySandbox 支付宝沙箱回执，不计入实收
 	AlipaySandbox *bool `json:"alipaySandbox,omitempty"`
 
@@ -669,6 +698,9 @@ type PaymentReview struct {
 
 	// State open、checking 或 returned
 	State string `json:"state"`
+
+	// StripeLive Stripe 正式回执
+	StripeLive *bool `json:"stripeLive,omitempty"`
 
 	// StripeSandbox Stripe 测试回执，不计入实收
 	StripeSandbox *bool  `json:"stripeSandbox,omitempty"`
@@ -862,6 +894,9 @@ type SetupStatus struct {
 
 // SiteSettings defines model for SiteSettings.
 type SiteSettings struct {
+	// AlipayLive 当前允许支付宝正式付款
+	AlipayLive *bool `json:"alipayLive,omitempty"`
+
 	// AlipaySandbox 当前允许支付宝沙箱付款，仅供测试
 	AlipaySandbox *bool `json:"alipaySandbox,omitempty"`
 
@@ -876,18 +911,31 @@ type SiteSettings struct {
 	RegistrationEnabled bool   `json:"registrationEnabled"`
 	SiteName            string `json:"siteName"`
 
+	// StripeLive 当前允许 Stripe 正式付款
+	StripeLive *bool `json:"stripeLive,omitempty"`
+
 	// StripeSandbox 当前允许 Stripe 测试付款
 	StripeSandbox *bool `json:"stripeSandbox,omitempty"`
 }
 
+// StripeCredentialSummary defines model for StripeCredentialSummary.
+type StripeCredentialSummary struct {
+	HasKey           bool `json:"hasKey"`
+	HasWebhookSecret bool `json:"hasWebhookSecret"`
+}
+
 // StripeSettings defines model for StripeSettings.
 type StripeSettings struct {
-	Enabled          bool   `json:"enabled"`
-	HasKey           bool   `json:"hasKey"`
-	HasWebhookSecret bool   `json:"hasWebhookSecret"`
-	ReturnURL        string `json:"returnUrl"`
-	Revision         int    `json:"revision"`
-	WebhookURL       string `json:"webhookUrl"`
+	Alternate        *StripeCredentialSummary `json:"alternate,omitempty"`
+	Enabled          bool                     `json:"enabled"`
+	HasKey           bool                     `json:"hasKey"`
+	HasWebhookSecret bool                     `json:"hasWebhookSecret"`
+	ReturnURL        string                   `json:"returnUrl"`
+	Revision         int                      `json:"revision"`
+
+	// Sandbox 使用沙箱。旧客户端省略时仅允许继续使用沙箱。
+	Sandbox    *bool  `json:"sandbox,omitempty"`
+	WebhookURL string `json:"webhookUrl"`
 }
 
 // Subscription defines model for Subscription.
@@ -1026,16 +1074,22 @@ type UnreadCount struct {
 
 // UpdateAlipaySettings defines model for UpdateAlipaySettings.
 type UpdateAlipaySettings struct {
-	// AlipayPublicKey 沙箱支付宝公钥，和应用私钥一起更换
+	// AlipayPublicKey 当前环境的支付宝公钥，和应用私钥一起更换
 	AlipayPublicKey *string `json:"alipayPublicKey,omitempty"`
 	AppID           string  `json:"appId"`
-	Enabled         bool    `json:"enabled"`
 
-	// PrivateKey 沙箱应用私钥，和支付宝公钥一起更换
+	// ConfirmLive 启用正式收款时须显式确认为 true
+	ConfirmLive *bool `json:"confirmLive,omitempty"`
+	Enabled     bool  `json:"enabled"`
+
+	// PrivateKey 当前环境的应用私钥，和支付宝公钥一起更换
 	PrivateKey *string `json:"privateKey,omitempty"`
 	Reason     string  `json:"reason"`
 	Revision   int     `json:"revision"`
-	SellerID   string  `json:"sellerId"`
+
+	// Sandbox 使用沙箱。旧客户端省略时仅允许继续使用沙箱。
+	Sandbox  *bool  `json:"sandbox,omitempty"`
+	SellerID string `json:"sellerId"`
 }
 
 // UpdateSettingsRequest defines model for UpdateSettingsRequest.
@@ -1055,13 +1109,19 @@ type UpdateSettingsRequest struct {
 
 // UpdateStripeSettings defines model for UpdateStripeSettings.
 type UpdateStripeSettings struct {
-	// APIKey 只接受测试密钥，省略保留
-	APIKey   *string `json:"apiKey,omitempty"`
-	Enabled  bool    `json:"enabled"`
-	Reason   string  `json:"reason"`
-	Revision int     `json:"revision"`
+	// APIKey 须与所选环境匹配，省略时保留该环境已有密钥
+	APIKey *string `json:"apiKey,omitempty"`
 
-	// WebhookSecret 测试端点签名密钥，省略保留，空字符串清除
+	// ConfirmLive 启用正式收款时须显式确认为 true
+	ConfirmLive *bool  `json:"confirmLive,omitempty"`
+	Enabled     bool   `json:"enabled"`
+	Reason      string `json:"reason"`
+	Revision    int    `json:"revision"`
+
+	// Sandbox 使用沙箱。旧客户端省略时仅允许继续使用沙箱。
+	Sandbox *bool `json:"sandbox,omitempty"`
+
+	// WebhookSecret 当前环境的端点签名密钥，省略保留，空字符串清除
 	WebhookSecret *string `json:"webhookSecret,omitempty"`
 }
 
@@ -1165,6 +1225,9 @@ type ListNotificationsParams struct {
 type CheckoutOrderParams struct {
 	// Method 省略使用支付宝电脑网站支付。首次发起后绑定对应支付渠道。
 	Method *CheckoutMethod `form:"method,omitempty" json:"method,omitempty"`
+
+	// Live 仅当用户确认正式付款时传 true，须与服务端渠道环境一致。省略只能请求沙箱。
+	Live *bool `form:"live,omitempty" json:"live,omitempty"`
 }
 
 // ListOrderEventsParams defines parameters for ListOrderEvents.
@@ -1345,16 +1408,16 @@ type ServerInterface interface {
 	// ReviewPayment 开始核对或登记已退回的异常款项，仅记录结果，不发起退款
 	// (POST /api/admin/payment-reviews/{id})
 	ReviewPayment(w http.ResponseWriter, r *http.Request, id ResourceID)
-	// GetAlipaySettings 查看支付宝沙箱配置和回调地址，不返回密钥
+	// GetAlipaySettings 查看支付宝渠道配置和回调地址，不返回密钥
 	// (GET /api/admin/payments/alipay)
 	GetAlipaySettings(w http.ResponseWriter, r *http.Request)
-	// UpdateAlipaySettings 保存支付宝沙箱配置，停用后保留已有交易的查单和回调能力
+	// UpdateAlipaySettings 保存支付宝渠道配置，停用后保留已有交易的查单和回调能力
 	// (POST /api/admin/payments/alipay)
 	UpdateAlipaySettings(w http.ResponseWriter, r *http.Request)
-	// GetStripeSettings 查看Stripe 测试配置和回调地址，不返回密钥
+	// GetStripeSettings 查看 Stripe 渠道配置和回调地址，不返回密钥
 	// (GET /api/admin/payments/stripe)
 	GetStripeSettings(w http.ResponseWriter, r *http.Request)
-	// UpdateStripeSettings 保存Stripe 测试配置，停用后保留已有交易的查单和回调能力
+	// UpdateStripeSettings 保存 Stripe 渠道配置，停用后保留已有交易的查单和回调能力
 	// (POST /api/admin/payments/stripe)
 	UpdateStripeSettings(w http.ResponseWriter, r *http.Request)
 	// AdminPlans 查询全部套餐，含已下架套餐
@@ -1456,10 +1519,10 @@ type ServerInterface interface {
 	// CancelOrder 取消本人未支付的订单
 	// (POST /api/orders/{id}/cancel)
 	CancelOrder(w http.ResponseWriter, r *http.Request, id string)
-	// CheckOrderPayment 按订单绑定的渠道核实已发起的测试付款
+	// CheckOrderPayment 按订单绑定的渠道核实已发起的付款
 	// (POST /api/orders/{id}/check-payment)
 	CheckOrderPayment(w http.ResponseWriter, r *http.Request, id ResourceID)
-	// CheckoutOrder 按本人订单的价格快照发起支付宝沙箱或 Stripe 测试付款
+	// CheckoutOrder 按本人订单的价格快照发起支付宝或 Stripe 付款
 	// (POST /api/orders/{id}/checkout)
 	CheckoutOrder(w http.ResponseWriter, r *http.Request, id ResourceID, params CheckoutOrderParams)
 	// ListOrderEvents 用户按记录倒序查看本人订单的进度，每页最多 30 条
@@ -1623,25 +1686,25 @@ func (_ Unimplemented) ReviewPayment(w http.ResponseWriter, r *http.Request, id 
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
-// GetAlipaySettings 查看支付宝沙箱配置和回调地址，不返回密钥
+// GetAlipaySettings 查看支付宝渠道配置和回调地址，不返回密钥
 // (GET /api/admin/payments/alipay)
 func (_ Unimplemented) GetAlipaySettings(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
-// UpdateAlipaySettings 保存支付宝沙箱配置，停用后保留已有交易的查单和回调能力
+// UpdateAlipaySettings 保存支付宝渠道配置，停用后保留已有交易的查单和回调能力
 // (POST /api/admin/payments/alipay)
 func (_ Unimplemented) UpdateAlipaySettings(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
-// GetStripeSettings 查看Stripe 测试配置和回调地址，不返回密钥
+// GetStripeSettings 查看 Stripe 渠道配置和回调地址，不返回密钥
 // (GET /api/admin/payments/stripe)
 func (_ Unimplemented) GetStripeSettings(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
-// UpdateStripeSettings 保存Stripe 测试配置，停用后保留已有交易的查单和回调能力
+// UpdateStripeSettings 保存 Stripe 渠道配置，停用后保留已有交易的查单和回调能力
 // (POST /api/admin/payments/stripe)
 func (_ Unimplemented) UpdateStripeSettings(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNotImplemented)
@@ -1845,13 +1908,13 @@ func (_ Unimplemented) CancelOrder(w http.ResponseWriter, r *http.Request, id st
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
-// CheckOrderPayment 按订单绑定的渠道核实已发起的测试付款
+// CheckOrderPayment 按订单绑定的渠道核实已发起的付款
 // (POST /api/orders/{id}/check-payment)
 func (_ Unimplemented) CheckOrderPayment(w http.ResponseWriter, r *http.Request, id ResourceID) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
-// CheckoutOrder 按本人订单的价格快照发起支付宝沙箱或 Stripe 测试付款
+// CheckoutOrder 按本人订单的价格快照发起支付宝或 Stripe 付款
 // (POST /api/orders/{id}/checkout)
 func (_ Unimplemented) CheckoutOrder(w http.ResponseWriter, r *http.Request, id ResourceID, params CheckoutOrderParams) {
 	w.WriteHeader(http.StatusNotImplemented)
@@ -3214,6 +3277,19 @@ func (siw *ServerInterfaceWrapper) CheckoutOrder(w http.ResponseWriter, r *http.
 			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "method"})
 		} else {
 			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "method", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "live" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "live", r.URL.Query(), &params.Live, runtime.BindQueryParameterOptions{Type: "boolean", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "live"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "live", Err: err})
 		}
 		return
 	}

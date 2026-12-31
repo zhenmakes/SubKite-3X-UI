@@ -8,32 +8,41 @@ import type { Model, Order, SiteSettings } from './api/client'
 
 export type CheckoutMethod = Model['CheckoutMethod']
 export type Gateway = 'alipay' | 'stripe'
-export type ScanPayment = {qrCode: string; expiresAt: number}
-type Channels = Pick<SiteSettings, 'alipaySandbox' | 'stripeSandbox'>
+export type ScanPayment = {live?: boolean; qrCode: string; expiresAt: number}
+type Channels = Pick<SiteSettings, 'alipaySandbox' | 'stripeSandbox' | 'alipayLive' | 'stripeLive'>
 
-function sandboxAmount(currency: string, minor: string) {
+function validAmount(currency: string, minor: string) {
   return currency === 'CNY' && /^[1-9]\d{0,10}$/.test(minor) && Number(minor) <= 10_000_000_000
 }
 
-export function sandboxName(site: Channels | undefined, currency?: string, minor?: string) {
-  if (minor !== undefined && (!currency || !sandboxAmount(currency, minor))) return ''
-  const stripe = site?.stripeSandbox && (minor === undefined || minor.length <= 8)
-  if (site?.alipaySandbox) return stripe ? '支付宝或 Stripe 沙箱' : '支付宝沙箱'
-  return stripe ? 'Stripe 沙箱' : ''
+export function hasLiveChannel(site: Channels | undefined, minor?: string) {
+  return !!site?.alipayLive || (!!site?.stripeLive && (minor === undefined || minor.length <= 8))
+}
+
+export function channelName(site: Channels | undefined, currency?: string, minor?: string) {
+  if (minor !== undefined && (!currency || !validAmount(currency, minor))) return ''
+  const alipay = site?.alipayLive ? '支付宝正式支付' : site?.alipaySandbox ? '支付宝沙箱' : ''
+  const stripe = minor !== undefined && minor.length > 8 ? ''
+    : site?.stripeLive ? 'Stripe 正式支付' : site?.stripeSandbox ? 'Stripe 沙箱' : ''
+  if (alipay && stripe && !hasLiveChannel(site)) return '支付宝或 Stripe 沙箱'
+  return [alipay, stripe].filter(Boolean).join('或')
 }
 
 type Payable = Pick<Order, 'status' | 'currency' | 'amountMinor' | 'payBefore' | 'legacyPayment' | 'gifted' |
-  'xuiDelivery' | 'alipayAttempt' | 'stripeAttempt' | 'reviewPending' | 'reviewReturned'>
+  'xuiDelivery' | 'paymentLive' | 'targetLive' | 'alipayAttempt' | 'stripeAttempt' | 'reviewPending' | 'reviewReturned'>
 
-export function sandboxActions(order: Payable | undefined, site: Channels | undefined, now: number) {
+export function checkoutActions(order: Payable | undefined, site: Channels | undefined, now: number) {
   if (!order || order.gifted || order.legacyPayment || order.xuiDelivery || order.reviewPending > 0 ||
-    order.reviewReturned > 0 || !sandboxAmount(order.currency, order.amountMinor) || (order.alipayAttempt && order.stripeAttempt)) return {}
+    order.reviewReturned > 0 || !validAmount(order.currency, order.amountMinor) || (order.alipayAttempt && order.stripeAttempt)) return {}
   const check = !!(order.alipayAttempt || order.stripeAttempt)
   if (order.status === 'expired' || order.status === 'cancelled') return {check}
   if (order.status !== 'pending') return {}
   const remaining = Date.parse(order.payBefore) - now
-  const alipay = !!site?.alipaySandbox && !order.stripeAttempt
-  const stripe = !!site?.stripeSandbox && !order.alipayAttempt && order.amountMinor.length <= 8
+  const allowed = (sandbox?: boolean, live?: boolean) =>
+    !!sandbox !== !!live && (!check || !!order.paymentLive === !!live) &&
+    (order.targetLive === undefined || order.targetLive === !!live)
+  const alipay = allowed(site?.alipaySandbox, site?.alipayLive) && !order.stripeAttempt
+  const stripe = allowed(site?.stripeSandbox, site?.stripeLive) && !order.alipayAttempt && order.amountMinor.length <= 8
   const stripeReady = order.stripeAttempt ? remaining > 0 : remaining >= 31 * 60_000
   return {
     checkout: alipay && remaining >= 60_000,
@@ -44,18 +53,19 @@ export function sandboxActions(order: Payable | undefined, site: Channels | unde
   }
 }
 
-export function sandboxURL(value: string) {
-  const gateway = 'https://openapi-sandbox.dl.alipaydev.com/gateway.do'
+export function alipayURL(value: string, live = false) {
+  const gateway = live ? 'https://openapi.alipay.com/gateway.do' : 'https://openapi-sandbox.dl.alipaydev.com/gateway.do'
   if (!value.startsWith(gateway + '?') || /[#\s\p{Cc}]/u.test(value) || value.length <= gateway.length + 1) {
-    throw new Error('支付宝沙箱地址异常，已阻止跳转。')
+    throw new Error('支付宝地址异常，已阻止跳转。')
   }
   return value
 }
 
-function stripeURL(value: string) {
+function stripeURL(value: string, live: boolean) {
   // Checkout appends a fragment. Preserve it and never surface the URL in errors.
   if (!value.startsWith('https://checkout.stripe.com/') || /[\s\\\p{Cc}]/u.test(value) ||
-    value.includes('cs_live_') || new URL(value).pathname === '/') {
+    (live ? !/^\/(c\/)?pay\/cs_live_[a-zA-Z0-9_-]+$/.test(new URL(value).pathname) : value.includes('cs_live_')) ||
+    new URL(value).pathname === '/') {
     throw new Error('Stripe 收银台地址异常，已阻止跳转。')
   }
   return value
@@ -63,9 +73,10 @@ function stripeURL(value: string) {
 
 // Accept the old URL-only response exclusively for desktop checkout.
 // A QR payload is opaque data for the local renderer, never a link to open.
-export function sandboxDestination(method: CheckoutMethod, result: Partial<Model['Checkout']>, payBefore: string, now: number) {
-  const invalid = new Error('沙箱支付信息异常，请重新打开订单。')
-  if (result.method !== method && !(result.method === undefined && method === 'desktop')) throw invalid
+export function checkoutDestination(method: CheckoutMethod, result: Partial<Model['Checkout']>, payBefore: string, now: number, live = false) {
+  const invalid = new Error('支付信息异常，请重新打开订单。')
+  if ((result.live ?? false) !== live) throw invalid
+  if (result.method !== method && !(!live && result.method === undefined && method === 'desktop')) throw invalid
   const {qrCode, expiresAt} = result
   const expiry = expiresAt === undefined && (method === 'desktop' || method === 'wap') ? payBefore : expiresAt
   if (typeof expiry !== 'string') throw invalid
@@ -74,12 +85,12 @@ export function sandboxDestination(method: CheckoutMethod, result: Partial<Model
   if (deadline <= now) throw new Error(method === 'qr' ? '二维码已过期，请重新发起扫码支付。' : '支付链接已过期，请重新打开订单。')
   if (method !== 'qr') {
     if (typeof result.url !== 'string' || qrCode !== undefined) throw invalid
-    return method === 'stripe' ? stripeURL(result.url) : sandboxURL(result.url)
+    return method === 'stripe' ? stripeURL(result.url, live) : alipayURL(result.url, live)
   }
   // Bound the UTF-8 byte length for a single QR symbol at level M.
   if (result.url !== undefined || typeof qrCode !== 'string' || !qrCode || /[\s\p{Cc}\p{Cs}]/u.test(qrCode) ||
     new TextEncoder().encode(qrCode).length > 2048) throw invalid
-  return {qrCode, expiresAt: deadline}
+  return live ? {qrCode, expiresAt: deadline, live} : {qrCode, expiresAt: deadline}
 }
 
 // Return parameters only identify which order to fetch. Payment status always

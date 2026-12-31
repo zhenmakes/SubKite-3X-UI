@@ -17,6 +17,7 @@ import (
 
 	"subkite.local/subscriptions/db"
 	"subkite.local/subscriptions/internal/contract"
+	"subkite.local/subscriptions/internal/secretbox"
 	"subkite.local/subscriptions/internal/testdb"
 )
 
@@ -26,8 +27,8 @@ func TestStripeCredentialValidation(t *testing.T) {
 	key, webhook := "rk_test_"+rand.Text(), "whsec_"+rand.Text()
 	first := contract.UpdateStripeSettings{Enabled: true, APIKey: &key, WebhookSecret: &webhook}
 	seal := func(body contract.UpdateStripeSettings) error {
-		next := StripeSettings{Revision: 2, Enabled: body.Enabled}
-		return next.seal(secret, StripeSettings{Revision: 1}, body)
+		next := StripeSettings{Revision: 2, Enabled: body.Enabled, Sandbox: true}
+		return next.seal(secret, StripeSettings{Revision: 1, Sandbox: true}, body)
 	}
 	for _, bad := range []string{
 		"", "sk_live_" + rand.Text(), "rk_live_" + rand.Text(), "pk_test_" + rand.Text(), "rk_test_" + rand.Text()[:11],
@@ -115,7 +116,11 @@ func TestStripeSettings(t *testing.T) {
 		require.NoError(t, one)
 		require.ErrorIs(t, two, ErrConflict)
 		original := check(2, true, key, endpoint)
-		_, err := original.open(make([]byte, 32))
+		legacy, err := secretbox.New(secret, "stripe-sandbox")
+		require.NoError(t, err)
+		_, err = legacy.Open(nil, nil, original.encrypted, []byte("2/true/true"))
+		require.NoError(t, err)
+		_, err = original.open(make([]byte, 32))
 		require.Error(t, err)
 		for _, tamper := range []func(*StripeSettings){
 			func(s *StripeSettings) { s.Revision++ },
@@ -164,5 +169,41 @@ func TestStripeSettings(t *testing.T) {
 		client, err := StripeByRevision(ctx, pool, secret, 2)
 		require.NoError(t, err)
 		require.NotNil(t, client)
+
+		liveKey, liveEndpoint := "rk_live_"+rand.Text(), "whsec_"+rand.Text()
+		live := contract.UpdateStripeSettings{
+			Revision: 5, Enabled: true, Sandbox: new(false), ConfirmLive: new(true),
+			APIKey: &liveKey, WebhookSecret: &liveEndpoint,
+		}
+		for _, bad := range []func(*contract.UpdateStripeSettings){
+			func(v *contract.UpdateStripeSettings) { v.APIKey = nil },
+			func(v *contract.UpdateStripeSettings) { v.APIKey = &key },
+			func(v *contract.UpdateStripeSettings) { v.APIKey = new("pk_live_" + rand.Text()) },
+			func(v *contract.UpdateStripeSettings) { v.WebhookSecret = nil },
+			func(v *contract.UpdateStripeSettings) { v.ConfirmLive = nil },
+			func(v *contract.UpdateStripeSettings) { v.ConfirmLive = new(false) },
+			func(v *contract.UpdateStripeSettings) { v.Reason = "替换 " + key[11:23] },
+		} {
+			v := live
+			bad(&v)
+			require.ErrorAs(t, save(v), new(Invalid))
+		}
+		require.NoError(t, save(live))
+		current := check(6, true, liveKey, liveEndpoint)
+		require.False(t, current.Sandbox)
+		tampered := current
+		tampered.Sandbox = true
+		_, err = tampered.open(secret)
+		require.Error(t, err)
+		back := contract.UpdateStripeSettings{Revision: 6, Enabled: true}
+		require.ErrorAs(t, save(back), new(Invalid))
+		back.Sandbox = new(true)
+		require.NoError(t, save(back))
+		require.True(t, check(7, true, key, "").Sandbox)
+		_, err = StripeByRevision(ctx, pool, secret, 6)
+		require.NoError(t, err)
+		live.Revision, live.APIKey, live.WebhookSecret = 7, nil, nil
+		require.NoError(t, save(live))
+		require.False(t, check(8, true, liveKey, liveEndpoint).Sandbox)
 	})
 }

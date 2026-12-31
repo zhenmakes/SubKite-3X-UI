@@ -31,6 +31,8 @@ test('管理员独立配置 Stripe，切换时清空表单，轮换凭证需处�
     if (path !== '/api/admin/payments/stripe') return json([])
     if (req.method() === 'POST') {
       const body = req.postDataJSON() as Model['UpdateStripeSettings']
+      expect(body.sandbox).toBe(true)
+      expect(body.confirmLive).toBeUndefined()
       expect(body.revision).toBe(saved.revision)
       expect(body.reason).toBe('验收测试渠道')
       if (++posts === 1) {
@@ -48,19 +50,20 @@ test('管理员独立配置 Stripe，切换时清空表单，轮换凭证需处�
   await page.goto(adminURL + '/admin?view=orders')
   await goToAdminView(page, '支付渠道', true)
   const channel = (name: string) => page.getByRole('button', {name, exact: true})
-  const form = page.getByRole('form', {name: 'Stripe 沙箱配置'})
+  const form = page.getByRole('form', {name: 'Stripe 配置'})
+  const enabled = form.getByRole('switch', {name: '启用渠道'})
   const key = form.getByLabel('测试 API 密钥')
   const secret = form.getByLabel('Webhook 签名密钥')
   const reason = form.getByLabel('操作原因')
   const save = form.getByRole('button', {name: '保存配置'})
-  await channel('Stripe 沙箱').press('Enter')
+  await channel('Stripe').press('Enter')
   await expect(form.getByLabel('Webhook 地址', {exact: true})).toHaveValue(saved.webhookUrl)
   await key.fill(apiKey)
-  await channel('支付宝沙箱').click()
-  await expect(page.getByRole('form', {name: '支付宝沙箱配置'})).toBeVisible()
-  await channel('Stripe 沙箱').click()
+  await channel('支付宝').click()
+  await expect(page.getByRole('form', {name: '支付宝配置'})).toBeVisible()
+  await channel('Stripe').click()
   await expect(key).toHaveValue('')
-  await form.getByRole('switch').press('Space')
+  await enabled.press('Space')
   await reason.fill('验收测试渠道')
   await save.click()
   await expect(form.getByText('请填写 Stripe 测试 API 密钥')).toBeVisible()
@@ -87,13 +90,68 @@ test('管理员独立配置 Stripe，切换时清空表单，轮换凭证需处�
   await form.getByLabel('移除原 Webhook 密钥').check()
   await save.click()
   await expect(form.getByText('Stripe 配置已保存')).toBeVisible()
-  await form.getByRole('switch').uncheck()
+  await enabled.uncheck()
   await reason.fill('验收测试渠道')
   await save.click()
   await expect(save).toBeDisabled()
   await form.getByRole('button', {name: '重新载入'}).click()
   await expect(reason).toHaveValue('')
   expect(posts).toBe(3)
+})
+
+test('Stripe 按环境复用已保存的凭据，切换环境清空输入并要求重新确认收款', async ({page}) => {
+  let saved: Model['StripeSettings'] = {
+    revision: 2, enabled: true, sandbox: true, hasKey: true, hasWebhookSecret: false,
+    alternate: {hasKey: true, hasWebhookSecret: true},
+    returnUrl: 'https://example.test/orders?stripe=return', webhookUrl: 'https://example.test/api/payments/stripe/webhook',
+  }
+  let posts = 0
+  await page.route(adminURL + '/api/**', route => {
+    const req = route.request()
+    const path = new URL(req.url()).pathname
+    const json = (data: unknown) => route.fulfill({json: data})
+    if (path === '/api/setup') return json({initialized: true})
+    if (path === '/api/me') return json({id: 'staff', role: 'admin', email: 'staff@example.test'})
+    if (path === '/api/site') return json({siteName: 'SubKite'})
+    if (path !== '/api/admin/payments/stripe') return json([])
+    if (req.method() === 'POST') {
+      posts++
+      expect(req.postDataJSON()).toEqual({enabled: true, sandbox: false, revision: 2, confirmLive: true, reason: '验证配置切换'})
+      saved = {...saved, sandbox: false, revision: 3, hasWebhookSecret: true, alternate: {hasKey: true, hasWebhookSecret: false}}
+    }
+    return json(saved)
+  })
+  await page.goto(adminURL + '/admin?view=payments')
+  await page.getByRole('button', {name: 'Stripe', exact: true}).click()
+  const form = page.getByRole('form', {name: 'Stripe 配置'})
+  const confirm = form.getByRole('checkbox', {name: /确认启用真实收款/})
+  const mode = form.getByRole('switch', {name: '使用沙箱'})
+  const save = form.getByRole('button', {name: '保存配置'})
+  await form.getByLabel('测试 API 密钥').fill('discard-on-switch')
+  await form.getByLabel('Webhook 签名密钥').fill('discard-on-switch')
+  await mode.press('Space')
+  await expect(form.getByLabel('生产 API 密钥')).toHaveValue('')
+  await expect(form.getByLabel('Webhook 签名密钥')).toHaveValue('')
+  await expect(form.getByText('已配置', {exact: true})).toBeVisible()
+  await confirm.check()
+  await mode.check()
+  await expect(form.getByText('可选', {exact: true})).toBeVisible()
+  await mode.uncheck()
+  await expect(confirm).not.toBeChecked()
+  await form.getByLabel('操作原因').fill('验证配置切换')
+  await save.click()
+  await expect(form.getByText('请确认启用真实收款')).toBeVisible()
+  expect(posts).toBe(0)
+  for (const width of [320, 390, 880, 1440]) {
+    await page.setViewportSize({width, height: 780})
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+  }
+  await confirm.press('Space')
+  await save.click()
+  await expect(form.getByText('生产 · 已启用')).toBeVisible()
+  await expect(mode).not.toBeChecked()
+  await expect(confirm).toHaveCount(0)
+  expect(posts).toBe(1)
 })
 
 test('仅跳转到 Stripe 托管收银台，回跳丢弃不可信字段，停用后仍按原单查账', async ({page}) => {
@@ -109,7 +167,10 @@ test('仅跳转到 Stripe 托管收银台，回跳丢弃不可信字段，停用
   let stripe = true
   let alipay = false
   await page.addInitScript(() => localStorage.setItem('subkite.theme', 'light'))
-  await page.route('https://**', route => route.request().url() === gateway ? route.fulfill({body: 'test'}) : route.abort())
+  // An absolute URL glob can normalize its hostname and miss nested paths.
+  // Intercept the entire scheme, then prove navigation used our local fixture.
+  await page.route(/^https:/, route => route.request().url() === gateway
+    ? route.fulfill({contentType: 'text/html', body: '<p>Local Stripe fixture</p>'}) : route.abort())
   await page.route(userURL + '/api/**', route => {
     const req = route.request()
     const url = new URL(req.url())
@@ -154,6 +215,7 @@ test('仅跳转到 Stripe 托管收银台，回跳丢弃不可信字段，停用
   await expect(other).toHaveCount(0)
   await pay.click()
   await expect(page).toHaveURL(gateway + '#test')
+  await expect(page.getByText('Local Stripe fixture')).toBeVisible()
   stripe = false
   await page.setViewportSize({width: 320, height: 680})
   await page.goto(returning)
@@ -170,4 +232,44 @@ test('仅跳转到 Stripe 托管收银台，回跳丢弃不可信字段，停用
   await expect(dialog).toContainText('已交付')
   expect(checks).toBe(2)
   expect(attempts).toBe(2)
+})
+
+test('正式支付确认前不发请求，响应环境错配时拒绝跳转', async ({page}) => {
+  const order: Order = {
+    id: 'live-check', kind: 'purchase', planName: '示例套餐', amountMinor: '1250', currency: 'CNY',
+    createdAt: '2026-01-01T00:00:00Z', payBefore: '2099-01-01T00:00:00Z', status: 'pending',
+    subscriptionId: '', reviewPending: 0, reviewReturned: 0, lines: [],
+  }
+  const attempts: string[] = []
+  await page.route(/^https:/, route => route.abort())
+  await page.route(userURL + '/api/**', route => {
+    const url = new URL(route.request().url())
+    const json = (data: unknown) => route.fulfill({json: data})
+    if (url.pathname === '/api/site') return json({siteName: 'SubKite', stripeLive: true, alipayLive: true})
+    if (url.pathname === '/api/me') return json({id: 'member', role: 'user', email: 'member@example.test'})
+    if (url.pathname === '/api/orders') return json([order])
+    if (url.pathname === '/api/orders/' + order.id) return json(order)
+    if (url.pathname.endsWith('/events')) return json({items: [], nextBefore: ''})
+    if (url.pathname.endsWith('/checkout')) {
+      attempts.push(url.search)
+      return json({method: 'stripe', live: false, expiresAt: order.payBefore,
+        url: 'https://checkout.stripe.com/c/pay/cs_test_example'})
+    }
+    return json({unreadCount: 0})
+  })
+  await page.setViewportSize({width: 360, height: 760})
+  await page.goto('/orders')
+  await page.getByRole('button', {name: '详情', exact: true}).click()
+  const dialog = page.getByRole('dialog')
+  await dialog.getByRole('button', {name: '扫码支付'}).click()
+  await expect(dialog).toContainText('确认正式支付')
+  await expect(dialog).toContainText('真实扣款')
+  await dialog.getByRole('button', {name: '返回订单'}).click()
+  await dialog.getByRole('button', {name: 'Stripe 正式支付'}).click()
+  await expect(dialog).toContainText('¥12.50')
+  expect(attempts).toEqual([])
+  await dialog.getByRole('button', {name: '继续正式支付'}).click()
+  await expect(dialog).toContainText('支付信息异常')
+  expect(attempts).toEqual(['?method=stripe&live=true'])
+  await expect(page).toHaveURL(userURL + '/orders')
 })

@@ -25,6 +25,8 @@ test('管理员可配置和停用沙箱，保存后清空密钥，版本冲突�
     if (path !== '/api/admin/payments/alipay') return json([])
     if (request.method() === 'POST') {
       const body = request.postDataJSON() as Model['UpdateAlipaySettings']
+      expect(body.sandbox).toBe(true)
+      expect(body.confirmLive).toBeUndefined()
       expect(body.revision).toBe(saved.revision)
       expect(body.reason).toBe('验收沙箱配置')
       if (++posts === 1) {
@@ -44,6 +46,7 @@ test('管理员可配置和停用沙箱，保存后清空密钥，版本冲突�
   const input = (name: string) => page.getByLabel(name, {exact: true})
   const save = page.getByRole('button', {name: '保存配置'})
   await expect(page.getByText(/请勿上传生产密钥/)).toBeVisible()
+  await expect(input('使用沙箱')).toBeChecked()
   await expect(input('启用渠道')).not.toBeChecked()
   await expect(input('异步通知地址')).toHaveValue(saved.notifyUrl)
   await expect(input('支付返回地址')).toHaveValue(saved.returnUrl)
@@ -61,6 +64,29 @@ test('管理员可配置和停用沙箱，保存后清空密钥，版本冲突�
   await expect(input('应用私钥')).toHaveValue('')
   await expect(input('支付宝公钥')).toHaveValue('')
   await expect(input('操作原因')).toHaveValue('')
+  await input('应用私钥').fill('unsaved-sandbox-key')
+  await input('操作原因').fill('未保存的内容')
+  await input('使用沙箱').press('Space')
+  await expect(input('启用渠道')).toBeChecked()
+  await expect(page.getByText(/启用后将真实收款/)).toBeVisible()
+  await expect(input('应用私钥')).toHaveValue('')
+  await expect(input('操作原因')).toHaveValue('')
+  await expect(input('APP ID')).toHaveValue('')
+  await expect(input('卖家 UID')).toHaveValue('')
+  await input('APP ID').fill('111')
+  await input('卖家 UID').fill('222')
+  await input('应用私钥').fill('new-private')
+  await input('支付宝公钥').fill('new-public')
+  await input('操作原因').fill('验证生产配置')
+  await save.click()
+  await expect(page.getByText('请确认启用真实收款')).toBeVisible()
+  expect(posts).toBe(1)
+  await input('使用沙箱').check()
+  await expect(input('APP ID')).toHaveValue('123')
+  await expect(input('卖家 UID')).toHaveValue('456')
+  await expect(input('支付宝公钥')).toHaveValue('')
+  await expect(input('应用私钥')).toHaveValue('')
+  await expect(save).toBeDisabled()
   for (const width of [320, 390, 881, 1440]) {
     await page.setViewportSize({width, height: 800})
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
@@ -93,7 +119,8 @@ test('沙箱收银台跳转后仅按服务端状态展示，停用后可查单�
   const returning = '/orders?alipay=return&order=' + order.id + '&trade_status=TRADE_SUCCESS&total_amount=999999'
   let checks = 0
   await page.addInitScript(() => localStorage.setItem('subkite.theme', 'light'))
-  await page.route(gateway, route => route.fulfill({body: 'sandbox'}))
+  await page.route(/^https:/, route => route.request().url() === gateway
+      ? route.fulfill({contentType: 'text/html', body: '<p>Local Alipay fixture</p>'}) : route.abort())
   await page.route(userURL + '/api/**', route => {
     const request = route.request()
     const path = new URL(request.url()).pathname
@@ -128,6 +155,7 @@ test('沙箱收银台跳转后仅按服务端状态展示，停用后可查单�
   await button('提交订单').click()
   await button('电脑网站支付').click()
   await expect(page).toHaveURL(gateway)
+  await expect(page.getByText('Local Alipay fixture')).toBeVisible()
   await page.setViewportSize({width: 320, height: 680})
   await page.goto(userURL + returning)
   await expect(page).toHaveURL(userURL + '/orders')
@@ -166,7 +194,8 @@ for (const mode of ['wap', 'qr'] as const) {
     let checks = 0
     let leaked = false
     page.on('request', req => { if (req.url().includes('example.test/qr')) leaked = true })
-    await page.route(gateway, route => route.fulfill({body: 'sandbox'}))
+    await page.route(/^https:/, route => route.request().url() === gateway
+      ? route.fulfill({contentType: 'text/html', body: '<p>Local Alipay fixture</p>'}) : route.abort())
     await page.route(userURL + '/api/**', route => {
       const request = route.request()
       const url = new URL(request.url())
@@ -223,6 +252,7 @@ for (const mode of ['wap', 'qr'] as const) {
       await expect(code).toHaveCount(0)
       await button('手机网站支付').click()
       await expect(page).toHaveURL(gateway)
+      await expect(page.getByText('Local Alipay fixture')).toBeVisible()
       expect(choices).toEqual(['qr', 'qr', 'wap'])
       expect(checks).toBe(0)
     } else {

@@ -42,6 +42,7 @@ type stripeGateway struct {
 	t                            *testing.T
 	pool                         *db.DB
 	key, secret, session, intent string
+	live                         bool
 	steps                        chan stripeStep
 }
 
@@ -129,15 +130,15 @@ func (g *stripeGateway) sessionBody(o contract.Order, status, payment string) st
 	if status == "complete" {
 		intent = strconv.Quote(g.intent)
 	}
-	return fmt.Sprintf(`{"object":"checkout.session","id":%q,"livemode":false,"mode":"payment",
+	return fmt.Sprintf(`{"object":"checkout.session","id":%q,"livemode":%t,"mode":"payment",
 		"client_reference_id":%q,"currency":"cny","amount_total":%s,"expires_at":%d,
 		"url":"https://checkout.stripe.com/c/pay/%s","status":%q,"payment_status":%q,"payment_intent":%s}`,
-		g.session, o.ID, o.AmountMinor, deadline.Unix(), g.session, status, payment, intent)
+		g.session, g.live, o.ID, o.AmountMinor, deadline.Unix(), g.session, status, payment, intent)
 }
 
 func (g *stripeGateway) event(kind, session string) *sdk.SignedPayload {
 	body := fmt.Sprintf(`{"object":"event","id":"evt_%s","type":"checkout.session.%s","api_version":%q,
-		"livemode":false,"created":%d,"data":{"object":%s}}`, rand.Text(), kind, sdk.APIVersion, time.Now().Unix(), session)
+		"livemode":%t,"created":%d,"data":{"object":%s}}`, rand.Text(), kind, sdk.APIVersion, g.live, time.Now().Unix(), session)
 	return sdk.GenerateTestSignedPayload(&sdk.UnsignedPayload{Payload: []byte(body), Secret: g.secret, Timestamp: time.Now()})
 }
 

@@ -101,17 +101,27 @@ SMTP 模式支持 `starttls` 和 `tls`。保存只校验配置，不执行连接
 
 套餐写入接口接受按展示顺序排列的 `lineCodes`，需包含 1 至 16 个不重复的代码。编辑时省略该字段会保留既有选择。旧客户端创建套餐时省略该字段会尝试使用初始线路。线路变更会递增关联套餐的修订号。收到 409 后请重新读取目录并核对变更。公开套餐仅返回线路名称，用户订单和订阅只返回下单时保存的线路代码、名称和当前交付进度。
 
-## 支付宝沙箱
+## 支付环境
+
+管理端 `GET /api/admin/payments/{alipay|stripe}` 返回当前配置版本、渠道开关 `enabled` 和环境开关 `sandbox`。若另一个环境已有凭据，`alternate` 返回其非敏感摘要。POST 保存时提交原版本号、开关和原因。省略密钥只复用该环境的历史配置。启用正式支付还须提交 `confirmLive=true`。旧客户端省略 `sandbox` 时只允许继续使用沙箱。
+
+用户端 `GET /api/site` 通过 `alipaySandbox`、`alipayLive`、`stripeSandbox`、`stripeLive` 标明可用入口。每个渠道只能启用一种环境。订单 `alipayAttempt` 或 `stripeAttempt` 标记已发起交易，`paymentLive` 为真表示正式付款。续费和加购的 `targetLive` 表示原订阅要求的支付环境。
+
+`POST /api/orders/{id}/checkout` 使用 `method=desktop|wap|qr|stripe`。只有付款人确认后才附加 `live=true`。省略时只能发起沙箱付款。环境不符返回 409，重复或无效参数返回 400。正式收银台响应带 `live=true`。查单和验签按原始配置版本处理，不使用浏览器回跳参数。
+
+Stripe 使用 `GET` 和 `POST /api/admin/payments/stripe`。生产环境要求对应的 Webhook 签名密钥。用户端 `POST /api/payments/stripe/webhook` 接收原始 JSON 请求体和签名头，处理细节见[部署指南](../deploy/README.md#可选的-stripe-webhook)。
+
+## 支付宝
 
 | 入口 | 操作 | 结果 |
 | --- | --- | --- |
 | 管理端 | `GET /api/admin/payments/alipay` | 返回配置版本、开关、应用和商户编号、是否已配置密钥以及通知和返回地址 |
 | 管理端 | `POST /api/admin/payments/alipay` | 管理员提交当前版本、开关、应用和商户编号及原因。两个密钥同时提交或一起省略，不回显。配置版本冲突返回 409 |
-| 用户端 | `POST /api/orders/{id}/checkout` | 仅限本人符合条件的订单，无请求体。按快照签名并返回沙箱收银台 URL。重复请求沿用商户订单号。配置已更新时先核对原交易 |
+| 用户端 | `POST /api/orders/{id}/checkout` | 仅限本人符合条件的订单，无请求体。按快照签名并返回对应环境的收银台 URL 或二维码。重复请求沿用商户订单号。配置已更新时先核对原交易 |
 | 用户端 | `POST /api/orders/{id}/check-payment` | 按原配置查询本人发起的交易，无请求体。返回订单，未确认返回 409，5 秒内重复请求返回 429，暂时无法核实返回 502 |
 | 用户端 | `POST /api/payments/alipay/notify` | 只接收支付宝签名表单，独立于 OpenAPI 的网站 JSON 接口。无需浏览器登录或 AJAX 请求头 |
 
-`GET /api/site` 的 `alipaySandbox=true` 表示允许发起沙箱支付。订单的 `alipayAttempt=true` 表示已签发过跳转地址，不能作为付款成功依据。关闭后仍可查询已有交易。
+`GET /api/site` 的 `alipaySandbox=true` 表示允许发起沙箱支付。订单的 `alipayAttempt=true` 表示已绑定支付宝交易，不能作为付款成功依据。关闭后仍可查询已有交易。
 
 异步通知使用 `application/x-www-form-urlencoded`，不接受 URL 查询参数。PayKoi 核对 RSA2 签名、应用和卖家，订单服务核对交易归属和金额。已处理、重复或验签通过的非付款状态返回纯文本 `success`。签名错误、未知交易或处理异常返回 `failure`。浏览器回跳参数不参与入账。
 
@@ -126,7 +136,7 @@ SMTP 模式支持 `starttls` 和 `tls`。保存只校验配置，不执行连接
 ```
 
 - `reason` 去除首尾空白后须为 2 至 300 字。接收账号、套餐、期限和额度由服务端从订单快照读取。客服和用户不能执行此操作。
-- 只允许未过期且未发起支付的 `pending` 订单。已发起沙箱支付、已取消、已赠送或已处理订单返回 409。续费与加购锁定原订阅并检查状态，不能改变交付方式。
+- 只允许未过期且未发起支付的 `pending` 订单。已发起支付、已取消、已赠送或已处理订单返回 409。续费与加购锁定原订阅并检查状态，不能改变交付方式。
 - 成功返回 `Order`，通常处于 `processing`。审计、通知与进度均记录 `order.granted`，操作原因仅向管理端审计开放。重复操作不会再次发放。
 - `gifted=true` 表示管理员免费赠送，`amountMinor` 保留原价。历史模拟记录带 `legacyPayment=true`。两者均不计入实收。
 

@@ -85,10 +85,10 @@ paths:
       operationId: GetAlipaySettings
       security:
         - adminSession: []
-      summary: 查看支付宝沙箱配置和回调地址，不返回密钥
+      summary: 查看支付宝渠道配置和回调地址，不返回密钥
       responses:
         '200':
-          description: 当前沙箱配置
+          description: 当前渠道配置
           content:
             application/json:
               schema:
@@ -99,7 +99,7 @@ paths:
       operationId: UpdateAlipaySettings
       security:
         - adminSession: []
-      summary: 保存支付宝沙箱配置，停用后保留已有交易的查单和回调能力
+      summary: 保存支付宝渠道配置，停用后保留已有交易的查单和回调能力
       requestBody:
         required: true
         content:
@@ -108,7 +108,7 @@ paths:
               $ref: '#/components/schemas/UpdateAlipaySettings'
       responses:
         '200':
-          description: 已保存的沙箱配置
+          description: 已保存的渠道配置
           content:
             application/json:
               schema:
@@ -121,10 +121,10 @@ paths:
       operationId: GetStripeSettings
       security:
         - adminSession: []
-      summary: 查看Stripe 测试配置和回调地址，不返回密钥
+      summary: 查看 Stripe 渠道配置和回调地址，不返回密钥
       responses:
         '200':
-          description: 当前沙箱配置
+          description: 当前渠道配置
           content:
             application/json:
               schema:
@@ -135,7 +135,7 @@ paths:
       operationId: UpdateStripeSettings
       security:
         - adminSession: []
-      summary: 保存Stripe 测试配置，停用后保留已有交易的查单和回调能力
+      summary: 保存 Stripe 渠道配置，停用后保留已有交易的查单和回调能力
       requestBody:
         required: true
         content:
@@ -144,7 +144,7 @@ paths:
               $ref: '#/components/schemas/UpdateStripeSettings'
       responses:
         '200':
-          description: 已保存的沙箱配置
+          description: 已保存的渠道配置
           content:
             application/json:
               schema:
@@ -731,7 +731,7 @@ paths:
     x-portal: user
     post:
       operationId: CheckoutOrder
-      summary: 按本人订单的价格快照发起支付宝沙箱或 Stripe 测试付款
+      summary: 按本人订单的价格快照发起支付宝或 Stripe 付款
       parameters:
         - $ref: '#/components/parameters/ResourceID'
         - name: method
@@ -739,6 +739,10 @@ paths:
           description: 省略使用支付宝电脑网站支付。首次发起后绑定对应支付渠道。
           schema:
             $ref: '#/components/schemas/CheckoutMethod'
+        - name: live
+          in: query
+          description: 仅当用户确认正式付款时传 true，须与服务端渠道环境一致。省略只能请求沙箱。
+          schema: {type: boolean}
       responses:
         '200':
           description: 网站支付返回 url，扫码支付返回 qrCode 和 expiresAt。仅供当前收银台使用，需另行核对到账。
@@ -752,7 +756,7 @@ paths:
     x-portal: user
     post:
       operationId: CheckOrderPayment
-      summary: 按订单绑定的渠道核实已发起的测试付款
+      summary: 按订单绑定的渠道核实已发起的付款
       parameters:
         - $ref: '#/components/parameters/ResourceID'
       responses:
@@ -1630,22 +1634,38 @@ components:
         reason: {type: string, minLength: 2, maxLength: 300}
     CheckoutMethod:
       type: string
-      description: desktop、wap 和 qr 为支付宝沙箱入口，stripe 为 Stripe 托管收银台
+      description: desktop、wap 和 qr 为支付宝入口，stripe 为 Stripe 托管收银台
       enum: [desktop, wap, qr, stripe]
     Checkout:
       type: object
       required: [method]
       properties:
         method: {$ref: '#/components/schemas/CheckoutMethod'}
+        live: {type: boolean, description: true 表示正式收银台，须与请求一致}
         url: {type: string, description: 网站支付或 Stripe 收银台跳转地址}
         qrCode: {type: string, x-go-name: QRCode, description: 仅扫码支付返回，原样在本地编码为二维码}
         expiresAt: {type: string, format: date-time, description: 本次收银台最晚有效时间}
+    AlipayCredentialSummary:
+      type: object
+      required: [appId, sellerId, hasKeys]
+      properties:
+        appId: {type: string}
+        sellerId: {type: string}
+        hasKeys: {type: boolean}
+    StripeCredentialSummary:
+      type: object
+      required: [hasKey, hasWebhookSecret]
+      properties:
+        hasKey: {type: boolean}
+        hasWebhookSecret: {type: boolean}
     AlipaySettings:
       type: object
       required: [revision, enabled, appId, sellerId, hasKeys, notifyUrl, returnUrl]
       properties:
         revision: {type: integer, minimum: 1}
         enabled: {type: boolean}
+        sandbox: {type: boolean, description: 使用沙箱。旧客户端省略时仅允许继续使用沙箱。}
+        alternate: {$ref: '#/components/schemas/AlipayCredentialSummary'}
         appId: {type: string}
         sellerId: {type: string}
         hasKeys: {type: boolean}
@@ -1658,10 +1678,12 @@ components:
       properties:
         revision: {type: integer, minimum: 1}
         enabled: {type: boolean}
+        sandbox: {type: boolean, description: 使用沙箱。旧客户端省略时仅允许继续使用沙箱。}
+        confirmLive: {type: boolean, description: 启用正式收款时须显式确认为 true}
         appId: {type: string, maxLength: 32}
         sellerId: {type: string, maxLength: 32}
-        privateKey: {type: string, writeOnly: true, description: 沙箱应用私钥，和支付宝公钥一起更换}
-        alipayPublicKey: {type: string, writeOnly: true, description: 沙箱支付宝公钥，和应用私钥一起更换}
+        privateKey: {type: string, writeOnly: true, description: 当前环境的应用私钥，和支付宝公钥一起更换}
+        alipayPublicKey: {type: string, writeOnly: true, description: 当前环境的支付宝公钥，和应用私钥一起更换}
         reason: {type: string, minLength: 2, maxLength: 300}
     StripeSettings:
       type: object
@@ -1669,6 +1691,8 @@ components:
       properties:
         revision: {type: integer, minimum: 1}
         enabled: {type: boolean}
+        sandbox: {type: boolean, description: 使用沙箱。旧客户端省略时仅允许继续使用沙箱。}
+        alternate: {$ref: '#/components/schemas/StripeCredentialSummary'}
         hasKey: {type: boolean}
         hasWebhookSecret: {type: boolean}
         webhookUrl: {type: string}
@@ -1680,14 +1704,18 @@ components:
       properties:
         revision: {type: integer, minimum: 1}
         enabled: {type: boolean}
-        apiKey: {type: string, writeOnly: true, maxLength: 512, description: 只接受测试密钥，省略保留}
-        webhookSecret: {type: string, writeOnly: true, maxLength: 512, description: 测试端点签名密钥，省略保留，空字符串清除}
+        sandbox: {type: boolean, description: 使用沙箱。旧客户端省略时仅允许继续使用沙箱。}
+        confirmLive: {type: boolean, description: 启用正式收款时须显式确认为 true}
+        apiKey: {type: string, writeOnly: true, maxLength: 512, description: 须与所选环境匹配，省略时保留该环境已有密钥}
+        webhookSecret: {type: string, writeOnly: true, maxLength: 512, description: 当前环境的端点签名密钥，省略保留，空字符串清除}
         reason: {type: string, minLength: 2, maxLength: 300}
     SiteSettings:
       type: object
       required: [siteName, logoUrl, registrationEnabled, orderingPaused]
       properties:
         siteName: {type: string, minLength: 1, maxLength: 48}
+        alipayLive: {type: boolean, description: 当前允许支付宝正式付款}
+        stripeLive: {type: boolean, description: 当前允许 Stripe 正式付款}
         alipaySandbox: {type: boolean, description: 当前允许支付宝沙箱付款，仅供测试}
         stripeSandbox: {type: boolean, description: 当前允许 Stripe 测试付款}
         logoUrl: {type: string, maxLength: 1024, description: 'HTTPS 地址或以 / 开头的站内路径，留空使用默认图标'}
@@ -2130,6 +2158,8 @@ components:
         id: {type: string}
         orderId: {type: string}
         legacyPayment: {type: boolean, description: 旧版模拟回执，不涉及真实资金}
+        alipayLive: {type: boolean, description: 支付宝正式回执}
+        stripeLive: {type: boolean, description: Stripe 正式回执}
         alipaySandbox: {type: boolean, description: 支付宝沙箱回执，不计入实收}
         stripeSandbox: {type: boolean, description: Stripe 测试回执，不计入实收}
         planName: {type: string}
@@ -2204,8 +2234,10 @@ components:
         ownerId: {type: string, description: 仅管理员订单列表提供的接收用户编号}
         gifted: {type: boolean, description: 由管理员赠送，amountMinor 是原价，实收为零}
         legacyPayment: {type: boolean, description: 旧版模拟支付记录，不计收入}
-        alipayAttempt: {type: boolean, description: 已在支付宝沙箱发起支付，不计入实收}
-        stripeAttempt: {type: boolean, description: 已在 Stripe 测试环境发起支付，不计入实收}
+        alipayAttempt: {type: boolean, description: 已通过支付宝发起支付}
+        stripeAttempt: {type: boolean, description: 已通过 Stripe 发起支付}
+        paymentLive: {type: boolean, description: 已绑定正式支付，历史尝试省略表示沙箱}
+        targetLive: {type: boolean, description: 续费或加量时沿用原订阅购买环境，省略表示未限定}
         xuiTestPanel: {type: string, description: 仅管理员订单列表提示符合测试交付条件的面板显示名}
         id:
           type: string

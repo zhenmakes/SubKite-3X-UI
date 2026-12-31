@@ -26,21 +26,30 @@ func (a *API) GetSite(w http.ResponseWriter, r *http.Request) {
 	out := contract.SiteSettings{
 		SiteName: site.SiteName, LogoURL: site.LogoUrl, RegistrationEnabled: site.RegistrationEnabled, OrderingPaused: site.OrderingPaused,
 	}
-	enabled, err := payments.Enabled(r.Context(), a.pool)
+	notify, _ := a.orders.PaymentURLs()
+	alipay, err := payments.Latest(r.Context(), a.pool)
 	if err != nil {
 		fail(w, err)
 		return
 	}
-	if enabled {
-		out.AlipaySandbox = &enabled
+	if alipay.Enabled {
+		if alipay.Sandbox {
+			out.AlipaySandbox = new(true)
+		} else if payments.ValidLiveURL(notify) {
+			out.AlipayLive = new(true)
+		}
 	}
-	stripe, err := payments.StripeEnabled(r.Context(), a.pool)
+	stripe, err := payments.StripeLatest(r.Context(), a.pool)
 	if err != nil {
 		fail(w, err)
 		return
 	}
-	if stripe {
-		out.StripeSandbox = &stripe
+	if stripe.Enabled {
+		if stripe.Sandbox {
+			out.StripeSandbox = new(true)
+		} else if payments.ValidLiveURL(notify) {
+			out.StripeLive = new(true)
+		}
 	}
 	ready, err := a.auth.Initialized(r.Context())
 	if !ready {

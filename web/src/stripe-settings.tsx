@@ -9,7 +9,8 @@ import { useForm, useWatch } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
 import { Check, Copy, CreditCard, RefreshCw, Webhook } from 'lucide-react'
 import { operations, query, SettingsConflict, useStripeSettings, type Model, type User } from './api/admin'
-import { stripeDefaults, stripeInput, type StripeForm } from './stripe-input'
+import { stripeAccount, stripeDefaults, stripeInput, type StripeForm } from './stripe-input'
+import { PaymentEnvironment } from './payment-environment'
 import { Button, Failure, Loader, Notice } from './ui'
 
 type Saved = Model['StripeSettings']
@@ -34,9 +35,10 @@ function StripeEditor({user, current, loading, reload}: {
       resolver: zodResolver(stripeInput(saved)),
       defaultValues: stripeDefaults(saved),
     })
-  const remove = useWatch({control, name: 'removeWebhook'})
+  const [sandbox, enabled, remove] = useWatch({control, name: ['sandbox', 'enabled', 'removeWebhook']})
+  const account = stripeAccount(saved, sandbox)
   const stale = conflict || current.revision !== saved.revision
-  const changed = Object.keys(dirtyFields).some(key => key !== 'reason')
+  const changed = Object.keys(dirtyFields).some(key => key !== 'reason' && key !== 'confirmLive')
   const restore = (next: Saved) => {
     setSaved(next)
     reset(stripeDefaults(next))
@@ -48,6 +50,7 @@ function StripeEditor({user, current, loading, reload}: {
     // Never put the request body in React Query's mutation cache.
     resetField('apiKey')
     resetField('webhookSecret')
+    resetField('confirmLive')
     try {
       const next = await operations.updateStripe(body)
       const key = ['admin', user.id, 'stripe']
@@ -64,31 +67,34 @@ function StripeEditor({user, current, loading, reload}: {
         resetField('reason')
         setError('reason', {message: '操作原因中请勿填写密钥或密钥片段。'})
       }
-      else setError('root', {message: '未能保存 Stripe 配置。请检查设置后重新填写密钥并提交。'})
+      else setError('root', {message: '未能保存 Stripe 配置。请检查站点地址和支付环境，重新填写密钥后提交。'})
     }
   }, invalid => {
-    // Remove an accidentally pasted production key without hiding the error.
+    // Clear rejected credentials without hiding the error.
     if (invalid.apiKey) resetField('apiKey', {keepError: true})
     if (invalid.webhookSecret) resetField('webhookSecret', {keepError: true})
     if (invalid.reason?.message?.includes('密钥')) resetField('reason', {keepError: true})
   })
 
-  return <form aria-label="Stripe 沙箱配置" className="settings" onSubmit={submit} noValidate autoComplete="off"
+  return <form aria-label="Stripe 配置" className="settings" onSubmit={submit} noValidate autoComplete="off"
     aria-busy={isSubmitting} onChange={() => setSuccess(false)}>
-    <Notice warn>仅使用 Stripe 测试环境，不涉及真实资金。请勿上传生产密钥。</Notice>
+    <PaymentEnvironment saved={saved} sandbox={sandbox} disabled={isSubmitting}
+      onSwitch={mode => reset({...stripeDefaults(saved, mode), enabled}, {keepDefaultValues: true})}
+      enable={register('enabled', {onChange: () => {
+        resetField('confirmLive')
+        if (!sandbox) resetField('removeWebhook')
+      }})}
+      confirm={register('confirmLive')} needsConfirmation={!sandbox && enabled && changed} error={errors.confirmLive?.message}/>
     <fieldset disabled={isSubmitting} className="settings-grid">
       <section className="surface">
-        <header><CreditCard size={17} aria-hidden/><h2>Stripe 沙箱</h2>
-          <label className="settings-switch">启用渠道
-            <input role="switch" type="checkbox" {...register('enabled')} aria-describedby="stripe-help"/>
-          </label>
-        </header>
+        <header><CreditCard size={17} aria-hidden/><h2>Stripe 收银台</h2></header>
         <div className="settings-body">
-          <p id="stripe-help">使用 Stripe 托管收银台测试付款。启用后，新订单有效期为 60 分钟，首次发起支付至少需剩余 31 分钟。</p>
+          <p>启用后，新订单有效期为 60 分钟，首次发起支付至少需剩余 31 分钟。已有交易仍按原配置接收通知和查单。</p>
           <div className="field">
-            <label htmlFor="stripe-api-key">测试 API 密钥</label>
+            <label htmlFor="stripe-api-key">{sandbox ? '测试' : '生产'} API 密钥</label>
             <input id="stripe-api-key" {...register('apiKey')} type="password" autoComplete="new-password" spellCheck={false}
-              placeholder={saved.hasKey ? '已设置，留空保留' : '填写测试密钥'} aria-invalid={!!errors.apiKey}/>
+              placeholder={account.hasKey ? '已设置，留空保留' : sandbox ? 'rk_test_… 或 sk_test_…' : 'rk_live_… 或 sk_live_…'}
+              aria-invalid={!!errors.apiKey}/>
             {errors.apiKey && <small role="alert">{errors.apiKey.message}</small>}
           </div>
           <p>推荐使用限制性密钥，只授予创建和读取 Checkout 会话所需的权限。保存后不回显密钥。</p>
@@ -99,20 +105,22 @@ function StripeEditor({user, current, loading, reload}: {
       </section>
       <section className="surface">
         <header><Webhook size={17} aria-hidden/><h2>Webhook</h2>
-          <span className={'status ml-auto ' + (saved.hasWebhookSecret ? 'ok' : 'off')}>
-            {saved.hasWebhookSecret ? '已配置' : '可选'}
+          <span className={'status ml-auto ' + (account.hasWebhookSecret ? 'ok' : sandbox ? 'off' : 'attention')}>
+            {account.hasWebhookSecret ? '已配置' : sandbox ? '可选' : '启用时必填'}
           </span>
         </header>
         <div className="settings-body">
-          <p>需要自动接收付款通知时，在 Stripe 测试环境登记下方地址，填写该端点的签名密钥。未配置时，可在订单详情主动查单。</p>
+          <p>{sandbox ? '在 Stripe 测试环境登记下方地址并填写签名密钥。未配置时，可在订单详情主动查单。'
+            : '请在 Stripe 生产环境登记下方地址并填写该端点的签名密钥。请勿使用沙箱或 CLI 签名密钥。'}</p>
           <WebhookAddress key={saved.webhookUrl} url={saved.webhookUrl}/>
           <div className="field">
             <label htmlFor="stripe-secret">Webhook 签名密钥</label>
             <input id="stripe-secret" {...register('webhookSecret')} type="password" autoComplete="new-password" spellCheck={false}
-              disabled={remove} placeholder={saved.hasWebhookSecret ? '已设置，留空保留' : '选填'} aria-invalid={!!errors.webhookSecret}/>
+              disabled={remove} placeholder={account.hasWebhookSecret ? '已设置，留空保留' : sandbox ? '选填' : '启用时必填'}
+              aria-invalid={!!errors.webhookSecret}/>
             {errors.webhookSecret && <small role="alert">{errors.webhookSecret.message}</small>}
           </div>
-          {saved.hasWebhookSecret && <label className="clear-password">
+          {account.hasWebhookSecret && (sandbox || !enabled) && <label className="clear-password">
             <input type="checkbox" {...register('removeWebhook', {onChange: () => resetField('webhookSecret')})}/>
             移除原 Webhook 密钥
           </label>}

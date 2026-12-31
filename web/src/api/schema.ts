@@ -46,10 +46,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** 查看支付宝沙箱配置和回调地址，不返回密钥 */
+        /** 查看支付宝渠道配置和回调地址，不返回密钥 */
         get: operations["GetAlipaySettings"];
         put?: never;
-        /** 保存支付宝沙箱配置，停用后保留已有交易的查单和回调能力 */
+        /** 保存支付宝渠道配置，停用后保留已有交易的查单和回调能力 */
         post: operations["UpdateAlipaySettings"];
         delete?: never;
         options?: never;
@@ -64,10 +64,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** 查看Stripe 测试配置和回调地址，不返回密钥 */
+        /** 查看 Stripe 渠道配置和回调地址，不返回密钥 */
         get: operations["GetStripeSettings"];
         put?: never;
-        /** 保存Stripe 测试配置，停用后保留已有交易的查单和回调能力 */
+        /** 保存 Stripe 渠道配置，停用后保留已有交易的查单和回调能力 */
         post: operations["UpdateStripeSettings"];
         delete?: never;
         options?: never;
@@ -563,7 +563,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** 按本人订单的价格快照发起支付宝沙箱或 Stripe 测试付款 */
+        /** 按本人订单的价格快照发起支付宝或 Stripe 付款 */
         post: operations["CheckoutOrder"];
         delete?: never;
         options?: never;
@@ -580,7 +580,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** 按订单绑定的渠道核实已发起的测试付款 */
+        /** 按订单绑定的渠道核实已发起的付款 */
         post: operations["CheckOrderPayment"];
         delete?: never;
         options?: never;
@@ -1188,12 +1188,14 @@ export interface components {
             reason: string;
         };
         /**
-         * @description desktop、wap 和 qr 为支付宝沙箱入口，stripe 为 Stripe 托管收银台
+         * @description desktop、wap 和 qr 为支付宝入口，stripe 为 Stripe 托管收银台
          * @enum {string}
          */
         CheckoutMethod: "desktop" | "wap" | "qr" | "stripe";
         Checkout: {
             method: components["schemas"]["CheckoutMethod"];
+            /** @description true 表示正式收银台，须与请求一致 */
+            live?: boolean;
             /** @description 网站支付或 Stripe 收银台跳转地址 */
             url?: string;
             /** @description 仅扫码支付返回，原样在本地编码为二维码 */
@@ -1204,9 +1206,21 @@ export interface components {
              */
             expiresAt?: string;
         };
+        AlipayCredentialSummary: {
+            appId: string;
+            sellerId: string;
+            hasKeys: boolean;
+        };
+        StripeCredentialSummary: {
+            hasKey: boolean;
+            hasWebhookSecret: boolean;
+        };
         AlipaySettings: {
             revision: number;
             enabled: boolean;
+            /** @description 使用沙箱。旧客户端省略时仅允许继续使用沙箱。 */
+            sandbox?: boolean;
+            alternate?: components["schemas"]["AlipayCredentialSummary"];
             appId: string;
             sellerId: string;
             hasKeys: boolean;
@@ -1216,17 +1230,24 @@ export interface components {
         UpdateAlipaySettings: {
             revision: number;
             enabled: boolean;
+            /** @description 使用沙箱。旧客户端省略时仅允许继续使用沙箱。 */
+            sandbox?: boolean;
+            /** @description 启用正式收款时须显式确认为 true */
+            confirmLive?: boolean;
             appId: string;
             sellerId: string;
-            /** @description 沙箱应用私钥，和支付宝公钥一起更换 */
+            /** @description 当前环境的应用私钥，和支付宝公钥一起更换 */
             privateKey?: string;
-            /** @description 沙箱支付宝公钥，和应用私钥一起更换 */
+            /** @description 当前环境的支付宝公钥，和应用私钥一起更换 */
             alipayPublicKey?: string;
             reason: string;
         };
         StripeSettings: {
             revision: number;
             enabled: boolean;
+            /** @description 使用沙箱。旧客户端省略时仅允许继续使用沙箱。 */
+            sandbox?: boolean;
+            alternate?: components["schemas"]["StripeCredentialSummary"];
             hasKey: boolean;
             hasWebhookSecret: boolean;
             webhookUrl: string;
@@ -1235,14 +1256,22 @@ export interface components {
         UpdateStripeSettings: {
             revision: number;
             enabled: boolean;
-            /** @description 只接受测试密钥，省略保留 */
+            /** @description 使用沙箱。旧客户端省略时仅允许继续使用沙箱。 */
+            sandbox?: boolean;
+            /** @description 启用正式收款时须显式确认为 true */
+            confirmLive?: boolean;
+            /** @description 须与所选环境匹配，省略时保留该环境已有密钥 */
             apiKey?: string;
-            /** @description 测试端点签名密钥，省略保留，空字符串清除 */
+            /** @description 当前环境的端点签名密钥，省略保留，空字符串清除 */
             webhookSecret?: string;
             reason: string;
         };
         SiteSettings: {
             siteName: string;
+            /** @description 当前允许支付宝正式付款 */
+            alipayLive?: boolean;
+            /** @description 当前允许 Stripe 正式付款 */
+            stripeLive?: boolean;
             /** @description 当前允许支付宝沙箱付款，仅供测试 */
             alipaySandbox?: boolean;
             /** @description 当前允许 Stripe 测试付款 */
@@ -1528,6 +1557,10 @@ export interface components {
             orderId: string;
             /** @description 旧版模拟回执，不涉及真实资金 */
             legacyPayment?: boolean;
+            /** @description 支付宝正式回执 */
+            alipayLive?: boolean;
+            /** @description Stripe 正式回执 */
+            stripeLive?: boolean;
             /** @description 支付宝沙箱回执，不计入实收 */
             alipaySandbox?: boolean;
             /** @description Stripe 测试回执，不计入实收 */
@@ -1595,10 +1628,14 @@ export interface components {
             gifted?: boolean;
             /** @description 旧版模拟支付记录，不计收入 */
             legacyPayment?: boolean;
-            /** @description 已在支付宝沙箱发起支付，不计入实收 */
+            /** @description 已通过支付宝发起支付 */
             alipayAttempt?: boolean;
-            /** @description 已在 Stripe 测试环境发起支付，不计入实收 */
+            /** @description 已通过 Stripe 发起支付 */
             stripeAttempt?: boolean;
+            /** @description 已绑定正式支付，历史尝试省略表示沙箱 */
+            paymentLive?: boolean;
+            /** @description 续费或加量时沿用原订阅购买环境，省略表示未限定 */
+            targetLive?: boolean;
             /** @description 仅管理员订单列表提示符合测试交付条件的面板显示名 */
             xuiTestPanel?: string;
             id: string;
@@ -1875,7 +1912,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description 当前沙箱配置 */
+            /** @description 当前渠道配置 */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -1900,7 +1937,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description 已保存的沙箱配置 */
+            /** @description 已保存的渠道配置 */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -1921,7 +1958,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description 当前沙箱配置 */
+            /** @description 当前渠道配置 */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -1946,7 +1983,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description 已保存的沙箱配置 */
+            /** @description 已保存的渠道配置 */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -2627,6 +2664,8 @@ export interface operations {
             query?: {
                 /** @description 省略使用支付宝电脑网站支付。首次发起后绑定对应支付渠道。 */
                 method?: components["schemas"]["CheckoutMethod"];
+                /** @description 仅当用户确认正式付款时传 true，须与服务端渠道环境一致。省略只能请求沙箱。 */
+                live?: boolean;
             };
             header?: never;
             path: {

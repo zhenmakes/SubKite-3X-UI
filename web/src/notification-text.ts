@@ -27,7 +27,7 @@ const messages: Record<string, NoticeText> = {
     title: '管理员已赠送权益', detail: '本次赠送免费，可在订单详情中查看交付进度。', resource: 'order', tone: 'success',
   },
   'payment.applied': {
-    title: '测试付款已入账', detail: '沙箱和历史模拟订单均不涉及真实扣款。请在订单详情中查看交付进度。', resource: 'order', tone: 'success',
+    title: '付款已入账', detail: '请在订单详情中查看支付环境和交付进度。', resource: 'order', tone: 'success',
   },
   'payment.review': {
     title: '付款待核对', detail: '请保留订单号，联系管理员核对付款情况。', resource: 'order', tone: 'attention',

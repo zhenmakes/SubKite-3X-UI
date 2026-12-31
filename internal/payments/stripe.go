@@ -25,22 +25,32 @@ import (
 type StripeSettings struct {
 	Revision         int
 	Enabled          bool
+	Sandbox          bool
 	HasWebhookSecret bool
 	encrypted        []byte
 }
 
 func (s StripeSettings) HasKey() bool { return len(s.encrypted) != 0 }
 
-const selectStripeSettings = "SELECT revision,enabled,has_webhook,credentials FROM stripe_settings"
+const selectStripeSettings = "SELECT revision,enabled,sandbox,has_webhook,credentials FROM stripe_settings"
 
 func readStripe(row *sql.Row) (StripeSettings, error) {
 	var s StripeSettings
-	err := row.Scan(&s.Revision, &s.Enabled, &s.HasWebhookSecret, &s.encrypted)
+	err := row.Scan(&s.Revision, &s.Enabled, &s.Sandbox, &s.HasWebhookSecret, &s.encrypted)
 	return s, err
 }
 
 func StripeLatest(ctx context.Context, db store.DBTX) (StripeSettings, error) {
 	return readStripe(db.QueryRowContext(ctx, selectStripeSettings+" ORDER BY revision DESC LIMIT 1"))
+}
+
+func (s StripeSettings) Alternate(ctx context.Context, db store.DBTX) (StripeSettings, error) {
+	other, err := readStripe(db.QueryRowContext(ctx, selectStripeSettings+
+		" WHERE revision<$1 AND sandbox<>$2 ORDER BY revision DESC LIMIT 1", s.Revision, s.Sandbox))
+	if errors.Is(err, sql.ErrNoRows) {
+		return StripeSettings{Sandbox: !s.Sandbox}, nil
+	}
+	return other, err
 }
 
 func StripeEnabled(ctx context.Context, db store.DBTX) (bool, error) {
@@ -56,7 +66,7 @@ func StripeCurrent(ctx context.Context, db store.DBTX, secret []byte) (int, *str
 	if err != nil {
 		return 0, nil, err
 	}
-	client, err := s.client(secret)
+	client, err := s.Client(secret)
 	return s.Revision, client, err
 }
 
@@ -67,7 +77,7 @@ func StripeByRevision(ctx context.Context, db store.DBTX, secret []byte, revisio
 	if err != nil {
 		return nil, err
 	}
-	return s.client(secret)
+	return s.Client(secret)
 }
 
 type stripeKeys struct {
@@ -80,7 +90,7 @@ func (s StripeSettings) binding() []byte {
 
 func (s StripeSettings) open(secret []byte) (stripeKeys, error) {
 	var k stripeKeys
-	box, err := secretbox.New(secret, "stripe-sandbox")
+	box, err := secretbox.New(secret, credentialPurpose("stripe", s.Sandbox))
 	if err != nil {
 		return k, err
 	}
@@ -93,7 +103,7 @@ func (s StripeSettings) open(secret []byte) (stripeKeys, error) {
 	return k, err
 }
 
-func (s StripeSettings) client(secret []byte) (*stripe.Client, error) {
+func (s StripeSettings) Client(secret []byte) (*stripe.Client, error) {
 	if !s.Enabled {
 		return nil, ErrDisabled
 	}
@@ -101,11 +111,12 @@ func (s StripeSettings) client(secret []byte) (*stripe.Client, error) {
 	if err != nil {
 		return nil, err
 	}
-	return stripe.New(stripe.Config{APIKey: k.APIKey, WebhookSecret: k.WebhookSecret})
+	return stripe.New(stripe.Config{APIKey: k.APIKey, WebhookSecret: k.WebhookSecret, Live: !s.Sandbox})
 }
 
 var (
 	stripeTestKey     = regexp.MustCompile(`^[rs]k_test_[A-Za-z0-9_-]{12,}$`)
+	stripeLiveKey     = regexp.MustCompile(`^[rs]k_live_[A-Za-z0-9_-]{12,}$`)
 	stripeEndpointKey = regexp.MustCompile(`^whsec_[A-Za-z0-9_-]{12,}$`)
 	stripeKeyPrefix   = regexp.MustCompile(`(?i)[srp]k_(?:live|test)_|whsec_`)
 )
@@ -126,6 +137,9 @@ func (k stripeKeys) inReason(reason string) bool {
 func (s *StripeSettings) seal(secret []byte, old StripeSettings, body contract.UpdateStripeSettings) error {
 	var previous stripeKeys
 	if old.HasKey() {
+		if old.Sandbox != s.Sandbox {
+			return Invalid("请使用当前环境的 Stripe 密钥")
+		}
 		var err error
 		previous, err = old.open(secret)
 		if err != nil {
@@ -135,8 +149,8 @@ func (s *StripeSettings) seal(secret []byte, old StripeSettings, body contract.U
 	k := previous
 	if body.APIKey != nil {
 		k.APIKey = *body.APIKey
-		if len(k.APIKey) > 512 || !stripeTestKey.MatchString(k.APIKey) {
-			return Invalid("请填写有效的 Stripe 测试 API 密钥")
+		if len(k.APIKey) > 512 || (s.Sandbox && !stripeTestKey.MatchString(k.APIKey)) || (!s.Sandbox && !stripeLiveKey.MatchString(k.APIKey)) {
+			return Invalid("请填写与当前环境匹配的 Stripe API 密钥")
 		}
 		if old.HasWebhookSecret && body.WebhookSecret == nil {
 			return Invalid("更换 API 密钥时，请重新填写或明确移除 Webhook 签名密钥")
@@ -152,13 +166,16 @@ func (s *StripeSettings) seal(secret []byte, old StripeSettings, body contract.U
 		return Invalid("操作原因中请勿填写密钥")
 	}
 	s.HasWebhookSecret = k.WebhookSecret != ""
+	if s.Enabled && !s.Sandbox && !s.HasWebhookSecret {
+		return Invalid("启用 Stripe 正式支付需配置 Webhook 签名密钥")
+	}
 	if k.APIKey == "" {
 		if s.Enabled || s.HasWebhookSecret {
-			return Invalid("首次配置请填写 Stripe 测试 API 密钥")
+			return Invalid("首次配置请填写 Stripe API 密钥")
 		}
 		return nil
 	}
-	box, err := secretbox.New(secret, "stripe-sandbox")
+	box, err := secretbox.New(secret, credentialPurpose("stripe", s.Sandbox))
 	if err != nil {
 		return err
 	}
@@ -184,13 +201,32 @@ func SaveStripe(ctx context.Context, tx *sql.Tx, secret []byte, body contract.Up
 	if body.Revision != old.Revision {
 		return StripeSettings{}, ErrConflict
 	}
-	next := StripeSettings{Revision: old.Revision + 1, Enabled: body.Enabled}
+	sandbox, err := paymentEnvironment(old.Sandbox, body.Enabled, body.Sandbox, body.ConfirmLive)
+	if err != nil {
+		return StripeSettings{}, err
+	}
+	next := StripeSettings{Revision: old.Revision + 1, Enabled: body.Enabled, Sandbox: sandbox}
+	if old.Sandbox != sandbox {
+		if old.HasKey() {
+			previous, err := old.open(secret)
+			if err != nil {
+				return StripeSettings{}, err
+			}
+			if previous.inReason(body.Reason) {
+				return StripeSettings{}, Invalid("操作原因中请勿填写密钥")
+			}
+		}
+		old, err = old.Alternate(ctx, tx)
+		if err != nil {
+			return StripeSettings{}, err
+		}
+	}
 	if err := next.seal(secret, old, body); err != nil {
 		return StripeSettings{}, err
 	}
-	err = tx.QueryRowContext(ctx, `INSERT INTO stripe_settings(revision,enabled,has_webhook,credentials)
-		VALUES ($1,$2,$3,$4) ON CONFLICT (revision) DO NOTHING RETURNING revision`,
-		next.Revision, next.Enabled, next.HasWebhookSecret, next.encrypted).Scan(&next.Revision)
+	err = tx.QueryRowContext(ctx, `INSERT INTO stripe_settings(revision,enabled,sandbox,has_webhook,credentials)
+		VALUES ($1,$2,$3,$4,$5) ON CONFLICT (revision) DO NOTHING RETURNING revision`,
+		next.Revision, next.Enabled, next.Sandbox, next.HasWebhookSecret, next.encrypted).Scan(&next.Revision)
 	if errors.Is(err, sql.ErrNoRows) {
 		return StripeSettings{}, ErrConflict
 	}

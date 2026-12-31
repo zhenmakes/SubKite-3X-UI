@@ -322,10 +322,15 @@ func (q *Queries) FindSubscription(ctx context.Context, id string) (Subscription
 }
 
 const listOrders = `-- name: ListOrders :many
-SELECT orders.id, orders.owner_id, orders.request_id, orders.kind, orders.plan_id, orders.plan_name, orders.amount_minor, orders.currency, orders.days, orders.quota_bytes, orders.target_id, orders.subscription_id, orders.status, orders.jp, orders.us, orders.created_at, orders.pay_before, orders.paid_at, orders.line_snapshot, orders.review_pending, orders.review_returned, orders.xui_delivery, orders.legacy_payment, orders.granted_at, EXISTS (SELECT 1 FROM alipay_attempts a WHERE a.order_id=orders.id) AS alipay_attempt,
-       EXISTS (SELECT 1 FROM stripe_attempts s WHERE s.order_id=orders.id) AS stripe_attempt
-FROM orders WHERE CAST($1 AS boolean) OR owner_id=$2
-ORDER BY created_at DESC
+SELECT orders.id, orders.owner_id, orders.request_id, orders.kind, orders.plan_id, orders.plan_name, orders.amount_minor, orders.currency, orders.days, orders.quota_bytes, orders.target_id, orders.subscription_id, orders.status, orders.jp, orders.us, orders.created_at, orders.pay_before, orders.paid_at, orders.line_snapshot, orders.review_pending, orders.review_returned, orders.xui_delivery, orders.legacy_payment, orders.granted_at, CAST(COALESCE(p.provider,'') AS text) AS provider,
+       CAST(COALESCE(NOT p.sandbox,false) AS boolean) AS payment_live,
+       CAST(CASE WHEN t.sandbox THEN 'sandbox' WHEN NOT t.sandbox THEN 'live' ELSE '' END AS text) AS target_environment
+FROM orders
+LEFT JOIN payment_sources p ON p.order_id=orders.id
+LEFT JOIN entitlements e ON e.subscription_id=orders.target_id AND e.version=1
+LEFT JOIN payment_sources t ON t.order_id=e.order_id
+WHERE CAST($1 AS boolean) OR orders.owner_id=$2
+ORDER BY orders.created_at DESC
 `
 
 type ListOrdersParams struct {
@@ -334,9 +339,10 @@ type ListOrdersParams struct {
 }
 
 type ListOrdersRow struct {
-	Order         Order
-	AlipayAttempt bool
-	StripeAttempt bool
+	Order             Order
+	Provider          string
+	PaymentLive       bool
+	TargetEnvironment string
 }
 
 func (q *Queries) ListOrders(ctx context.Context, arg ListOrdersParams) ([]ListOrdersRow, error) {
@@ -373,8 +379,9 @@ func (q *Queries) ListOrders(ctx context.Context, arg ListOrdersParams) ([]ListO
 			&i.Order.XuiDelivery,
 			&i.Order.LegacyPayment,
 			&i.Order.GrantedAt,
-			&i.AlipayAttempt,
-			&i.StripeAttempt,
+			&i.Provider,
+			&i.PaymentLive,
+			&i.TargetEnvironment,
 		); err != nil {
 			return nil, err
 		}
@@ -512,6 +519,30 @@ func (q *Queries) LockSubscription(ctx context.Context, id string) (Subscription
 		&i.XuiDelivery,
 		&i.XuiSyncPending,
 	)
+	return i, err
+}
+
+const orderPayment = `-- name: OrderPayment :one
+SELECT CAST(COALESCE(p.provider,'') AS text) AS provider,
+       CAST(COALESCE(NOT p.sandbox,false) AS boolean) AS payment_live,
+       CAST(CASE WHEN t.sandbox THEN 'sandbox' WHEN NOT t.sandbox THEN 'live' ELSE '' END AS text) AS target_environment
+FROM orders
+LEFT JOIN payment_sources p ON p.order_id=orders.id
+LEFT JOIN entitlements e ON e.subscription_id=orders.target_id AND e.version=1
+LEFT JOIN payment_sources t ON t.order_id=e.order_id
+WHERE orders.id=$1
+`
+
+type OrderPaymentRow struct {
+	Provider          string
+	PaymentLive       bool
+	TargetEnvironment string
+}
+
+func (q *Queries) OrderPayment(ctx context.Context, id string) (OrderPaymentRow, error) {
+	row := q.db.QueryRowContext(ctx, orderPayment, id)
+	var i OrderPaymentRow
+	err := row.Scan(&i.Provider, &i.PaymentLive, &i.TargetEnvironment)
 	return i, err
 }
 

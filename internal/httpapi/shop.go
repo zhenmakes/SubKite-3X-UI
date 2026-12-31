@@ -39,7 +39,7 @@ func publicLines(snapshot string) []contract.Line {
 	return result
 }
 
-func orderDTO(o store.Order, attempted bool) contract.Order {
+func orderDTO(o store.Order, provider string, live bool, target string) contract.Order {
 	out := contract.Order{ID: o.ID, ReviewPending: int(o.ReviewPending), ReviewReturned: int(o.ReviewReturned), Kind: o.Kind, Status: commerce.OrderStatus(o, time.Now()), PlanName: o.PlanName, AmountMinor: decimal(o.AmountMinor), Currency: o.Currency, CreatedAt: date(o.CreatedAt.Time), PayBefore: date(o.PayBefore.Time), SubscriptionID: o.SubscriptionID.String, Lines: publicLines(o.LineSnapshot)}
 	if o.GrantedAt.Valid {
 		out.Gifted = &o.GrantedAt.Valid
@@ -50,8 +50,17 @@ func orderDTO(o store.Order, attempted bool) contract.Order {
 	if o.XuiDelivery {
 		out.XuiDelivery = &o.XuiDelivery
 	}
-	if attempted {
-		out.AlipayAttempt = &attempted
+	switch provider {
+	case "alipay":
+		out.AlipayAttempt = new(true)
+	case "stripe":
+		out.StripeAttempt = new(true)
+	}
+	if live {
+		out.PaymentLive = new(true)
+	}
+	if target != "" {
+		out.TargetLive = new(target == "live")
 	}
 	return out
 }
@@ -60,17 +69,8 @@ func (a *API) respondOrder(w http.ResponseWriter, r *http.Request, o store.Order
 		fail(w, err)
 		return
 	}
-	attempted, err := a.q.AlipayAttempted(r.Context(), o.ID)
-	if err != nil {
-		fail(w, err)
-		return
-	}
-	out := orderDTO(o, attempted)
-	stripe, err := a.q.StripeAttempted(r.Context(), o.ID)
-	if stripe {
-		out.StripeAttempt = &stripe
-	}
-	respond(w, out, err)
+	p, err := a.q.OrderPayment(r.Context(), o.ID)
+	respond(w, orderDTO(o, p.Provider, p.PaymentLive, p.TargetEnvironment), err)
 }
 func (a *API) ListPlans(w http.ResponseWriter, r *http.Request) {
 	plans, e := a.catalog(r.Context(), false)
@@ -91,10 +91,7 @@ func (a *API) listOrders(w http.ResponseWriter, r *http.Request, admin bool) {
 	}
 	for _, record := range records {
 		o := record.Order
-		row := orderDTO(o, record.AlipayAttempt)
-		if record.StripeAttempt {
-			row.StripeAttempt = new(true)
-		}
+		row := orderDTO(o, record.Provider, record.PaymentLive, record.TargetEnvironment)
 		if admin && u.Role == "admin" {
 			row.OwnerID = &o.OwnerID
 			if row.Status == "pending" && o.Kind != "purchase" {

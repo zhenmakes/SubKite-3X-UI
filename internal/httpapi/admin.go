@@ -36,8 +36,7 @@ func (a *API) AdminOverview(w http.ResponseWriter, r *http.Request) {
                COUNT(*), CAST(COALESCE(SUM(e.amount_minor),0) AS TEXT)
         FROM payment_events e JOIN orders o ON o.id=e.order_id
         WHERE e.result='applied' AND e.currency='CNY' AND NOT o.legacy_payment AND o.granted_at IS NULL
-          AND NOT EXISTS (SELECT 1 FROM alipay_attempts a WHERE a.order_id=o.id)
-          AND NOT EXISTS (SELECT 1 FROM stripe_attempts s WHERE s.order_id=o.id)`, time.Now().UTC()).
+          AND NOT EXISTS (SELECT 1 FROM payment_sources p WHERE p.order_id=o.id AND p.sandbox)`, time.Now().UTC()).
 		Scan(&out.Users, &out.DisabledUsers, &out.Orders, &out.AttentionOrders, &out.ActivePlans,
 			&out.ActiveSubscriptions, &out.PaidOrders, &out.RevenueMinor)
 	respond(w, out, err)

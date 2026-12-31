@@ -61,6 +61,9 @@ export function OrderTimeline({user, order}: {user: User; order: Order}) {
           {items.map(({kind, createdAt}, index) => <li data-tone={eventTone(kind)} key={index} tabIndex={-1}>
             <span>{order.legacyPayment && kind === 'payment.applied' ? '历史模拟入账'
               : order.legacyPayment && kind === 'payment.returned' ? '历史模拟退回'
+              : order.paymentLive && kind === 'payment.alipay_checkout' ? '已发起支付宝正式支付'
+              : order.paymentLive && kind === 'payment.stripe_checkout' ? '已发起 Stripe 正式支付'
+              : order.paymentLive && kind === 'payment.returned' ? '已登记退回，请核对原支付账户'
               : (order.alipayAttempt || order.stripeAttempt) && kind === 'payment.applied' ? orderSource(order) + '付款已入账'
               : (order.alipayAttempt || order.stripeAttempt) && kind === 'payment.returned' ? '沙箱款项已登记退回'
               : order.xuiDelivery && kind === 'delivery.delivered' ? '测试交付已完成'

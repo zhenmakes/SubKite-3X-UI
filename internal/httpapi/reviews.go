@@ -24,8 +24,7 @@ const reviewPageSize = 20
 
 const reviewQuery = `SELECT r.id,r.order_id,o.plan_name,r.code,r.state,o.amount_minor,e.amount_minor,
    o.currency,e.currency,r.created_at,r.updated_at,r.revision,o.legacy_payment,
-   EXISTS (SELECT 1 FROM alipay_attempts a WHERE a.order_id=o.id) AS alipay_sandbox,
-   EXISTS (SELECT 1 FROM stripe_attempts s WHERE s.order_id=o.id) AS stripe_sandbox FROM payment_reviews r
+   p.provider,p.sandbox FROM payment_reviews r LEFT JOIN payment_sources p ON p.order_id=r.order_id
    JOIN orders o ON o.id=r.order_id JOIN payment_events e
    ON e.transaction_id=r.transaction_id AND e.order_id=r.order_id AND e.result='review'`
 
@@ -46,8 +45,9 @@ func scanReview(row reviewScanner, pending *int) (contract.PaymentReview, error)
 	var id, price, received, revision sql.NullInt64
 	var order, plan, code, state, expectedCCY, receivedCCY sql.NullString
 	var created, updated sql.NullTime
-	var legacy, sandbox, stripe sql.NullBool
-	dest := []any{&id, &order, &plan, &code, &state, &price, &received, &expectedCCY, &receivedCCY, &created, &updated, &revision, &legacy, &sandbox, &stripe}
+	var legacy, sandbox sql.NullBool
+	var provider sql.NullString
+	dest := []any{&id, &order, &plan, &code, &state, &price, &received, &expectedCCY, &receivedCCY, &created, &updated, &revision, &legacy, &provider, &sandbox}
 	if pending != nil {
 		dest = append(dest, pending)
 	}
@@ -66,11 +66,19 @@ func scanReview(row reviewScanner, pending *int) (contract.PaymentReview, error)
 	if legacy.Bool {
 		item.LegacyPayment = &legacy.Bool
 	}
-	if sandbox.Bool {
-		item.AlipaySandbox = &sandbox.Bool
-	}
-	if stripe.Bool {
-		item.StripeSandbox = &stripe.Bool
+	switch provider.String {
+	case "alipay":
+		if sandbox.Bool {
+			item.AlipaySandbox = new(true)
+		} else {
+			item.AlipayLive = new(true)
+		}
+	case "stripe":
+		if sandbox.Bool {
+			item.StripeSandbox = new(true)
+		} else {
+			item.StripeLive = new(true)
+		}
 	}
 	return item, nil
 }

@@ -45,15 +45,16 @@ func stripeAmount(o store.Order) bool {
 type stripeAttempt struct {
 	order, request, session string
 	revision                int
+	live                    bool
 }
 
 func readStripeAttempt(ctx context.Context, db store.DBTX, id string) (stripeAttempt, error) {
 	a := stripeAttempt{order: id}
-	err := db.QueryRowContext(ctx, `SELECT revision, request_id, COALESCE(session_id,'') FROM stripe_attempts WHERE order_id=$1`, id).Scan(&a.revision, &a.request, &a.session)
+	err := db.QueryRowContext(ctx, `SELECT a.revision,a.request_id,COALESCE(a.session_id,''),NOT c.sandbox FROM stripe_attempts a JOIN stripe_settings c ON c.revision=a.revision WHERE a.order_id=$1`, id).Scan(&a.revision, &a.request, &a.session, &a.live)
 	return a, err
 }
 
-func (s *Service) checkoutStripe(ctx context.Context, id, owner string) (CheckoutResult, error) {
+func (s *Service) checkoutStripe(ctx context.Context, id, owner string, live bool) (CheckoutResult, error) {
 	_, back := s.StripeURLs()
 	if back == "" {
 		return CheckoutResult{}, ErrDisabled
@@ -78,8 +79,18 @@ func (s *Service) checkoutStripe(ctx context.Context, id, owner string) (Checkou
 		if used {
 			return ErrChannelBound
 		}
-		var rev int
-		rev, client, err = payments.StripeCurrent(ctx, tx, s.key)
+		cfg, err := payments.StripeLatest(ctx, tx)
+		if err != nil {
+			return err
+		}
+		if !cfg.Enabled {
+			return payments.ErrDisabled
+		}
+		if err = s.checkEnvironment(ctx, tx, o, cfg.Sandbox, live); err != nil {
+			return err
+		}
+		rev := cfg.Revision
+		client, err = cfg.Client(s.key)
 		if err != nil {
 			return err
 		}
@@ -93,10 +104,15 @@ func (s *Service) checkoutStripe(ctx context.Context, id, owner string) (Checkou
 		if errors.Is(err, sql.ErrNoRows) {
 			a.request = uuid.NewString()
 			a.revision = rev
+			a.live = live
 			if _, err = tx.ExecContext(ctx, `INSERT INTO stripe_attempts(order_id,revision,request_id) VALUES($1,$2,$3)`, id, rev, a.request); err != nil {
 				return err
 			}
-			if err = audit(ctx, tx, owner, id, "payment.stripe_checkout", "test"); err != nil {
+			mode := "test"
+			if live {
+				mode = "live"
+			}
+			if err = audit(ctx, tx, owner, id, "payment.stripe_checkout", mode); err != nil {
 				return err
 			}
 		} else if a.revision != rev {
@@ -207,8 +223,12 @@ func (s *Service) CheckPayment(ctx context.Context, id, owner string) (store.Ord
 // Re-read the exact saved Checkout Session even for signed webhooks. A
 // Checkout completion may precede payment for delayed payment methods.
 func (s *Service) lookupStripe(ctx context.Context, client *stripe.Client, a stripeAttempt, expectedPI string) (store.Order, error) {
+	mode := "test"
+	if a.live {
+		mode = "live"
+	}
 	p, err := client.LookupSession(ctx, a.session)
-	if err != nil || p.Ref.OrderID != a.order || p.Account.Provider != "stripe" || p.Account.Environment != "test" {
+	if err != nil || p.Ref.OrderID != a.order || p.Account.Provider != "stripe" || p.Account.Environment != mode {
 		return store.Order{}, ErrPaymentQuery
 	}
 	if p.State != paykoi.PaymentPaid {
@@ -218,7 +238,7 @@ func (s *Service) lookupStripe(ctx context.Context, client *stripe.Client, a str
 		return store.Order{}, ErrPaymentQuery
 	}
 	return s.applyVerified(ctx, Receipt{
-		Transaction: "stripe-test:" + p.Ref.PaymentID, Order: a.order, Amount: p.Amount.Minor, Currency: p.Amount.Currency,
+		Transaction: "stripe-" + mode + ":" + p.Ref.PaymentID, Order: a.order, Amount: p.Amount.Minor, Currency: p.Amount.Currency,
 	})
 }
 
@@ -236,7 +256,7 @@ func (s *Service) ReceiveStripe(ctx context.Context, in paykoi.WebhookInput) err
 		return ErrInvalid
 	}
 	var a stripeAttempt
-	err := s.pool.QueryRowContext(ctx, `SELECT order_id,revision,session_id FROM stripe_attempts WHERE session_id=$1`, hint.Data.Object.ID).Scan(&a.order, &a.revision, &a.session)
+	err := s.pool.QueryRowContext(ctx, `SELECT a.order_id,a.revision,a.session_id,NOT c.sandbox FROM stripe_attempts a JOIN stripe_settings c ON c.revision=a.revision WHERE a.session_id=$1`, hint.Data.Object.ID).Scan(&a.order, &a.revision, &a.session, &a.live)
 	var client *stripe.Client
 	if errors.Is(err, sql.ErrNoRows) {
 		// Shared endpoints can receive unrelated events. Only acknowledge these

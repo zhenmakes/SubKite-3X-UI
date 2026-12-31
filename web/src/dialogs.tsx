@@ -13,7 +13,7 @@ import { useCredentials } from './credentials'
 import { allowedRole } from './entry'
 import { operations, PaymentCheckWait, query, refresh, setSession, useOrder, useSite, type Order, type Plan, type User } from './api/customer'
 import { dateTime, formatGB, kindText, money, orderSource } from './domain'
-import { sandboxActions, sandboxName, sandboxDestination, type CheckoutMethod, type Gateway, type ScanPayment } from './checkout'
+import { checkoutActions, channelName, hasLiveChannel, checkoutDestination, type CheckoutMethod, type Gateway, type ScanPayment } from './checkout'
 import { PaymentOptions, ScanCheckout } from './alipay-checkout'
 import { reviewSummary } from './review-text'
 import { OrderTimeline } from './order-timeline'
@@ -70,7 +70,7 @@ function Confirm({kind, subscription, plan}: PurchaseIntent) {
   const {data: site} = useSite()
   const topup = kind === 'topup'
   const amount = topup ? plan.topupMinor : plan.priceMinor
-  const sandbox = !subscription?.xuiDelivery && sandboxName(site, plan.currency, amount)
+  const channels = !subscription?.xuiDelivery && channelName(site, plan.currency, amount)
   const buy = useMutation({
     mutationFn: () => operations.buy({kind, requestId, planId: plan.id, planRevision: plan.revision, subscriptionId: subscription?.id}),
     onError: () => query.invalidateQueries({queryKey: ['plans']}),
@@ -83,8 +83,9 @@ function Confirm({kind, subscription, plan}: PurchaseIntent) {
     description="本站已暂停新购、续费和加购。已有订单仍可在订单记录中处理。">
     <Button className="w-full" onClick={hide}>知道了</Button>
   </Modal>
-  return <Modal title="确认订单" description={sandbox
-    ? `提交后可使用${sandbox}测试支付。仅用于本地模拟交付，不涉及真实扣款。`
+  return <Modal title="确认订单" description={channels && hasLiveChannel(site, amount)
+    ? '提交订单不会扣款。订单详情中标为正式支付的渠道会真实扣款，仅提供本地样例交付。'
+    : channels ? `提交后可使用${channels}测试支付。仅用于本地模拟交付，不涉及真实扣款。`
     : '暂未开放在线支付。提交订单不会扣款，也不会自动开通权益。'}
     busy={buy.isPending} close={hide}>
     <Details rows={[
@@ -122,10 +123,14 @@ const testHelp: Record<string, string> = {
 function Checkout({user, id, gateway}: {user: User; id: string; gateway?: Gateway}) {
   const {data: site} = useSite()
   const {data: order, error, refetch, dataUpdatedAt} = useOrder(user, id)
-  const {checkout, stripe, check, closing, stripeClosing} = sandboxActions(order, site, dataUpdatedAt)
+  const {checkout, stripe, check, closing, stripeClosing} = checkoutActions(order, site, dataUpdatedAt)
   const returning = gateway === 'stripe' ? order?.stripeAttempt : gateway === 'alipay' && order?.alipayAttempt
   const [scan, setScan] = useState<ScanPayment | 'expired'>()
   const scanning = !!scan && scan !== 'expired'
+  const [confirm, setConfirm] = useState<CheckoutMethod>()
+  const liveAlipay = !!checkout && !!site?.alipayLive
+  const liveStripe = !!stripe && !!site?.stripeLive
+  const realPayment = liveAlipay || liveStripe
   const request = useRef<AbortController | null>(null)
   // Discard in-flight lookups when the QR view ends, including settlement
   // detected by the independent order refresh or a change of account.
@@ -134,8 +139,10 @@ function Checkout({user, id, gateway}: {user: User; id: string; gateway?: Gatewa
   const orderKey = ['order', user.id, id]
   const action = useMutation({
     networkMode: 'always',
-    async mutationFn(operation: 'cancel' | CheckoutMethod | 'checkPayment') {
+    async mutationFn(input: 'cancel' | CheckoutMethod | 'checkPayment' | {live: CheckoutMethod}) {
       if (!current()) return
+      const live = typeof input === 'object'
+      const operation = live ? input.live : input
       if (operation === 'cancel') return operations.cancel(id)
       const controller = new AbortController()
       request.current = controller
@@ -147,14 +154,14 @@ function Checkout({user, id, gateway}: {user: User; id: string; gateway?: Gatewa
         return signal.aborted ? undefined : updated
       }
       // Consume the redirect or QR here so neither enters the mutation cache.
-      const result = await operations.checkout(id, operation, signal)
+      const result = await operations.checkout(id, operation, signal, live)
       const latest = query.getQueryData<Order>(orderKey)
       if (signal.aborted || !current() || !latest || latest.status !== 'pending' || latest.reviewPending ||
         latest.reviewReturned || (operation === 'stripe' ? latest.alipayAttempt : latest.stripeAttempt)) return
-      const target = sandboxDestination(operation, result, latest.payBefore, Date.now())
+      const target = checkoutDestination(operation, result, latest.payBefore, Date.now(), live)
       if (typeof target === 'string') {
         try { window.location.assign(target) }
-        catch { throw new Error('未能打开沙箱收银台，请重新尝试。') }
+        catch { throw new Error('未能打开收银台，请重新尝试。') }
       } else {
         setScan(target)
         void refetch()
@@ -172,7 +179,13 @@ function Checkout({user, id, gateway}: {user: User; id: string; gateway?: Gatewa
     },
   })
   const checked = useRef(false)
-  const {mutate, isPending, variables} = action
+  const {mutate, isPending} = action
+  const variables = typeof action.variables === 'object' ? action.variables.live : action.variables
+  function selectPayment(method: CheckoutMethod) {
+    setScan(undefined)
+    if (method === 'stripe' ? liveStripe : liveAlipay) setConfirm(method)
+    else mutate(method)
+  }
   useEffect(() => {
     if (returning && check && !checked.current) {
       checked.current = true
@@ -180,8 +193,23 @@ function Checkout({user, id, gateway}: {user: User; id: string; gateway?: Gatewa
     }
   }, [returning, check, mutate])
   if (scan && (error || order?.status !== 'pending' || order.stripeAttempt || !(check || checkout || closing))) setScan(undefined)
-  if (scanning && order) return <Modal title="支付宝沙箱扫码支付"
-    description="请使用支付宝沙箱客户端扫一扫，不涉及真实扣款。" close={hide}>
+  if (confirm && (error || !(confirm === 'stripe' ? liveStripe : liveAlipay))) setConfirm(undefined)
+  if (confirm && order && !error && (confirm === 'stripe' ? liveStripe : liveAlipay)) {
+    const back = () => setConfirm(undefined)
+    return <Modal title="确认正式支付" close={back} description="完成付款会真实扣款。当前系统仅交付本地直连样例，不会开通真实线路。">
+      <Details rows={[
+        ['支付渠道', confirm === 'stripe' ? 'Stripe' : '支付宝'],
+        ['套餐', order.planName],
+        ['应付金额', money(order.amountMinor, order.currency)],
+      ]}/>
+      <div className="actions mt-5">
+        <Button variant="outline" onClick={back}>返回订单</Button>
+        <Button onClick={() => { back(); mutate({live: confirm}) }}>继续正式支付</Button>
+      </div>
+    </Modal>
+  }
+  if (scanning && order) return <Modal title={scan.live ? '支付宝正式扫码支付' : '支付宝沙箱扫码支付'}
+    description={scan.live ? '请使用支付宝扫码。确认付款会真实扣款。' : '请使用支付宝沙箱客户端扫一扫，不涉及真实扣款。'} close={hide}>
     <ScanCheckout order={order} payment={scan} checking={isPending} error={action.error}
       check={() => mutate('checkPayment')} close={expired => {
         request.current?.abort()
@@ -190,11 +218,14 @@ function Checkout({user, id, gateway}: {user: User; id: string; gateway?: Gatewa
       }}/>
   </Modal>
   const pendingHelp = check && order?.status === 'pending' ? '若已付款，请先查询支付结果，避免重复支付。'
+    : realPayment ? '正式支付会真实扣款，仅交付本地直连样例。请核对支付渠道和金额。'
+    : order?.status === 'pending' && order.targetLive !== undefined && !checkout && !stripe && !closing && !stripeClosing
+      ? '续费或加量须沿用原订阅的支付环境，目前没有可用的同环境渠道。'
     : stripe && checkout ? '请选择一个沙箱渠道。发起支付后，本单只能使用原渠道，不涉及真实扣款。'
     : stripe ? '将跳转至 Stripe 托管收银台，请使用测试付款方式，不涉及真实扣款。'
     : checkout ? '请使用支付宝沙箱买家账号完成测试。沙箱不涉及真实扣款。'
-    : closing ? '距离截止不足 1 分钟，无法发起新的沙箱支付。'
-    : stripeClosing ? '剩余时间不足 31 分钟，无法首次发起 Stripe 测试支付。' : ''
+    : closing ? '距离截止不足 1 分钟，无法发起新的支付。'
+    : stripeClosing ? '剩余时间不足 31 分钟，无法首次发起 Stripe 支付。' : ''
   return <Modal title="订单详情" description="查看订单信息与交付进度" close={hide} busy={action.isPending}>
     {error ? <Failure error={error} retry={refetch}/> : !order ? <Loader/> : <>
       <Details rows={[
@@ -207,9 +238,9 @@ function Checkout({user, id, gateway}: {user: User; id: string; gateway?: Gatewa
         ...(reviewSummary(order) ? [['异常款项', reviewSummary(order)] as [string, string]] : []),
       ]}/>
       {order.lines?.length > 0 && <LineStatus lines={order.lines}/>}
-      <Notice warn={['review', 'failed'].includes(order.status)}>
+      <Notice warn={realPayment || ['review', 'failed'].includes(order.status)}>
         {order.legacyPayment && '此历史记录不涉及真实资金。'}
-        {(order.alipayAttempt || order.stripeAttempt) && '此沙箱订单不涉及真实资金。'}
+        {(order.alipayAttempt || order.stripeAttempt) && (order.paymentLive ? '本单使用正式支付。' : '此沙箱订单不涉及真实资金。')}
         {pendingHelp || (order.xuiDelivery && testHelp[order.status]) || orderHelp[order.status] || '请稍后刷新订单。'}
         {checkout && stripeClosing && '首次使用 Stripe 至少需剩余 31 分钟。'}
         {check && '两次查单请间隔至少 5 秒。'}
@@ -222,13 +253,10 @@ function Checkout({user, id, gateway}: {user: User; id: string; gateway?: Gatewa
       {scan === 'expired' && <Notice>二维码已过期。若已付款，请先查询支付结果。</Notice>}
       {action.error && (order.status === 'pending' || check) && (action.error instanceof PaymentCheckWait
         ? <Notice>{action.error.message}</Notice> : <Failure error={action.error}/>)}
-      {checkout && <PaymentOptions pending={isPending ? variables : undefined} select={method => {
-        setScan(undefined)
-        mutate(method)
-      }}/>}
+      {checkout && <PaymentOptions live={liveAlipay} pending={isPending ? variables : undefined} select={selectPayment}/>}
       {stripe && <Button variant="outline" className="w-full mt-4" size="lg" disabled={isPending}
-        loading={isPending && variables === 'stripe'} onClick={() => mutate('stripe')}>
-        <CreditCard size={18} aria-hidden/>Stripe 测试支付 <ArrowUpRight size={16} aria-hidden/>
+        loading={isPending && variables === 'stripe'} onClick={() => selectPayment('stripe')}>
+        <CreditCard size={18} aria-hidden/>{liveStripe ? 'Stripe 正式支付' : 'Stripe 测试支付'} <ArrowUpRight size={16} aria-hidden/>
       </Button>}
       <div className="actions mt-5">
         {order.status === 'pending' ? <>

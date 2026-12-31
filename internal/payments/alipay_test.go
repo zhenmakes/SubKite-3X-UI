@@ -22,6 +22,7 @@ import (
 
 	"subkite.local/subscriptions/db"
 	"subkite.local/subscriptions/internal/contract"
+	"subkite.local/subscriptions/internal/secretbox"
 	"subkite.local/subscriptions/internal/testdb"
 )
 
@@ -95,6 +96,12 @@ func TestAlipaySettings(t *testing.T) {
 		require.True(t, s.HasKeys())
 		require.False(t, bytes.Contains(s.encrypted, []byte(privateA)))
 		require.False(t, bytes.Contains(s.encrypted, []byte(publicB)))
+		// Existing deployments must keep using the original key derivation
+		// and associated data for their pre-switch sandbox credentials.
+		legacy, err := secretbox.New(secret, "alipay-sandbox")
+		require.NoError(t, err)
+		_, err = legacy.Open(nil, nil, s.encrypted, []byte("2/true/123/45"))
+		require.NoError(t, err)
 		_, err = s.open(make([]byte, 32))
 		require.Error(t, err)
 		changed := s
@@ -133,5 +140,48 @@ func TestAlipaySettings(t *testing.T) {
 		require.NoError(t, err)
 		require.Equal(t, 5, rev)
 		checkApp(client, "789")
+
+		// Even if a merchant uses the same identifiers for both environments,
+		// the first live revision must supply its own keys and confirmation.
+		live := contract.UpdateAlipaySettings{
+			Revision: 5, AppID: "789", SellerID: "45", Enabled: true, Sandbox: new(false), ConfirmLive: new(true),
+		}
+		require.ErrorAs(t, save(live), new(Invalid))
+		live.AppID, live.PrivateKey, live.AlipayPublicKey = "901", &privateA, &publicB
+		badReason := live
+		badReason.Reason = "替换 " + privateB[96:160]
+		require.ErrorAs(t, save(badReason), new(Invalid))
+		missing := live
+		missing.ConfirmLive = nil
+		require.ErrorAs(t, save(missing), new(Invalid))
+		require.NoError(t, save(live))
+		current, err := Latest(ctx, pool)
+		require.NoError(t, err)
+		require.False(t, current.Sandbox)
+		tampered := current
+		tampered.Sandbox = true
+		_, err = tampered.open(secret)
+		require.Error(t, err)
+		other, err := current.Alternate(ctx, pool)
+		require.NoError(t, err)
+		require.True(t, other.Sandbox)
+		require.Equal(t, "789", other.AppID)
+		update.Revision = 6
+		require.ErrorAs(t, save(update), new(Invalid))
+		update.Sandbox = new(true)
+		require.NoError(t, save(update))
+		live.Revision, live.PrivateKey, live.AlipayPublicKey = 7, nil, nil
+		require.NoError(t, save(live))
+		for version, gateway := range map[int]string{5: alipay.SandboxGateway, 6: alipay.ProductionGateway, 7: alipay.SandboxGateway, 8: alipay.ProductionGateway} {
+			client, err := ByRevision(ctx, pool, secret, version)
+			require.NoError(t, err)
+			out, err := client.Create(ctx, paykoi.CreateRequest{
+				OrderID: "test", Subject: "测试", Amount: paykoi.Amount{Minor: 1, Currency: paykoi.CNY},
+			})
+			require.NoError(t, err)
+			u, err := url.Parse(out.RedirectURL)
+			require.NoError(t, err)
+			require.Equal(t, gateway, u.Scheme+"://"+u.Host+u.Path)
+		}
 	})
 }

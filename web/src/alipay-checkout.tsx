@@ -19,9 +19,9 @@ const methods = [
   ['qr', QrCode, '扫码支付'],
 ] as const
 
-export function PaymentOptions({pending, select}: {pending?: string; select: (method: CheckoutMethod) => void}) {
+export function PaymentOptions({pending, select, live}: {live?: boolean; pending?: string; select: (method: CheckoutMethod) => void}) {
   return <fieldset className="payment-options" disabled={!!pending}>
-    <legend>支付宝沙箱</legend>
+    <legend>{live ? '支付宝正式支付' : '支付宝沙箱'}</legend>
     {methods.map(([method, Icon, name]) =>
       <Button key={method} variant="outline" disabled={!!pending} loading={pending === method} onClick={() => select(method)}>
         {pending !== method && <Icon size={19} aria-hidden/>}
@@ -98,7 +98,7 @@ export function ScanCheckout({order, payment, checking, error, check, close}: Sc
       <span>{order.planName}</span>
       <b className="amount">{money(order.amountMinor, order.currency)}</b>
     </div>
-    <QRCodeSVG value={payment.qrCode} role="img" aria-label="支付宝沙箱支付二维码"
+    <QRCodeSVG value={payment.qrCode} role="img" aria-label={payment.live ? '支付宝正式支付二维码' : '支付宝沙箱支付二维码'}
       size={210} marginSize={4} level="M"/>
     <p className="subtext">有效期至 {dateTime(new Date(expiresAt).toISOString(), true)}</p>
     <div role="status" className="scan-status">

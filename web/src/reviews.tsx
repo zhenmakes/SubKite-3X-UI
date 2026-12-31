@@ -75,6 +75,8 @@ function ReviewRow({item, choose}: {item: PaymentReview; choose: () => void}) {
       <span className={'status ' + tone}><i/>{state}</span>
       <h3>{category(item.code)}</h3><span>#{item.id}</span>
       {item.legacyPayment && <span>历史模拟记录</span>}
+      {item.alipayLive && <span>支付宝正式支付</span>}
+      {item.stripeLive && <span>Stripe 正式支付</span>}
       {item.alipaySandbox && <span>支付宝沙箱</span>}
       {item.stripeSandbox && <span>Stripe 沙箱</span>}
     </header>

@@ -49,11 +49,12 @@ func (s *Service) PaymentURLs() (notifyURL, returnURL string) {
 type alipayAttempt struct {
 	order, number string
 	revision      int
+	live          bool
 }
 
 func findAttempt(ctx context.Context, db store.DBTX, id string) (alipayAttempt, error) {
 	a := alipayAttempt{order: id}
-	err := db.QueryRowContext(ctx, "SELECT out_trade_no,revision FROM alipay_attempts WHERE order_id=$1", id).Scan(&a.number, &a.revision)
+	err := db.QueryRowContext(ctx, "SELECT a.out_trade_no,a.revision,NOT c.sandbox FROM alipay_attempts a JOIN alipay_settings c ON c.revision=a.revision WHERE a.order_id=$1", id).Scan(&a.number, &a.revision, &a.live)
 	return a, err
 }
 
@@ -103,11 +104,35 @@ func (s *Service) checkoutOrder(ctx context.Context, tx *sql.Tx, id, owner strin
 	return o, err
 }
 
-// CheckoutWithMethod binds all payment methods to the same trade and keys.
-// The order lock serializes this binding with cancellation and grants.
+// CheckoutWithMethod is the sandbox-only entry point for older clients.
 func (s *Service) CheckoutWithMethod(ctx context.Context, id, owner, method string) (CheckoutResult, error) {
+	return s.CheckoutInEnvironment(ctx, id, owner, method, false)
+}
+
+// A live request is a confirmation, never a way for the buyer to choose
+// merchant credentials. Fail closed when a cached checkout page is stale.
+func (s *Service) checkEnvironment(ctx context.Context, tx *sql.Tx, o store.Order, sandbox, live bool) error {
+	if sandbox == live || live && !payments.ValidLiveURL(s.paymentOrigin) {
+		return payments.ErrConflict
+	}
+	// Renewals and top-ups cannot turn a sandbox receipt into paid quota.
+	if o.TargetID != "" {
+		p, err := s.locked(tx).OrderPayment(ctx, o.ID)
+		if err != nil {
+			return err
+		}
+		if p.TargetEnvironment != "" && (p.TargetEnvironment == "live") != live {
+			return ErrChannelBound
+		}
+	}
+	return nil
+}
+
+// CheckoutInEnvironment binds each payment to the active merchant revision.
+// The order lock serializes this binding with cancellation and grants.
+func (s *Service) CheckoutInEnvironment(ctx context.Context, id, owner, method string, live bool) (CheckoutResult, error) {
 	if method == "stripe" {
-		return s.checkoutStripe(ctx, id, owner)
+		return s.checkoutStripe(ctx, id, owner, live)
 	}
 	if method != "desktop" && method != "wap" && method != "qr" {
 		return CheckoutResult{}, ErrInvalid
@@ -125,8 +150,18 @@ func (s *Service) CheckoutWithMethod(ctx context.Context, id, owner, method stri
 		if err != nil {
 			return err
 		}
-		var rev int
-		rev, client, err = payments.Current(ctx, tx, s.key)
+		cfg, err := payments.Latest(ctx, tx)
+		if err != nil {
+			return err
+		}
+		if !cfg.Enabled {
+			return payments.ErrDisabled
+		}
+		if err = s.checkEnvironment(ctx, tx, o, cfg.Sandbox, live); err != nil {
+			return err
+		}
+		rev := cfg.Revision
+		client, err = cfg.Client(s.key)
 		if err != nil {
 			return err
 		}
@@ -135,10 +170,15 @@ func (s *Service) CheckoutWithMethod(ctx context.Context, id, owner, method stri
 		case errors.Is(err, sql.ErrNoRows):
 			attempt.number = strings.ReplaceAll(uuid.NewString(), "-", "")
 			attempt.revision = rev
+			attempt.live = live
 			if _, err = tx.ExecContext(ctx, "INSERT INTO alipay_attempts(order_id,out_trade_no,revision) VALUES ($1,$2,$3)", id, attempt.number, rev); err != nil {
 				return err
 			}
-			if err = audit(ctx, tx, owner, id, "payment.alipay_checkout", "sandbox"); err != nil {
+			mode := "sandbox"
+			if live {
+				mode = "live"
+			}
+			if err = audit(ctx, tx, owner, id, "payment.alipay_checkout", mode); err != nil {
 				return err
 			}
 		case err != nil:
@@ -148,8 +188,12 @@ func (s *Service) CheckoutWithMethod(ctx context.Context, id, owner, method stri
 			// payment with credentials that the operator has superseded.
 			return payments.ErrConflict
 		}
+		subject := "SubKite 沙箱订单 "
+		if live {
+			subject = "SubKite 订单 "
+		}
 		req.Order = paykoi.CreateRequest{
-			OrderID: attempt.number, Subject: "SubKite 沙箱订单 " + attempt.number,
+			OrderID: attempt.number, Subject: subject + attempt.number,
 			Amount:    paykoi.Amount{Minor: o.AmountMinor, Currency: o.Currency},
 			NotifyURL: notify, ExpiresAt: o.PayBefore.Time,
 		}
@@ -241,7 +285,7 @@ func (s *Service) ReceiveAlipay(ctx context.Context, form url.Values) error {
 	if len(form["out_trade_no"]) != 1 || len(a.number) != 32 || strings.ContainsRune(a.number, 0) {
 		return ErrInvalid
 	}
-	err := s.pool.QueryRowContext(ctx, "SELECT order_id,revision FROM alipay_attempts WHERE out_trade_no=$1", a.number).Scan(&a.order, &a.revision)
+	err := s.pool.QueryRowContext(ctx, "SELECT a.order_id,a.revision,NOT c.sandbox FROM alipay_attempts a JOIN alipay_settings c ON c.revision=a.revision WHERE a.out_trade_no=$1", a.number).Scan(&a.order, &a.revision, &a.live)
 	if err != nil {
 		return err
 	}
@@ -310,8 +354,12 @@ func (s *Service) settleAlipay(ctx context.Context, a alipayAttempt, p paykoi.Pa
 	if p.Status != paykoi.StatusPaid {
 		return store.Order{}, ErrUnconfirmed
 	}
+	prefix := "alipay-sandbox:"
+	if a.live {
+		prefix = "alipay-live:"
+	}
 	return s.applyVerified(ctx, Receipt{
-		Transaction: "alipay-sandbox:" + p.TradeID, Order: a.order,
+		Transaction: prefix + p.TradeID, Order: a.order,
 		Amount: p.Amount.Minor, Currency: p.Amount.Currency,
 	})
 }

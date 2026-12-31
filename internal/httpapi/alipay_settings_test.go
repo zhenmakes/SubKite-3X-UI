@@ -100,7 +100,7 @@ func TestAdminAlipaySettings(t *testing.T) {
 		orders.SetPaymentOrigin(origin)
 		var settings contract.AlipaySettings
 		require.NoError(t, json.Unmarshal(request(staff, admin, nil, 200), &settings))
-		require.Equal(t, contract.AlipaySettings{Revision: 1, NotifyURL: origin + commerce.AlipayNotifyPath,
+		require.Equal(t, contract.AlipaySettings{Revision: 1, Sandbox: new(true), NotifyURL: origin + commerce.AlipayNotifyPath,
 			ReturnURL: origin + "/orders?alipay=return"}, settings)
 		invalid := body
 		invalid.Reason = " "
@@ -109,6 +109,7 @@ func TestAdminAlipaySettings(t *testing.T) {
 		invalid.PrivateKey = new("invalid")
 		request(staff, admin, invalid, 400)
 		request(staff, admin, map[string]any{"revision": 1, "reason": "缺少开关", "appId": "123", "sellerId": "456"}, 400)
+		request(staff, admin, map[string]any{"revision": 1, "enabled": false, "reason": "空密钥", "appId": "", "sellerId": "", "privateKey": nil}, 400)
 
 		written := request(staff, admin, body, 200)
 		require.JSONEq(t, string(written), string(request(staff, admin, nil, 200)))
@@ -130,5 +131,28 @@ func TestAdminAlipaySettings(t *testing.T) {
 			FROM audit_log a JOIN users u ON u.id=a.actor_id WHERE a.action='payment.alipay_settings'`).Scan(&audited, &total))
 		require.Equal(t, 2, audited)
 		require.Equal(t, 2, total)
+
+		live := contract.UpdateAlipaySettings{
+			Revision: 3, Enabled: true, Sandbox: new(false), ConfirmLive: new(true),
+			AppID: "789", SellerID: "765", PrivateKey: &private, AlipayPublicKey: &public, Reason: "正式支付",
+		}
+		request(staff, admin, live, 400)
+		orders.SetPaymentOrigin("https://shop.example.test")
+		bad := live
+		bad.ConfirmLive = nil
+		request(staff, admin, bad, 400)
+		var production contract.AlipaySettings
+		out := request(staff, admin, live, 200)
+		require.JSONEq(t, string(out), string(request(staff, admin, nil, 200)))
+		require.NoError(t, json.Unmarshal(out, &production))
+		require.Equal(t, new(false), production.Sandbox)
+		require.Equal(t, &contract.AlipayCredentialSummary{AppID: "123", SellerID: "456", HasKeys: true}, production.Alternate)
+		body.Revision, body.Sandbox, body.Enabled = 4, new(true), true
+		var resumed contract.AlipaySettings
+		require.NoError(t, json.Unmarshal(request(staff, admin, body, 200), &resumed))
+		require.Equal(t, new(true), resumed.Sandbox)
+		require.Equal(t, "123", resumed.AppID)
+		require.True(t, resumed.Enabled && resumed.HasKeys)
+		require.Equal(t, &contract.AlipayCredentialSummary{AppID: "789", SellerID: "765", HasKeys: true}, resumed.Alternate)
 	})
 }

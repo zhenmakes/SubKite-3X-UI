@@ -13,13 +13,13 @@ import {
 } from 'lucide-react'
 import { usePlans, useSession, useSite, type Plan } from './api/client'
 import { formatGB, money } from './domain'
-import { sandboxName } from './checkout'
+import { channelName, hasLiveChannel } from './checkout'
 import { show } from './overlay'
 import { Button, Failure, Loader, Notice } from './ui'
 import { Kite } from './kite'
 import { PlanComparison } from './plan-comparison'
 
-function Package({plan, paused, sandbox}: {plan: Plan; paused: boolean; sandbox: string}) {
+function Package({plan, paused, channels, live}: {plan: Plan; paused: boolean; channels: string; live: boolean}) {
   const session = useSession()
   const buy = () => {
     if (!session.data) show({view: 'auth', mode: 'login', plan})
@@ -56,8 +56,8 @@ function Package({plan, paused, sandbox}: {plan: Plan; paused: boolean; sandbox:
         <Button size="lg" className="buy" onClick={buy} disabled={paused || session.isPending || session.isError}>
           {paused ? '暂停下单' : <>立即订阅 <ArrowRight size={19}/></>}
         </Button>
-        <p className="price-caption">{sandbox
-          ? `支持${sandbox}测试，不涉及真实扣款` : '暂未开放在线支付，提交订单不会自动开通'}</p>
+        <p className="price-caption">{channels && live ? `支持${channels}，正式支付会真实扣款` : channels
+          ? `支持${channels}测试，不涉及真实扣款` : '暂未开放在线支付，提交订单不会自动开通'}</p>
       </section>
     </article>
     {session.error && <Failure error={session.error} retry={session.refetch}/>}
@@ -81,7 +81,9 @@ const faq = [
 
 function FAQ({all = false}: { all?: boolean }) {
   const {data: site} = useSite()
-  const questions = all ? [...faq, ['下单后何时开通？', sandboxName(site)
+  const questions = all ? [...faq, ['下单后何时开通？', hasLiveChannel(site)
+    ? '正式支付会产生真实扣款。服务端确认付款后仅交付本地直连样例，不会开通真实线路。'
+    : channelName(site)
     ? '沙箱付款经服务端确认后，系统会安排本地模拟交付。返回后如仍待处理，可在「订单记录」打开详情查询支付结果。沙箱不涉及真实资金。'
     : '暂未开放在线支付。管理员赠送权益后，系统会逐条核对线路。可在「订单记录」查看交付进度，或在订单待处理时取消。']] : faq.slice(0, 3)
   return <section className="faq">
@@ -123,7 +125,8 @@ export function PlansPage() {
           </button>)}
         </div>}
         {site?.orderingPaused && <Notice warn>本站已暂停下单。待处理订单仍可在「订单记录」中取消。</Notice>}
-        <Package plan={selected} paused={!!site?.orderingPaused} sandbox={sandboxName(site, selected.currency, selected.priceMinor)}/>
+        <Package plan={selected} paused={!!site?.orderingPaused} live={hasLiveChannel(site, selected.priceMinor)}
+          channels={channelName(site, selected.currency, selected.priceMinor)}/>
       </>}
     <FAQ/>
   </>
@@ -131,10 +134,10 @@ export function PlansPage() {
 
 export function GuidePage() {
   const {data: site} = useSite()
-  const sandbox = sandboxName(site)
+  const channels = channelName(site)
   const steps = [
     {icon: <ShoppingBag/>, label: '选购套餐', info: (site?.registrationEnabled ? '注册或登录' : '登录') + '后，核对套餐、期限与金额并提交订单。' +
-      (sandbox ? `符合条件的订单可在详情中使用${sandbox}测试。发起支付后请使用同一渠道。` : '暂未开放在线支付，提交订单不会自动开通。')},
+      (channels ? `可在订单详情选择${channels}。发起支付后请使用同一渠道。` : '暂未开放在线支付，提交订单不会自动开通。')},
     {icon: <CalendarClock/>, label: '等待交付', info: '在订单记录中查看进度。所有线路就绪后，前往「我的订阅」，使用登录密码获取一次性展示的订阅链接。'},
     {icon: <MonitorSmartphone/>, label: '导入与选线', info: '在 Clash Verge 的订阅页粘贴链接并导入，再手动选择线路。模拟线路均使用直连。标为「真实测试交付」的订阅提供 Mihomo 和通用 Base64 链接，请勿转发。'},
   ]

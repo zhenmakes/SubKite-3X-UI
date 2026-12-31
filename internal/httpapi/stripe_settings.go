@@ -8,7 +8,6 @@ package httpapi
 
 import (
 	"database/sql"
-	"encoding/json"
 	"errors"
 	"net/http"
 	"net/url"
@@ -17,28 +16,26 @@ import (
 	"subkite.local/subscriptions/internal/payments"
 )
 
-func (a *API) stripeSettingsView(s payments.StripeSettings) contract.StripeSettings {
+func (a *API) stripeSettingsView(s, other payments.StripeSettings) contract.StripeSettings {
 	webhook, back := a.orders.StripeURLs()
-	return contract.StripeSettings{
-		Revision: s.Revision, Enabled: s.Enabled, HasKey: s.HasKey(),
+	out := contract.StripeSettings{
+		Revision: s.Revision, Enabled: s.Enabled, Sandbox: &s.Sandbox, HasKey: s.HasKey(),
 		HasWebhookSecret: s.HasWebhookSecret, WebhookURL: webhook, ReturnURL: back,
 	}
+	if other.HasKey() {
+		out.Alternate = &contract.StripeCredentialSummary{HasKey: true, HasWebhookSecret: other.HasWebhookSecret}
+	}
+	return out
 }
 
 func (a *API) GetStripeSettings(w http.ResponseWriter, r *http.Request) {
 	s, err := payments.StripeLatest(r.Context(), a.pool)
-	respond(w, a.stripeSettingsView(s), err)
-}
-
-// Only an omitted credential may be reused. Reject null and duplicate
-// fields so clearing a signing secret always requires an explicit "".
-type stripeCredential struct{ value *string }
-
-func (key *stripeCredential) UnmarshalJSON(data []byte) error {
-	if key.value != nil || json.Unmarshal(data, &key.value) != nil || key.value == nil {
-		return errors.New("invalid Stripe credential field")
+	if err != nil {
+		fail(w, err)
+		return
 	}
-	return nil
+	other, err := s.Alternate(r.Context(), a.pool)
+	respond(w, a.stripeSettingsView(s, other), err)
 }
 
 // The configured customer origin is validated at startup. Match PayKoi's
@@ -55,31 +52,38 @@ func validStripeURL(raw string) bool {
 func (a *API) UpdateStripeSettings(w http.ResponseWriter, r *http.Request) {
 	var input struct {
 		contract.UpdateStripeSettings
-		Enabled       *bool            `json:"enabled"`
-		APIKey        stripeCredential `json:"apiKey"`
-		WebhookSecret stripeCredential `json:"webhookSecret"`
+		Enabled       paymentField[bool]   `json:"enabled"`
+		Sandbox       paymentField[bool]   `json:"sandbox"`
+		ConfirmLive   paymentField[bool]   `json:"confirmLive"`
+		APIKey        paymentField[string] `json:"apiKey"`
+		WebhookSecret paymentField[string] `json:"webhookSecret"`
 	}
 	if !readJSON(w, r, &input) {
 		return
 	}
-	if input.Enabled == nil {
-		problem(w, 400, "invalid_settings", "请提交完整的 Stripe 测试配置")
+	if input.Enabled.value == nil {
+		problem(w, 400, "invalid_settings", "请提交完整的 Stripe 配置")
 		return
 	}
 	body := input.UpdateStripeSettings
-	body.Enabled, body.APIKey, body.WebhookSecret = *input.Enabled, input.APIKey.value, input.WebhookSecret.value
+	body.Enabled, body.APIKey, body.WebhookSecret = *input.Enabled.value, input.APIKey.value, input.WebhookSecret.value
+	body.Sandbox, body.ConfirmLive = input.Sandbox.value, input.ConfirmLive.value
 	why := adminReason(w, body.Reason)
 	if why == "" {
 		return
 	}
 	if body.Enabled {
 		webhook, back := a.orders.StripeURLs()
+		if body.Sandbox != nil && !*body.Sandbox && (!payments.ValidLiveURL(webhook) || !payments.ValidLiveURL(back)) {
+			problem(w, 400, "invalid_settings", "正式支付需要公网 HTTPS 用户站点地址")
+			return
+		}
 		if !validStripeURL(webhook) || !validStripeURL(back) {
 			problem(w, 400, "invalid_settings", "Stripe 需要 HTTPS 用户站点地址，本机回环地址可使用 HTTP")
 			return
 		}
 	}
-	var saved payments.StripeSettings
+	var saved, other payments.StripeSettings
 	ctx := r.Context()
 	err := a.pool.InTx(ctx, func(tx *sql.Tx) error {
 		var err error
@@ -87,7 +91,11 @@ func (a *API) UpdateStripeSettings(w http.ResponseWriter, r *http.Request) {
 		if err != nil {
 			return err
 		}
-		return adminLog(r, tx, "stripe", "payment.stripe_settings", why)
+		other, err = saved.Alternate(ctx, tx)
+		if err != nil {
+			return err
+		}
+		return adminLog(r, tx, "stripe", "payment.stripe_settings", paymentAuditReason(why, body.Sandbox, body.Enabled))
 	})
 	var invalid payments.Invalid
 	switch {
@@ -96,6 +104,6 @@ func (a *API) UpdateStripeSettings(w http.ResponseWriter, r *http.Request) {
 	case errors.As(err, &invalid):
 		problem(w, 400, "invalid_settings", invalid.Error())
 	default:
-		respond(w, a.stripeSettingsView(saved), err)
+		respond(w, a.stripeSettingsView(saved, other), err)
 	}
 }

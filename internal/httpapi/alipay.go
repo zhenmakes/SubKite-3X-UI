@@ -32,12 +32,17 @@ func (a *API) CheckoutOrder(w http.ResponseWriter, r *http.Request, id contract.
 	if params.Method != nil {
 		method = *params.Method
 	}
-	target, err := a.orders.CheckoutWithMethod(r.Context(), id, viewer(r).ID, string(method))
+	if query.Has("live") && (len(query["live"]) != 1 || params.Live == nil || (query.Get("live") != "true" && query.Get("live") != "false")) {
+		problem(w, 400, "invalid_environment", "请确认支付环境")
+		return
+	}
+	live := params.Live != nil && *params.Live
+	target, err := a.orders.CheckoutInEnvironment(r.Context(), id, viewer(r).ID, string(method), live)
 	switch {
 	case errors.Is(err, payments.ErrDisabled):
-		problem(w, 409, "checkout_disabled", "该测试渠道已停用，请刷新页面")
+		problem(w, 409, "checkout_disabled", "该支付渠道已停用，请刷新页面")
 	case errors.Is(err, commerce.ErrChannelBound):
-		problem(w, 409, "checkout_bound", "该订单已绑定其他支付渠道，请先核实原交易")
+		problem(w, 409, "checkout_bound", "该订单已绑定其他渠道或环境，请先核实原交易")
 	case errors.Is(err, commerce.ErrStripeWindow):
 		problem(w, 409, "stripe_expiring", "首次打开 Stripe 收银台需至少剩余 31 分钟，请先确认原订单未付款")
 	case errors.Is(err, payments.ErrConflict):
@@ -45,15 +50,18 @@ func (a *API) CheckoutOrder(w http.ResponseWriter, r *http.Request, id contract.
 	case errors.Is(err, commerce.ErrCheckoutExpired):
 		problem(w, 409, "checkout_expiring", "订单剩余时间不足一分钟，无法发起支付")
 	case errors.Is(err, commerce.ErrCheckoutPermission):
-		problem(w, 409, "checkout_permission", "支付宝沙箱未授权扫码支付，请联系管理员核对当面付权限，或改用网站支付")
+		problem(w, 409, "checkout_permission", "支付宝未授权扫码支付，请联系管理员核对当面付权限，或改用网站支付")
 	case errors.Is(err, commerce.ErrCheckoutUnavailable):
-		problem(w, 502, "checkout_unavailable", "暂时无法获取测试收银台，请先查询原订单，避免重复付款")
+		problem(w, 502, "checkout_unavailable", "暂时无法获取收银台，请先查询原订单，避免重复付款")
 	case errors.Is(err, paykoi.ErrInvalidRequest):
 		problem(w, 400, "invalid_checkout", "请检查订单金额和支付渠道配置")
 	case err != nil:
 		fail(w, err)
 	default:
 		result := contract.Checkout{Method: method, ExpiresAt: target.ExpiresAt}
+		if live {
+			result.Live = new(true)
+		}
 		if method == contract.Qr {
 			result.QRCode = &target.QRCode
 		} else {
@@ -67,7 +75,7 @@ func (a *API) CheckOrderPayment(w http.ResponseWriter, r *http.Request, id contr
 	o, err := a.orders.CheckPayment(r.Context(), id, viewer(r).ID)
 	switch {
 	case errors.Is(err, commerce.ErrUnconfirmed):
-		problem(w, 409, "unconfirmed", "测试渠道尚未确认付款，请稍后再查")
+		problem(w, 409, "unconfirmed", "支付渠道尚未确认付款，请稍后再查")
 	case errors.Is(err, commerce.ErrCheckLater):
 		w.Header().Set("Retry-After", "5")
 		problem(w, 429, "check_later", "请等待 5 秒再查询")
