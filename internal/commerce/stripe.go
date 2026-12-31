@@ -158,13 +158,15 @@ func (s *Service) checkoutStripe(ctx context.Context, id, owner string, live boo
 		}
 		switch {
 		case o.OwnerID != owner || OrderStatus(o, time.Now()) != "pending" || o.ReviewPending != 0 || o.GrantedAt.Valid || o.PaidAt.Valid ||
-			o.XuiDelivery || o.LegacyPayment || o.SubscriptionID.Valid || o.AmountMinor != order.Amount.Minor || o.Currency != order.Amount.Currency ||
+			(o.XuiDelivery && !o.AutoDelivery) || o.LegacyPayment || o.SubscriptionID.Valid || o.AmountMinor != order.Amount.Minor || o.Currency != order.Amount.Currency ||
 			!o.PayBefore.Time.Equal(order.ExpiresAt) || !time.Now().Before(*session.ExpiresAt):
 			stale = ErrConflict
 		case !cfg.Enabled:
 			stale = payments.ErrDisabled
 		case cfg.Revision != a.revision:
 			stale = payments.ErrConflict
+		case o.AutoDelivery:
+			_, stale = s.autoTargets(ctx, tx, o)
 		}
 		return nil
 	})
@@ -241,6 +243,7 @@ func (s *Service) lookupStripe(ctx context.Context, client *stripe.Client, a str
 		return store.Order{}, ErrPaymentQuery
 	}
 	return s.applyVerified(ctx, Receipt{
+		provider: "stripe", live: a.live,
 		Transaction: "stripe-" + mode + ":" + p.Ref.PaymentID, Order: a.order, Amount: p.Amount.Minor, Currency: p.Amount.Currency,
 	})
 }

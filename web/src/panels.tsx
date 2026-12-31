@@ -46,7 +46,7 @@ export function ManagePanels({user}: {user: User}) {
       <div className="panel-toolbar">
         <div>
           <h2>3X-UI 主控 <span>{data.length}</span></h2>
-          <p>默认在本地模拟交付。仅测试环境可将面板 ID 配置为 <code>SUBKITE_XUI_TEST_PANEL_ID</code>，在赠送权益时逐单确认写入。查看快照不访问主控。</p>
+          <p>自动交付需将面板 ID 配置为 <code>SUBKITE_XUI_DELIVERY_PANEL_ID</code>，再在套餐中开启。测试环境可单独使用 <code>SUBKITE_XUI_TEST_PANEL_ID</code>，赠送时逐单确认。两种模式互斥。</p>
         </div>
         {add}
       </div>
@@ -55,7 +55,7 @@ export function ManagePanels({user}: {user: User}) {
     </> : <section className="surface empty panel-empty">
       <span className="empty-icon"><Server size={23} aria-hidden/></span>
       <h2>添加首个 3X-UI 面板</h2>
-      <p>使用主控地址和 API 令牌，手动测试连接、同步节点与入站。<br/>添加面板不会自动启用测试交付。</p>
+      <p>使用主控地址和 API 令牌，手动测试连接、同步节点与入站。<br/>添加面板不会启用自动交付。</p>
       {add}
     </section>}
     {action && <PanelDialog action={action} close={() => setAction(undefined)} commit={commit} reload={refetch}/>}
@@ -108,6 +108,7 @@ function PanelCard({user, panel, open, commit, reload}: {
         <div>
           <div className="panel-name">
             <h3>{panel.name}</h3>
+            {panel.autoDelivery && <span className="status working">自动交付主控</span>}
             <span className={'status ' + tone} role="status"><i/>{status}</span>
           </div>
           <div className="panel-address">
@@ -196,7 +197,7 @@ function PanelDialog({action: {kind, panel}, close, commit, reload}: {
   const remove = kind === 'remove', toggle = kind === 'toggle'
   const title = remove ? '移除面板' : toggle ? (panel?.enabled ? '停用面板' : '启用面板') : panel ? '编辑面板' : '添加面板'
   const description = remove || toggle ? panel!.name + ' · ' + panel!.origin
-    : panel ? '原地址和令牌留空保留。已绑定测试客户端时不可更换地址。更新令牌后请重新同步资源。'
+    : panel ? '原地址和令牌留空保留。已绑定客户端时不可更换地址。更新令牌后请重新同步资源。'
     : '保存后可手动测试连接或同步资源。只读同步无需写入权限，请按用途授予最小权限。'
   const [conflict, setConflict] = useState(false)
   const schema = panelInput(panel?.revision ?? 0)
@@ -227,8 +228,8 @@ function PanelDialog({action: {kind, panel}, close, commit, reload}: {
   })
   return <Modal title={title} close={close} description={description} busy={isSubmitting}>
     <form className="form-grid panel-form" onSubmit={submit} noValidate autoComplete="off">
-      {remove ? <Notice warn>仅删除本站保存的面板配置和凭据。仍关联线路或测试客户端时无法移除。</Notice>
-        : toggle ? <Notice>停用后不可测试连接、同步资源或新增入站关联。原有关联保留。已绑定测试客户端的主控无法停用。</Notice>
+      {remove ? <Notice warn>仅删除本站保存的面板配置和凭据。仍关联线路或客户端时无法移除。</Notice>
+        : toggle ? <Notice>停用后不可测试连接、同步资源或新增入站关联。原有关联保留。已绑定客户端的主控无法停用。</Notice>
         : <>
           <div className="field">
             <label htmlFor="panel-name">面板名称</label>

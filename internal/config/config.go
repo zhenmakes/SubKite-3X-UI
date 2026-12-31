@@ -30,6 +30,7 @@ type Config struct {
 	Secure, LocalProxy  bool
 	SetupToken          string
 	XUITestPanelID      string
+	XUIDeliveryPanelID  string
 	Secret              []byte
 }
 
@@ -76,12 +77,22 @@ func Load(get Lookup) (Config, error) {
 	if m := get("SUBKITE_MODE"); m != "" && m != "demo" {
 		return c, errors.New("SUBKITE_MODE only supports demo")
 	}
-	if id := get("SUBKITE_XUI_TEST_PANEL_ID"); id != "" {
+	c.XUITestPanelID = get("SUBKITE_XUI_TEST_PANEL_ID")
+	c.XUIDeliveryPanelID = get("SUBKITE_XUI_DELIVERY_PANEL_ID")
+	if c.XUITestPanelID != "" && c.XUIDeliveryPanelID != "" {
+		return c, errors.New("SUBKITE_XUI_TEST_PANEL_ID and SUBKITE_XUI_DELIVERY_PANEL_ID are mutually exclusive")
+	}
+	for name, id := range map[string]string{
+		"SUBKITE_XUI_TEST_PANEL_ID":     c.XUITestPanelID,
+		"SUBKITE_XUI_DELIVERY_PANEL_ID": c.XUIDeliveryPanelID,
+	} {
+		if id == "" {
+			continue
+		}
 		u, err := uuid.Parse(id)
 		if err != nil || u == uuid.Nil || u.String() != id {
-			return c, errors.New("SUBKITE_XUI_TEST_PANEL_ID must be a SubKite panel UUID or empty")
+			return c, errors.New(name + " must be a SubKite panel UUID or empty")
 		}
-		c.XUITestPanelID = id
 	}
 	if tz := get("TZ"); tz != "" {
 		if _, err := time.LoadLocation(tz); err != nil {

@@ -53,9 +53,9 @@ func (s StripeSettings) Alternate(ctx context.Context, db store.DBTX) (StripeSet
 	return other, err
 }
 
-func StripeEnabled(ctx context.Context, db store.DBTX) (bool, error) {
+func StripeEnabled(ctx context.Context, db store.DBTX, liveOnly bool) (bool, error) {
 	var enabled bool
-	err := db.QueryRowContext(ctx, "SELECT enabled FROM stripe_settings ORDER BY revision DESC LIMIT 1").Scan(&enabled)
+	err := db.QueryRowContext(ctx, "SELECT enabled AND (NOT $1 OR NOT sandbox) FROM stripe_settings ORDER BY revision DESC LIMIT 1", liveOnly).Scan(&enabled)
 	return enabled, err
 }
 

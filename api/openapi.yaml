@@ -1525,6 +1525,7 @@ components:
       type: object
       required: [code, name, enabled, panelId, panelName, inboundId, revision, planCount, activePlanCount]
       properties:
+        autoDelivery: {type: boolean, description: 线路已启用且当前主控资源快照允许用于自动交付}
         code: {type: string}
         name: {type: string}
         enabled: {type: boolean}
@@ -1565,6 +1566,7 @@ components:
       type: object
       required: [id, name, origin, hasBasePath, enabled, revision, checkStatus, checkedAt, latencyMs]
       properties:
+        autoDelivery: {type: boolean, description: 本实例指定的自动交付主控，实际可用性仍取决于线路及入站状态}
         id: {type: string}
         name: {type: string}
         origin: {type: string, description: 仅包含 HTTPS 源站，不含管理路径}
@@ -1919,6 +1921,7 @@ components:
       type: object
       required: [name, days, priceMinor, quotaBytes, topupMinor, topupBytes, active, reason]
       properties:
+        autoDelivery: {type: boolean, description: 新建时默认关闭，编辑自动交付套餐时须显式指定是否保留自动交付}
         lineCodes:
           $ref: '#/components/schemas/LineCodes'
         name:
@@ -2007,6 +2010,7 @@ components:
       type: object
       required: [id, name, priceMinor, currency, days, quotaBytes, topupBytes, topupMinor, lines, revision]
       properties:
+        autoDelivery: {type: boolean, description: 新购使用指定的 3X-UI 主控自动交付，仅支持正式支付或管理员赠送}
         id:
           type: string
         revision:
@@ -2211,7 +2215,7 @@ components:
         xuiDelivery:
           type: boolean
           x-go-type: '*bool'
-          description: 显式选择是否写入指定测试主控，续费和加购必须与原订阅一致
+          description: 显式确认是否写入指定主控。自动交付订单必须传 true，续费和加购必须与原订阅一致
     PaymentReview:
       type: object
       required: [id, orderId, planName, code, state, expectedMinor, receivedMinor, expectedCurrency, receivedCurrency, createdAt, updatedAt, revision]
@@ -2258,7 +2262,7 @@ components:
       properties:
         kind:
           type: string
-          description: 'order.created、order.cancelled、order.granted、payment.alipay_checkout、payment.stripe_checkout、payment.epusdt_checkout、payment.applied、payment.review、payment.checking、payment.returned、delivery.partial、delivery.failed、delivery.retry 或 delivery.delivered'
+          description: 'order.created、order.xui_auto、order.cancelled、order.granted、payment.alipay_checkout、payment.stripe_checkout、payment.epusdt_checkout、payment.applied、payment.review、payment.checking、payment.returned、delivery.partial、delivery.failed、delivery.retry 或 delivery.delivered'
         createdAt: {type: string}
     OrderEventPage:
       type: object
@@ -2292,7 +2296,8 @@ components:
       type: object
       required: [id, kind, status, planName, amountMinor, currency, createdAt, payBefore, subscriptionId, lines, reviewPending, reviewReturned]
       properties:
-        xuiDelivery: {type: boolean, description: 已批准的 3X-UI 测试订单，或需批准的测试订阅续费与加量}
+        xuiDelivery: {type: boolean, description: 使用 3X-UI 主控交付，含管理员批准的测试交付}
+        autoDelivery: {type: boolean, description: 下单时已确定为主控自动交付，仅支持正式支付或管理员赠送}
         ownerId: {type: string, description: 仅管理员订单列表提供的接收用户编号}
         gifted: {type: boolean, description: 由管理员赠送，amountMinor 是原价，实收为零}
         legacyPayment: {type: boolean, description: 旧版模拟支付记录，不计收入}
@@ -2334,7 +2339,8 @@ components:
       type: object
       required: [id, planId, planName, status, totalBytes, usedBytes, expiresAt, updatedAt, version, hasLink, linkRevision, lines, usageAt, usageCheckedAt, usageReview, usageStale, usageCounters]
       properties:
-        xuiDelivery: {type: boolean, description: 已绑定 3X-UI 测试客户端，共用累计流量}
+        xuiDelivery: {type: boolean, description: 已绑定 3X-UI 客户端，共用累计流量}
+        autoDelivery: {type: boolean, description: 使用主控自动交付，续费和加购沿用原订阅绑定}
         xuiSyncPending: {type: boolean, description: 客户端启停或流量状态待远端确认}
         id:
           type: string

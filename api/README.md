@@ -69,7 +69,7 @@ SMTP 模式支持 `starttls` 和 `tls`。保存只校验配置，不执行连接
 
 名称限 1 至 48 字，操作原因限 2 至 300 字。检查和同步使用同一面板修订号。只要结果已记录，成功或失败都会递增 `revision`。后续操作请使用响应中的新值。收到 `409 panel_conflict` 时重新读取列表并核对差异。面板已停用时返回 `409 panel_disabled`。同一面板有检查或同步正在进行时，重复发起会收到 `429 panel_busy`。
 
-仍有关联线路的主控不可移除。已有测试客户端绑定时，还禁止停用及更换地址或管理路径，违反限制返回 `409 panel_in_use`。允许单独更换令牌，之后请重新同步资源。
+仍有关联线路的主控不可移除。存在客户端绑定或有效的待付款自动交付订单时，还禁止停用及更换地址或管理路径，违反限制返回 `409 panel_in_use`。允许单独更换令牌，之后请重新同步资源。
 
 **检查结果**　HTTP 200 表示已取得检查结果。请读取 `checkStatus` 判断是否成功。`online` 表示主控返回了有效状态，仍需单独查看 `snapshot.xrayState`。线路连通性和订阅交付情况不在检查范围内。`checkedAt` 使用 UTC，`latencyMs` 表示本次检查耗时。快照中缺失的数值用 `-1` 表示。
 
@@ -105,11 +105,13 @@ SMTP 模式支持 `starttls` 和 `tls`。保存只校验配置，不执行连接
 
 管理端 `GET /api/admin/payments/{alipay|stripe}` 返回当前配置版本、渠道开关 `enabled` 和环境开关 `sandbox`。若另一个环境已有凭据，`alternate` 返回其非敏感摘要。POST 保存时提交原版本号、开关和原因。省略密钥只复用该环境的历史配置。启用正式支付还须提交 `confirmLive=true`。旧客户端省略 `sandbox` 时只允许继续使用沙箱。
 
-用户端 `GET /api/site` 通过 `alipaySandbox`、`alipayLive`、`stripeSandbox`、`stripeLive` 标明可用入口。每个渠道只能启用一种环境。订单 `alipayAttempt` 或 `stripeAttempt` 标记已发起交易，`paymentLive` 为真表示正式付款。续费和加购的 `targetLive` 表示原订阅要求的支付环境。
+用户端 `GET /api/site` 通过 `alipaySandbox`、`alipayLive`、`stripeSandbox`、`stripeLive`、`epusdtLive` 标明可用入口。每个渠道只能启用一种环境。订单 `alipayAttempt`、`stripeAttempt` 或 `epusdtAttempt` 标记已发起交易，`paymentLive` 为真表示正式付款。续费和加购的 `targetLive` 表示原订阅要求的支付环境。
 
-`POST /api/orders/{id}/checkout` 使用 `method=desktop|wap|qr|stripe`。只有付款人确认后才附加 `live=true`。省略时只能发起沙箱付款。环境不符返回 409，重复或无效参数返回 400。正式收银台响应带 `live=true`。查单和验签按原始配置版本处理，不使用浏览器回跳参数。
+`POST /api/orders/{id}/checkout` 使用 `method=desktop|wap|qr|stripe|epusdt`。只有付款人确认后才附加 `live=true`。省略时只能发起沙箱付款。环境不符返回 409，重复或无效参数返回 400。正式收银台响应带 `live=true`。查单和验签按原始配置版本处理，不使用浏览器回跳参数。
 
 Stripe 使用 `GET` 和 `POST /api/admin/payments/stripe`。生产环境要求对应的 Webhook 签名密钥。用户端 `POST /api/payments/stripe/webhook` 接收原始 JSON 请求体和签名头，处理细节见[部署指南](../deploy/README.md#可选的-stripe-webhook)。
+
+EPUSDT 的管理配置使用 `GET` 和 `POST /api/admin/payments/epusdt`。该渠道仅提供正式支付。收银台跳转必须匹配站点配置返回的 `epusdtOrigin`。用户端 `POST /api/payments/epusdt/notify` 接收签名通知，公开查单不触发入账。
 
 ## 支付宝
 
@@ -140,15 +142,21 @@ Stripe 使用 `GET` 和 `POST /api/admin/payments/stripe`。生产环境要求�
 - 成功返回 `Order`，通常处于 `processing`。审计、通知与进度均记录 `order.granted`，操作原因仅向管理端审计开放。重复操作不会再次发放。
 - `gifted=true` 表示管理员免费赠送，`amountMinor` 保留原价。历史模拟记录带 `legacyPayment=true`。两者均不计入实收。
 
+## 主控自动交付
+
+管理端的主控、线路和套餐对象通过 `autoDelivery` 分别标记当前获授权主控、可供选择的入站和套餐交付方式。保存自动套餐时显式传入 `autoDelivery: true`。修改已有自动套餐时不能省略该字段。用户下单不能指定主控或改写模式。
+
+自动交付订单和订阅同时带有 `autoDelivery=true` 和 `xuiDelivery=true`。新购保存套餐选择，续费与加购沿用原订阅的模式与绑定。正式付款必须附加 `live=true`。管理员赠送时须提交 `xuiDelivery=true` 和原因。付款或赠送成功后等待交付状态变为 `delivered`，通过订阅接口签发下载地址。
+
 ## 主控测试交付
 
-仅在[隔离测试配置](../deploy/README.md#主控测试交付)指定唯一主控后，管理员才可选择真实交付。检查资源和提交批准使用本地快照，Worker 在赠送事务提交后访问主控。
+仅在[隔离测试配置](../deploy/README.md#主控测试交付)指定唯一主控后，管理员才可逐笔选择测试交付。检查资源和提交批准使用本地快照，Worker 在赠送事务提交后访问主控。
 
 | 接口或字段 | 调用约定 |
 | --- | --- |
 | `GET /api/admin/orders` | 仅在符合条件的 `pending` 订单上返回 `xuiTestPanel`。它是主控显示名，仅供管理员核对。所有线路须来自指定主控最近成功同步的可选 VLESS 入站 |
 | `POST /api/admin/orders/{id}/grant` | 选择 `xuiDelivery=true` 时，后端重新检查主控、订单与入站。通过后额外记录 `order.xui_approved` 审计，交付任务复用赠送事务 |
-| `Order.xuiDelivery` | 仅选用真实测试交付的新购订单带此标记。测试订阅的续费、加购从下单起即为真，处于 `pending` 时只能等待批准或取消 |
+| `Order.xuiDelivery` | 测试交付和自动交付均为真。没有 `autoDelivery` 标记的测试订阅续费、加购只能等待管理员确认赠送或取消 |
 | `Subscription.xuiDelivery` | 为真时多个入站共享一个客户端和额度，`usedBytes` 为累计上传与下载总和，`usageCounters` 为空数组。不接受管理员手工录入用量 |
 | `Subscription.xuiSyncPending` | 为真表示远端状态尚未确认。暂停、恢复、禁用账号等操作异步同步，客户端应刷新订阅状态。等待同步或 `usageReview` 为真时，测试订阅暂停签发、下载、续费和加购，仍可撤销链接 |
 
@@ -239,7 +247,7 @@ Stripe 使用 `GET` 和 `POST /api/admin/payments/stripe`。生产环境要求�
 - `POST /api/subscriptions/{id}/link/revoke` 要求当前密码与正整数链接版本。撤销后 `hasLink` 变为 `false`，版本保留。同一版本重复撤销不会重复提醒。只有订阅本人可以撤销，已暂停、到期或流量用尽时也可操作。
 - HTTP 401 和 `wrong_password` 表示本次密码确认失败，已登录会话仍然有效。HTTP 409 和 `link_conflict` 表示链接版本已变动，请刷新订阅并重新确认操作。不要自动重试重置或撤销。
 
-用户端 `GET /sub/{token}` 根据订阅的交付方式返回配置。模拟订阅只提供直连样例。测试订阅默认或传 `?format=mihomo` 时返回 `application/yaml`，手动选择组为 `PROXY`。传 `?format=base64` 时返回 `text/plain`，内容为按购买顺序排列、换行分隔的 VLESS 链接的 Base64 编码。两种格式使用同一凭据，无需再次签发。任一入站不匹配或分享链接无效时，整个下载失败，不返回部分配置。
+用户端 `GET /sub/{token}` 根据订阅的交付方式返回配置。模拟订阅只提供直连样例。测试和自动交付订阅默认或传 `?format=mihomo` 时返回 `application/yaml`，手动选择组为 `PROXY`。传 `?format=base64` 时返回 `text/plain`，内容为按购买顺序排列、换行分隔的 VLESS 链接的 Base64 编码。两种格式使用同一凭据，无需再次签发。任一入站不匹配或分享链接无效时，整个下载失败，不返回部分配置。
 
 撤销立即阻止旧地址再次下载，不影响已下载的副本。服务不会自动签发替代链接，也不会停用已导入的客户端。
 

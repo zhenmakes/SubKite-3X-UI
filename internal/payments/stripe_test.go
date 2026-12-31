@@ -79,7 +79,7 @@ func TestStripeSettings(t *testing.T) {
 			require.Equal(t, enabled, s.Enabled)
 			require.Equal(t, api != "", s.HasKey())
 			require.Equal(t, webhook != "", s.HasWebhookSecret)
-			active, err := StripeEnabled(ctx, pool)
+			active, err := StripeEnabled(ctx, pool, false)
 			require.NoError(t, err)
 			require.Equal(t, enabled, active)
 			if s.HasKey() {

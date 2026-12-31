@@ -30,6 +30,9 @@ func subDTO(s store.Subscription) contract.Subscription {
 		UsageStale:    s.UsageAt.Valid && now.Sub(s.UsageAt.Time) > 24*time.Hour,
 		UsageCounters: []contract.UsageCounter{},
 	}
+	if s.AutoDelivery {
+		out.AutoDelivery = new(true)
+	}
 	if s.XuiDelivery {
 		out.XuiDelivery, out.XuiSyncPending = &s.XuiDelivery, &s.XuiSyncPending
 	} else if s.UsageAt.Valid {

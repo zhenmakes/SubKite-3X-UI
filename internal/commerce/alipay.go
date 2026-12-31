@@ -77,7 +77,7 @@ func (s *Service) payableOrder(ctx context.Context, tx *sql.Tx, id, owner, provi
 	if o.OwnerID != owner {
 		return store.Order{}, sql.ErrNoRows
 	}
-	if o.LegacyPayment || o.XuiDelivery || o.Currency != paykoi.CNY || o.AmountMinor <= 0 {
+	if o.LegacyPayment || (o.XuiDelivery && !o.AutoDelivery) || o.Currency != paykoi.CNY || o.AmountMinor <= 0 {
 		return store.Order{}, ErrDisabled
 	}
 	if OrderStatus(o, time.Now()) != "pending" || o.PaidAt.Valid || o.GrantedAt.Valid || o.SubscriptionID.Valid || o.ReviewPending > 0 {
@@ -92,6 +92,11 @@ func (s *Service) payableOrder(ctx context.Context, tx *sql.Tx, id, owner, provi
 	}
 	if p.Provider != "" && p.Provider != provider {
 		return store.Order{}, ErrChannelBound
+	}
+	if o.AutoDelivery {
+		if _, err := s.autoTargets(ctx, tx, o); err != nil {
+			return store.Order{}, err
+		}
 	}
 	return o, nil
 }
@@ -115,7 +120,7 @@ func (s *Service) CheckoutWithMethod(ctx context.Context, id, owner, method stri
 // A live request is a confirmation, never a way for the buyer to choose
 // merchant credentials. Fail closed when a cached checkout page is stale.
 func (s *Service) checkEnvironment(ctx context.Context, tx *sql.Tx, o store.Order, sandbox, live bool) error {
-	if sandbox == live || live && !payments.ValidLiveURL(s.paymentOrigin) {
+	if sandbox == live || live && !payments.ValidLiveURL(s.paymentOrigin) || o.AutoDelivery && !live {
 		return payments.ErrConflict
 	}
 	// Renewals and top-ups cannot turn a sandbox receipt into paid quota.
@@ -365,6 +370,7 @@ func (s *Service) settleAlipay(ctx context.Context, a alipayAttempt, p paykoi.Pa
 		prefix = "alipay-live:"
 	}
 	return s.applyVerified(ctx, Receipt{
+		provider: "alipay", live: a.live,
 		Transaction: prefix + p.TradeID, Order: a.order,
 		Amount: p.Amount.Minor, Currency: p.Amount.Currency,
 	})

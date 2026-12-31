@@ -41,7 +41,7 @@ type Service struct {
 	jobs            *river.Client[*sql.Tx]
 	panel           Panel
 	key             []byte
-	test            *testDelivery
+	xui             *panelDelivery
 	paymentOrigin   string
 	epusdtTransport http.RoundTripper
 }
@@ -152,7 +152,8 @@ func (s *Service) Create(ctx context.Context, p Purchase) (order store.Order, er
 			return ErrPlanChanged
 		}
 		var items []lines.Item
-		var real bool
+		automatic := plan.AutoDelivery
+		real := automatic
 		if p.Kind == "purchase" {
 			items, e = lines.ForPlan(ctx, tx, p.Plan)
 			if e != nil {
@@ -169,8 +170,8 @@ func (s *Service) Create(ctx context.Context, p Purchase) (order store.Order, er
 			if !canAdd(sub, p.Plan, time.Now()) {
 				return ErrDisabled
 			}
-			real = sub.XuiDelivery
-			if real && (!s.samePanel(sub.LineSnapshot) || sub.XuiSyncPending || sub.UsageReview) {
+			real, automatic = sub.XuiDelivery, sub.AutoDelivery
+			if real && (!s.samePanel(sub.LineSnapshot, sub.AutoDelivery) || sub.XuiSyncPending || sub.UsageReview) {
 				return ErrDisabled
 			}
 			// Increases keep the original line identities and bindings, even
@@ -178,6 +179,11 @@ func (s *Service) Create(ctx context.Context, p Purchase) (order store.Order, er
 			items, e = lines.Decode(sub.LineSnapshot)
 			if e != nil {
 				return ErrUnavailable
+			}
+		}
+		if automatic {
+			if _, e = s.resolveAuto(ctx, tx, items, p.Kind == "purchase"); e != nil {
+				return e
 			}
 		}
 		snapshot, e := pendingSnapshot(items)
@@ -188,6 +194,9 @@ func (s *Service) Create(ctx context.Context, p Purchase) (order store.Order, er
 			ID: uuid.NewString(), OwnerID: p.Owner, RequestID: p.Request, Kind: p.Kind, TargetID: p.Target,
 			PlanID: plan.ID, PlanName: plan.Name, AmountMinor: plan.PriceMinor, Currency: plan.Currency,
 			Days: plan.Days, QuotaBytes: plan.QuotaBytes, LineSnapshot: snapshot, XuiDelivery: real,
+		}
+		if automatic {
+			in.AutoDelivery, in.AutoPanelID = true, s.DeliveryPanelID()
 		}
 		if p.Kind == "topup" {
 			in.AmountMinor = plan.TopupMinor
@@ -208,8 +217,8 @@ func (s *Service) Create(ctx context.Context, p Purchase) (order store.Order, er
 		}
 		// A Stripe Checkout Session needs at least 30 minutes. Only new
 		// eligible orders get a longer window. Retries keep their snapshot.
-		if !real && stripeAmount(order) {
-			enabled, err := payments.StripeEnabled(ctx, tx)
+		if (!real || automatic) && stripeAmount(order) {
+			enabled, err := payments.StripeEnabled(ctx, tx, automatic)
 			if err != nil {
 				return err
 			}
@@ -220,7 +229,13 @@ func (s *Service) Create(ctx context.Context, p Purchase) (order store.Order, er
 				}
 			}
 		}
-		return audit(ctx, tx, p.Owner, order.ID, "order.created", p.Kind)
+		if e = audit(ctx, tx, p.Owner, order.ID, "order.created", p.Kind); e != nil {
+			return e
+		}
+		if automatic {
+			return audit(ctx, tx, p.Owner, order.ID, "order.xui_auto", p.Kind)
+		}
+		return nil
 	})
 	return
 }

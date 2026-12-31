@@ -160,12 +160,26 @@ func TestPanelOptIn(t *testing.T) {
 	cfg, err := Load(env{}.get)
 	require.NoError(t, err)
 	require.Empty(t, cfg.XUITestPanelID)
+	require.Empty(t, cfg.XUIDeliveryPanelID)
 	const id = "04b667db-608a-42d9-9ee8-e5fa5070b0a0"
 	cfg, err = Load(env{"SUBKITE_XUI_TEST_PANEL_ID": id}.get)
 	require.NoError(t, err)
 	require.Equal(t, id, cfg.XUITestPanelID)
-	for _, invalid := range []string{"true", "*", "https://example.test", id + " ", strings.ToUpper(id), "00000000-0000-0000-0000-000000000000"} {
-		_, err = Load(env{"SUBKITE_XUI_TEST_PANEL_ID": invalid}.get)
-		require.Error(t, err)
+	require.Empty(t, cfg.XUIDeliveryPanelID)
+	cfg, err = Load(env{"SUBKITE_XUI_DELIVERY_PANEL_ID": id}.get)
+	require.NoError(t, err)
+	require.Equal(t, id, cfg.XUIDeliveryPanelID)
+	require.Empty(t, cfg.XUITestPanelID)
+	for _, other := range []string{id, "18ccecfe-50ea-4fc5-b3e5-b4fe78c3fb92"} {
+		_, err = Load(env{"SUBKITE_XUI_TEST_PANEL_ID": id, "SUBKITE_XUI_DELIVERY_PANEL_ID": other}.get)
+		require.ErrorContains(t, err, "mutually exclusive")
+		require.NotContains(t, err.Error(), id)
+	}
+	for _, name := range []string{"SUBKITE_XUI_TEST_PANEL_ID", "SUBKITE_XUI_DELIVERY_PANEL_ID"} {
+		for _, invalid := range []string{"true", "*", "https://example.test", id + " ", strings.ToUpper(id), "00000000-0000-0000-0000-000000000000"} {
+			_, err = Load(env{name: invalid}.get)
+			require.ErrorContains(t, err, name)
+			require.NotContains(t, err.Error(), invalid)
+		}
 	}
 }

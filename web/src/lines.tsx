@@ -48,7 +48,7 @@ export function ManageLines({user}: {user: User}) {
   const columns: ColumnDef<AdminLine>[] = [
     {header: '线路 / 代码', id: 'item', accessorFn: l => l.name + ' ' + l.code,
       cell: ({row: {original: l}}) => <RecordItem name={l.name} id={l.code}/>},
-    {header: '主控 / 入站', accessorFn: l => l.panelId ? l.panelName + ' · #' + l.inboundId : '纯模拟'},
+    {header: '主控 / 入站', accessorFn: l => l.panelId ? l.panelName + ' · #' + l.inboundId + (l.autoDelivery ? ' · 可自动交付' : '') : '纯模拟'},
     {header: '套餐引用', id: 'references',
       cell: ({row}) => <References user={user} line={row.original}/>},
     {header: '状态', id: 'status', accessorFn: l => l.enabled ? '已启用' : '已停用',
@@ -70,12 +70,12 @@ export function ManageLines({user}: {user: User}) {
   return <div className="line-catalog">
     {error && <Failure error={error} retry={refetch}/>}
     {data.length ? <>
-      <p>默认模拟交付。测试交付要求订单全部线路关联同一指定主控上已同步并启用的 VLESS 入站。在售套餐使用的线路不能停用，解除全部套餐引用后才能移除。</p>
+      <p>自动交付要求套餐全部线路关联同一指定主控上已同步并启用的 VLESS 入站。在售套餐使用的线路不能停用，解除全部套餐引用后才能移除。</p>
       <Records rows={data} columns={columns} placeholder="搜索线路、代码或主控" label="线路管理" action={create}/>
     </> : <section className="surface empty account-empty">
       <span className="empty-icon"><Route size={21} aria-hidden/></span>
       <h2>新建首条线路</h2>
-      <p>启用后即可在套餐中选择。关联主控不会自动启用测试交付。</p>
+      <p>启用后即可在套餐中选择。需在套餐中单独开启自动交付。</p>
       {create}
     </section>}
     {action && <LineDialog user={user} action={action} lines={data} close={() => setAction(undefined)}/>}

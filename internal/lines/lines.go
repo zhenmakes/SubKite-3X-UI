@@ -32,6 +32,9 @@ type Item struct {
 	Status    string `json:"status"`
 	PanelID   string `json:"panelId,omitempty"`
 	InboundID int    `json:"inboundId,omitempty"`
+	// Pin the remote endpoint for automatic orders before opening checkout.
+	NodeID int `json:"nodeId,omitempty"`
+	Port   int `json:"port,omitempty"`
 }
 
 func ValidCode(code string) bool {

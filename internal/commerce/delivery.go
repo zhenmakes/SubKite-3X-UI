@@ -139,11 +139,11 @@ func (s *Service) deliver(ctx context.Context, a Deliver) error {
 		return ErrUnavailable
 	}
 	var lease *clientLease
-	if d.sub.XuiDelivery != d.order.XuiDelivery {
+	if d.sub.XuiDelivery != d.order.XuiDelivery || d.sub.AutoDelivery != d.order.AutoDelivery {
 		return ErrConflict
 	}
 	if d.sub.XuiDelivery {
-		if !s.samePanel(d.order.LineSnapshot) {
+		if !s.samePanel(d.order.LineSnapshot, d.order.AutoDelivery) {
 			return river.JobSnooze(time.Minute)
 		}
 		lease, err = s.claimClient(ctx, d.sub.ID, false)
@@ -168,7 +168,7 @@ func (s *Service) runDelivery(ctx context.Context, a Deliver, d delivery, items 
 		if lease == nil {
 			ready, err = s.ensureLines(ctx, d.sub, items)
 		} else {
-			ready, err = s.ensureTestClient(ctx, d, a, items, lease)
+			ready, err = s.ensurePanelClient(ctx, d, a, items, lease)
 		}
 		if err != nil {
 			return err
@@ -268,7 +268,7 @@ func (s *Service) Retry(ctx context.Context, actor, id, reason string) (order st
 			d.version != d.sub.Version || d.sub.DeliveredVersion == d.sub.Version {
 			return ErrConflict
 		}
-		if d.sub.XuiDelivery && !s.samePanel(d.sub.LineSnapshot) {
+		if d.sub.XuiDelivery && !s.samePanel(d.sub.LineSnapshot, d.sub.AutoDelivery) {
 			return ErrDisabled
 		}
 		// Invalidate any existing delayed message without losing its audit trail.
@@ -310,7 +310,7 @@ func (s *Service) Pause(ctx context.Context, actor, id, reason string, paused bo
 			return e
 		}
 		if sub.XuiDelivery {
-			if !s.samePanel(sub.LineSnapshot) {
+			if !s.samePanel(sub.LineSnapshot, sub.AutoDelivery) {
 				return ErrDisabled
 			}
 			if e = requestSync(ctx, tx, id); e != nil {

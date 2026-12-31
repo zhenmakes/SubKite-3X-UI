@@ -7,7 +7,7 @@
 import { useRef, useState } from 'react'
 import { ChevronDown, Columns2 } from 'lucide-react'
 import type { Plan } from './api/client'
-import { formatGB, money } from './domain'
+import { deliveryName, formatGB, money } from './domain'
 import { Button, Modal } from './ui'
 import './plan-comparison.css'
 
@@ -59,6 +59,7 @@ export function PlanComparison({plans, current, choose}: ComparisonProps) {
             <tr><th scope="row">共享流量</th>{pair.map(p => <td key={p.id}>{formatGB(p.quotaBytes)}</td>)}</tr>
             <tr><th scope="row">加购价格</th>{pair.map(p => <td key={p.id}>{money(p.topupMinor, p.currency)}</td>)}</tr>
             <tr><th scope="row">加购容量</th>{pair.map(p => <td key={p.id}>{formatGB(p.topupBytes)}</td>)}</tr>
+            <tr><th scope="row">交付方式</th>{pair.map(p => <td key={p.id}>{deliveryName(p)}</td>)}</tr>
             <tr><th scope="row">套餐线路</th>{pair.map(p => <td key={p.id}><LineNames plan={p}/></td>)}</tr>
           </tbody>
         </table>

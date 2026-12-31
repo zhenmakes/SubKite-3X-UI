@@ -48,19 +48,22 @@ type Order struct {
 	XuiDelivery    bool
 	LegacyPayment  bool
 	GrantedAt      sql.NullTime
+	AutoDelivery   bool
+	AutoPanelID    string
 }
 
 type Plan struct {
-	ID         string
-	Name       string
-	PriceMinor int64
-	Currency   string
-	Days       int32
-	QuotaBytes int64
-	TopupMinor int64
-	TopupBytes int64
-	Active     bool
-	Revision   int32
+	ID           string
+	Name         string
+	PriceMinor   int64
+	Currency     string
+	Days         int32
+	QuotaBytes   int64
+	TopupMinor   int64
+	TopupBytes   int64
+	Active       bool
+	Revision     int32
+	AutoDelivery bool
 }
 
 type SiteSetting struct {
@@ -102,4 +105,5 @@ type Subscription struct {
 	LinkRevision     int64
 	XuiDelivery      bool
 	XuiSyncPending   bool
+	AutoDelivery     bool
 }

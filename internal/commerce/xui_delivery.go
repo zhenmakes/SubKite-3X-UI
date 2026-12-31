@@ -34,14 +34,15 @@ type clientLease struct {
 }
 
 func (s *Service) claimClient(ctx context.Context, sub string, dueOnly bool) (*clientLease, error) {
-	if s.test == nil {
+	if s.xui == nil {
 		return nil, ErrDisabled
 	}
 	l := &clientLease{service: s, sub: sub, id: uuid.NewString()}
 	now := time.Now()
 	err := s.pool.QueryRowContext(ctx, `UPDATE xui_clients SET lease_id=$1,lease_until=$2
  WHERE subscription_id=$3 AND panel_id=$4 AND lease_until<=$5 AND (NOT $6 OR next_check<=$5)
- RETURNING unconfirmed,access_revision,applied_revision`, l.id, now.Add(time.Minute).Unix(), sub, s.test.id, now.Unix(), dueOnly).Scan(&l.unconfirmed, &l.access, &l.applied)
+ AND EXISTS (SELECT 1 FROM subscriptions WHERE id=$3 AND auto_delivery=$7)
+ RETURNING unconfirmed,access_revision,applied_revision`, l.id, now.Add(time.Minute).Unix(), sub, s.xui.id, now.Unix(), dueOnly, s.xui.automatic).Scan(&l.unconfirmed, &l.access, &l.applied)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}
@@ -76,7 +77,7 @@ func (l *clientLease) apply(ctx context.Context, base, token string, t xui.Clien
 	if err := l.mark(ctx, true); err != nil {
 		return xui.ClientState{}, err
 	}
-	got, err := l.service.test.client.EnsureClient(ctx, base, token, t)
+	got, err := l.service.xui.client.EnsureClient(ctx, base, token, t)
 	if err != nil {
 		return got, ErrUnavailable
 	}
@@ -86,7 +87,7 @@ func (l *clientLease) apply(ctx context.Context, base, token string, t xui.Clien
 	return got, nil
 }
 
-func (s *Service) ensureTestClient(ctx context.Context, d delivery, a Deliver, items []lines.Item, lease *clientLease) (bool, error) {
+func (s *Service) ensurePanelClient(ctx context.Context, d delivery, a Deliver, items []lines.Item, lease *clientLease) (bool, error) {
 	// Recheck the task after taking the lease. An older job can have been
 	// superseded by a manual retry or another version while waiting.
 	err := s.pool.InTx(ctx, func(tx *sql.Tx) error {
@@ -132,7 +133,7 @@ func (s *Service) ensureTestClient(ctx context.Context, d delivery, a Deliver, i
 	}
 	t.Enabled = d.sub.ExpiresAt.Valid
 	var got xui.ClientState
-	err = s.test.connections.WithConnection(ctx, s.test.id, func(base, token string) error {
+	err = s.xui.connections.WithConnection(ctx, s.xui.id, func(base, token string) error {
 		var e error
 		got, e = lease.apply(ctx, base, token, t)
 		if e != nil || !got.Matches || !got.Exists {
@@ -156,7 +157,7 @@ func (s *Service) ensureTestClient(ctx context.Context, d delivery, a Deliver, i
 // 3X-UI v3.13 lists links in inbound ID order. Require a single endpoint
 // per inbound and verify its port before restoring the purchased order.
 func (s *Service) render(ctx context.Context, base, token string, t xui.ClientTarget, items []lines.Item, targets []endpoint, format string) ([]byte, error) {
-	links, err := s.test.client.ClientLinks(ctx, base, token, t)
+	links, err := s.xui.client.ClientLinks(ctx, base, token, t)
 	if err != nil || len(links) != len(items) {
 		return nil, ErrUnavailable
 	}
@@ -187,7 +188,7 @@ func (s *Service) TestProfile(ctx context.Context, secret string, sub store.Subs
 	if format != "" && format != "mihomo" && format != "base64" {
 		return nil, ErrInvalid
 	}
-	if !sub.XuiDelivery || s.test == nil {
+	if !sub.XuiDelivery || s.xui == nil {
 		return nil, ErrDisabled
 	}
 	items, err := readyLines(sub.LineSnapshot)
@@ -200,7 +201,7 @@ func (s *Service) TestProfile(ctx context.Context, secret string, sub store.Subs
 	}
 	t.Enabled = true
 	var payload []byte
-	err = s.test.connections.WithConnection(ctx, s.test.id, func(base, token string) error {
+	err = s.xui.connections.WithConnection(ctx, s.xui.id, func(base, token string) error {
 		var err error
 		payload, err = s.render(ctx, base, token, t, items, targets, format)
 		return err

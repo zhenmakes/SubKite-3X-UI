@@ -158,12 +158,14 @@ func (s *Service) checkoutEpusdt(ctx context.Context, id, owner string, live boo
 		}
 		switch {
 		case o.OwnerID != owner || OrderStatus(o, time.Now()) != "pending" || o.PaidAt.Valid || o.GrantedAt.Valid || o.SubscriptionID.Valid || o.ReviewPending > 0 ||
-			o.XuiDelivery || o.LegacyPayment || o.AmountMinor != order.AmountMinor || o.Currency != order.Currency || !o.PayBefore.Time.Equal(order.PayBefore.Time):
+			(o.XuiDelivery && !o.AutoDelivery) || o.LegacyPayment || o.AmountMinor != order.AmountMinor || o.Currency != order.Currency || !o.PayBefore.Time.Equal(order.PayBefore.Time):
 			stale = ErrConflict
 		case !current.Enabled:
 			stale = payments.ErrDisabled
 		case current.Revision != a.revision:
 			stale = payments.ErrConflict
+		case o.AutoDelivery:
+			_, stale = s.autoTargets(ctx, tx, o)
 		}
 		return nil
 	})
@@ -273,7 +275,7 @@ func (s *Service) ReceiveEpusdt(ctx context.Context, in paykoi.WebhookInput) (pa
 		event.ActualAmount != a.amount || event.ReceiveAddress != a.address || event.BlockTransactionID == "" {
 		return ack, ErrInvalid
 	}
-	_, err = s.applyVerified(ctx, Receipt{Transaction: "epusdt-tron:" + event.BlockTransactionID,
+	_, err = s.applyVerified(ctx, Receipt{provider: "epusdt", live: true, Transaction: "epusdt-tron:" + event.BlockTransactionID,
 		Order: id, Amount: price.Minor, Currency: price.Currency})
 	if err != nil {
 		return ack, err

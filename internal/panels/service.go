@@ -139,7 +139,7 @@ func (s *Service) Save(ctx context.Context, actor, id string, in contract.PanelI
 		} else {
 			action = "updated"
 			if value(in.BaseURL) != "" || !*in.Enabled {
-				// A queued test order must never be redirected to a different panel.
+				// A pending or queued order must never be redirected to a different panel.
 				if err = s.protectEndpoint(ctx, tx, previous, row, *in.Enabled); err != nil {
 					return err
 				}
@@ -191,7 +191,9 @@ func (s *Service) Remove(ctx context.Context, actor, id string, in contract.Pane
 			return err
 		}
 		var inUse bool
-		if err = tx.QueryRowContext(ctx, "SELECT EXISTS (SELECT 1 FROM service_lines WHERE panel_id=$1 UNION ALL SELECT 1 FROM xui_clients WHERE panel_id=$1)", id).Scan(&inUse); err != nil {
+		if err = tx.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM service_lines WHERE panel_id=$1
+ UNION ALL SELECT 1 FROM xui_clients WHERE panel_id=$1
+ UNION ALL SELECT 1 FROM orders WHERE auto_delivery AND auto_panel_id=$1 AND status='pending' AND pay_before>CURRENT_TIMESTAMP)`, id).Scan(&inUse); err != nil {
 			return err
 		}
 		if inUse {

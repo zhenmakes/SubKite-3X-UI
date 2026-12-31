@@ -24,25 +24,26 @@ export function hasLiveChannel(site: Channels | undefined, minor?: string) {
   return !!site?.alipayLive || (!!site?.stripeLive && (minor === undefined || minor.length <= 8)) || supportsEpusdt(site, minor)
 }
 
-export function channelName(site: Channels | undefined, currency?: string, minor?: string) {
+export function channelName(site: Channels | undefined, currency?: string, minor?: string, liveOnly = false) {
   if (minor !== undefined && (!currency || !validAmount(currency, minor))) return ''
-  const alipay = site?.alipayLive ? '支付宝正式支付' : site?.alipaySandbox ? '支付宝沙箱' : ''
+  const alipay = site?.alipayLive ? '支付宝正式支付' : !liveOnly && site?.alipaySandbox ? '支付宝沙箱' : ''
   const stripe = minor !== undefined && minor.length > 8 ? ''
-    : site?.stripeLive ? 'Stripe 正式支付' : site?.stripeSandbox ? 'Stripe 沙箱' : ''
+    : site?.stripeLive ? 'Stripe 正式支付' : !liveOnly && site?.stripeSandbox ? 'Stripe 沙箱' : ''
   const epusdt = supportsEpusdt(site, minor) ? 'EPUSDT 正式支付' : ''
   if (alipay && stripe && !hasLiveChannel(site, minor)) return '支付宝或 Stripe 沙箱'
   return [alipay, stripe, epusdt].filter(Boolean).join('或')
 }
 
 type Payable = Pick<Order, 'status' | 'currency' | 'amountMinor' | 'payBefore' | 'legacyPayment' | 'gifted' |
-  'xuiDelivery' | 'paymentLive' | 'targetLive' | 'alipayAttempt' | 'stripeAttempt' | 'epusdtAttempt' | 'reviewPending' | 'reviewReturned'>
+  'xuiDelivery' | 'autoDelivery' | 'paymentLive' | 'targetLive' | 'alipayAttempt' | 'stripeAttempt' | 'epusdtAttempt' | 'reviewPending' | 'reviewReturned'>
 
 export function paymentAttempts(order: Payable) {
   return gateways.filter(gateway => order[`${gateway}Attempt`])
 }
 
 export function checkoutActions(order: Payable | undefined, site: Channels | undefined, now: number) {
-  if (!order || order.gifted || order.legacyPayment || order.xuiDelivery || order.reviewPending > 0 ||
+  // Local orders have neither flag. Test grants have only xuiDelivery and never accept payment.
+  if (!order || order.gifted || order.legacyPayment || !!order.xuiDelivery !== !!order.autoDelivery || order.reviewPending > 0 ||
     order.reviewReturned > 0 || !validAmount(order.currency, order.amountMinor)) return {}
   const attempts = paymentAttempts(order)
   if (attempts.length > 1) return {}
@@ -51,7 +52,7 @@ export function checkoutActions(order: Payable | undefined, site: Channels | und
   if (order.status !== 'pending') return {}
   const remaining = Date.parse(order.payBefore) - now
   const allowed = (gateway: Gateway, sandbox?: boolean, live?: boolean) =>
-    !!sandbox !== !!live && (!check || (attempts[0] === gateway && !!order.paymentLive === !!live)) &&
+    !!sandbox !== !!live && (!order.autoDelivery || !!live) && (!check || (attempts[0] === gateway && !!order.paymentLive === !!live)) &&
     (order.targetLive === undefined || order.targetLive === !!live)
   const alipay = allowed('alipay', site?.alipaySandbox, site?.alipayLive)
   const stripe = allowed('stripe', site?.stripeSandbox, site?.stripeLive) && order.amountMinor.length <= 8

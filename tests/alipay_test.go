@@ -37,15 +37,24 @@ const (
 // Keep the simulated provider's signing key out of the application.
 func enableAlipay(t *testing.T, f shopFixture, revision int) *rsa.PrivateKey {
 	t.Helper()
+	return configureFixtureAlipay(t, f, revision, false)
+}
+
+func configureFixtureAlipay(t *testing.T, f shopFixture, revision int, live bool) *rsa.PrivateKey {
+	t.Helper()
 	app, err := rsa.GenerateKey(rand.Reader, 2048)
 	require.NoError(t, err)
 	provider, err := rsa.GenerateKey(rand.Reader, 2048)
 	require.NoError(t, err)
-	settings := fetch[contract.AlipaySettings](t, f.admin, "POST", alipaySettingsPath, contract.UpdateAlipaySettings{
+	input := contract.UpdateAlipaySettings{
 		Revision: revision, Enabled: true, AppID: "123", SellerID: "456", Reason: "配置测试沙箱",
 		PrivateKey:      new(base64.StdEncoding.EncodeToString(x509.MarshalPKCS1PrivateKey(app))),
 		AlipayPublicKey: new(base64.StdEncoding.EncodeToString(x509.MarshalPKCS1PublicKey(&provider.PublicKey))),
-	})
+	}
+	if live {
+		input.Sandbox, input.ConfirmLive, input.Reason = new(false), new(true), "离线测试正式支付流程"
+	}
+	settings := fetch[contract.AlipaySettings](t, f.admin, "POST", alipaySettingsPath, input)
 	require.Equal(t, revision+1, settings.Revision)
 	require.True(t, settings.Enabled && settings.HasKeys)
 	return provider

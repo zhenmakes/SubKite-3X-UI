@@ -75,7 +75,7 @@ function LinkDialog({sub, revoke, close}: Target & {close: () => void}) {
         : sub.hasLink ? '旧地址将立即失效，所有设备都需更新订阅链接。重置不会撤销已经下载的连接配置。'
           : '链接只在生成后显示一次，请妥善保管。'}</Notice>
       {sub.xuiDelivery && <Notice warn>{revoke ? '撤销下载链接不会停用真实客户端。'
-        : '链接可下载真实客户端配置，默认格式为 Mihomo。仅限本人测试，请勿转发。'}</Notice>}
+        : <>链接可下载真实客户端配置，默认格式为 Mihomo。{!sub.autoDelivery && '仅限本人测试，'}请勿转发。</>}</Notice>}
       <label className="field">验证登录密码
         <input type="password" autoComplete="current-password" value={password} required disabled={busy}
           aria-invalid={error instanceof WrongPassword} placeholder="请输入账号密码"

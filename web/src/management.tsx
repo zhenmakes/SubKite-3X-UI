@@ -15,7 +15,7 @@ import {
   operations, refresh, SupportConflict, useAdminLines, useAdminPlans, useAdminUsers,
   type AdminLine, type AdminPlan, type AdminUser, type User,
 } from './api/admin'
-import { dateTime, formatGB, money } from './domain'
+import { dateTime, deliveryName, formatGB, money } from './domain'
 import { canPublish, maxPlanLines, planDefaults, planInput, reasonInput } from './plan-input'
 import { Records, RecordItem } from './records'
 import { Button, Failure, Loader, Modal, Notice } from './ui'
@@ -72,8 +72,8 @@ function UserChange({action: {mode, target}, close}: {action: UserAction; close:
     submit={reason => operations.setSupport(target.id, {enabled: !support, revision: target.supportRevision, reason})}/>
   return <ConfirmChange title={target.disabledAt ? '启用用户' : '禁用用户'} description={target.email}
     warning={target.disabledAt
-      ? '启用后用户需要重新登录，仍在有效期内的订阅可恢复下载。客服权限不会自动恢复。测试订阅的客户端状态将异步同步到主控。'
-      : '该用户将退出登录，并暂时无法登录和下载订阅。订阅的有效期继续计算。测试订阅将异步停用真实客户端。' +
+      ? '启用后用户需要重新登录，仍在有效期内的订阅可恢复下载。客服权限不会自动恢复。3X-UI 客户端状态将异步同步到主控。'
+      : '该用户将退出登录，并暂时无法登录和下载订阅。订阅的有效期继续计算。系统将异步停用该用户的 3X-UI 客户端。' +
         (support ? '同时撤销客服权限，重新启用时不会自动恢复。' : '')}
     danger={!target.disabledAt} close={close}
     submit={reason => operations[target.disabledAt ? 'enable' : 'disable'](target.id, reason)}/>
@@ -119,14 +119,14 @@ export function ManagePlans({user}: {user: User}) {
   if (linesError) return <Failure error={linesError} retry={reloadLines}/>
   if (!data || !lines) return <Loader/>
   const close = () => setAction(undefined)
-  const publishBlocked = (plan: AdminPlan) => !plan.active && !canPublish(plan.lineCodes, lines)
+  const ready = (plan: AdminPlan) => canPublish(plan.lineCodes, lines, plan.autoDelivery)
   const columns: ColumnDef<AdminPlan>[] = [
-    {header: '套餐 / 套餐编号', id: 'item', accessorFn: p => [p.name, p.id, ...p.lines, ...p.lineCodes].join(' '),
+    {header: '套餐 / 套餐编号', id: 'item', accessorFn: p => [p.name, p.id, deliveryName(p), ...p.lines, ...p.lineCodes].join(' '),
       cell: ({row: {original: p}}) => <>
         <RecordItem name={p.name} id={p.id}/>
         <div className="plan-line-summary">
-          {p.lines.length} 条线路 · {p.lines.slice(0, 2).join('、')}{p.lines.length > 2 && ' 等'}
-          {publishBlocked(p) && <span>请先编辑套餐，替换不可用线路</span>}
+          {deliveryName(p)} · {p.lines.length} 条线路 · {p.lines.slice(0, 2).join('、')}{p.lines.length > 2 && ' 等'}
+          {!ready(p) && <span>{p.autoDelivery ? '自动交付不可用，请检查主控和线路' : '请先编辑套餐，替换不可用线路'}</span>}
         </div>
       </>},
     {header: '价格 / 有效期 / 流量', accessorFn: p => `${money(p.priceMinor, p.currency)} · ${p.days} 天 · ${formatGB(p.quotaBytes)}`},
@@ -137,7 +137,7 @@ export function ManagePlans({user}: {user: User}) {
         : <span className="status off"><i/>已下架</span>},
     {header: '操作', id: 'actions', cell: ({row: {original: plan}}) => <div className="actions justify-end">
       <button className="text-link" onClick={() => setAction({mode: 'edit', plan})}>编辑</button>
-      <button className="text-link" disabled={publishBlocked(plan)}
+      <button className="text-link" disabled={!plan.active && !ready(plan)}
         onClick={() => setAction({mode: 'toggle', plan})}>{plan.active ? '下架' : '上架'}</button>
     </div>},
   ]
@@ -149,12 +149,14 @@ export function ManagePlans({user}: {user: User}) {
     {toggle && <ConfirmChange title={toggle.active ? '下架套餐' : '上架套餐'} description={toggle.name}
       warning={toggle.active
         ? '下架后用户暂时无法新购、续费或加购，已有订单和订阅的权益保持不变。'
+        : toggle.autoDelivery ? '上架后，正式付款或管理员赠送会自动在 3X-UI 主控创建客户端。'
         : '上架后，套餐将出现在选购页，用户可以下单。'}
       danger={toggle.active} close={close}
       submit={reason => {
         const {name, priceMinor, days, quotaBytes, topupMinor, topupBytes, revision, active, lineCodes} = toggle
         return operations.updatePlan(toggle.id, {
           name, priceMinor, days, quotaBytes, topupMinor, topupBytes, revision, lineCodes, active: !active, reason,
+          autoDelivery: !!toggle.autoDelivery,
         })
       }}/>}
   </>
@@ -176,6 +178,9 @@ function PlanEditor({plan, lines, close}: {plan?: AdminPlan; lines: AdminLine[];
       defaultValues: planDefaults(plan, lines),
     })
   const {field: selected} = useController({control, name: 'lineCodes'})
+  const {field: auto} = useController({control, name: 'autoDelivery'})
+  const ready = canPublish(selected.value, lines, true)
+  const panel = lines.find(line => line.code === selected.value[0])?.panelName
   const submit = handleSubmit(async body => {
     const unavailable = body.lineCodes.some(code => !lines.some(line =>
       line.code === code && (line.enabled || (!body.active && plan?.lineCodes.includes(code)))))
@@ -183,6 +188,7 @@ function PlanEditor({plan, lines, close}: {plan?: AdminPlan; lines: AdminLine[];
       setError('lineCodes', {message: '请移除不可用的线路后再保存'})
       return
     }
+    if (body.autoDelivery && !ready) return
     try {
       if (plan) await operations.updatePlan(plan.id, {...body, revision: plan.revision})
       else await operations.createPlan(body)
@@ -194,7 +200,7 @@ function PlanEditor({plan, lines, close}: {plan?: AdminPlan; lines: AdminLine[];
     }
   })
   return <Modal title={plan ? '编辑套餐' : '新建套餐'} close={close} busy={isSubmitting}
-    description={plan ? '仅影响后续下单。已有订阅续费或加购时保留原线路。' : '选择线路并设置价格。可保存为下架状态，稍后上架。'}>
+    description={plan ? '已有订单和订阅保留原交付方式与线路。续费和加购使用最新价格。' : '选择线路并设置价格。可保存为下架状态，稍后上架。'}>
     <form className="form-grid plan-form" onSubmit={submit} noValidate>
       <div className="plan-fields">
         {fields.map(([key, label, placeholder, inputMode]) => <label className="field" key={key}>
@@ -205,6 +211,21 @@ function PlanEditor({plan, lines, close}: {plan?: AdminPlan; lines: AdminLine[];
         </label>)}
       </div>
       <LineSelection lines={lines} codes={selected.value} update={selected.onChange} error={errors.lineCodes?.message}/>
+      <div className="field">
+        <label htmlFor="plan-delivery">交付方式</label>
+        <select {...auto} id="plan-delivery" className="grant-delivery"
+          value={auto.value ? 'automatic' : 'local'} onChange={e => auto.onChange(e.target.value === 'automatic')}
+          aria-describedby="plan-delivery-help" disabled={isSubmitting}>
+          <option value="local">本地交付 · 仅直连样例</option>
+          <option value="automatic" disabled={!ready}>3X-UI 自动交付</option>
+        </select>
+        <p id="plan-delivery-help" className="subtext text-xs font-normal" aria-live="polite">
+          {ready ? auto.value
+            ? <>正式付款或管理员赠送后，将在「{panel}」创建真实客户端。多条线路共享额度，不支持沙箱付款。</>
+            : <>全部线路可在「{panel}」自动交付。当前仅交付本地样例。</>
+            : '自动交付要求全部线路关联指定主控上可用的 VLESS 入站，请在面板管理和线路管理中核对。'}
+        </p>
+      </div>
       <label className="field">操作原因
         <textarea {...register('reason')} rows={2} maxLength={300} placeholder="请填写 2 至 300 字，原因将记入审计日志" aria-invalid={!!errors.reason}/>
         {errors.reason && <small role="alert">{errors.reason.message}</small>}
@@ -213,7 +234,7 @@ function PlanEditor({plan, lines, close}: {plan?: AdminPlan; lines: AdminLine[];
       <div className="actions justify-end">
         {!plan && <label className="publish-choice"><input type="checkbox" {...register('active')}/>立即上架</label>}
         <Button variant="outline" onClick={close} disabled={isSubmitting}>取消</Button>
-        <Button type="submit" loading={isSubmitting} disabled={!lines.some(line => line.enabled) && !plan}>
+        <Button type="submit" loading={isSubmitting} disabled={(auto.value && !ready) || (!lines.some(line => line.enabled) && !plan)}>
           {plan ? '保存修改' : '创建套餐'}
         </Button>
       </div>
@@ -244,7 +265,8 @@ function LineSelection({lines, codes, update, error}: {
         const name = line?.name || code
         return <li key={code}>
           <span className="line-position">{index + 1}</span>
-          <div>{name} <span className="mono">{code}</span>{!line?.enabled && <strong>不可用</strong>}</div>
+          <div>{name} <span className="mono">{code}</span>{!line?.enabled ? <strong>不可用</strong>
+            : line.autoDelivery && <span> · 可自动交付</span>}</div>
           <button type="button" aria-label={'上移 ' + name} aria-disabled={!index}
             onClick={() => move(index, -1)}><ArrowUp size={15}/></button>
           <button type="button" aria-label={'下移 ' + name} aria-disabled={index === codes.length - 1}
@@ -258,7 +280,7 @@ function LineSelection({lines, codes, update, error}: {
     </ol>
     {next && !full ? <div className="line-picker">
       <select ref={picker} aria-label="可选线路" value={next.code} onChange={e => setChoice(e.target.value)}>
-        {available.map(line => <option key={line.code} value={line.code}>{line.name} · {line.code}</option>)}
+        {available.map(line => <option key={line.code} value={line.code}>{line.name} · {line.code}{line.autoDelivery && ' · 可自动交付'}</option>)}
       </select>
       <Button variant="outline" size="sm" onClick={() => update([...codes, next.code])}><Plus size={14}/>添加线路</Button>
     </div> : <p>{full ? '已选满 16 条线路' : codes.length ? '已选全部可用线路' : '请先在「线路管理」中启用线路'}</p>}

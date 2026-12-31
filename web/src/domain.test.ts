@@ -22,6 +22,10 @@ describe('权益与成交显示', () => {
     expect(canGrant({...order, xuiDelivery: true})).toBe(false)
     expect(canGrant({...order, xuiDelivery: true, xuiTestPanel: ' '})).toBe(false)
     expect(canGrant({...order, xuiDelivery: true, xuiTestPanel: '测试'})).toBe(true)
+    expect(canGrant({...order, autoDelivery: true})).toBe(false)
+    expect(canGrant({...order, autoDelivery: true, xuiDelivery: true})).toBe(true)
+    expect(canGrant({...order, autoDelivery: true, xuiDelivery: true, stripeAttempt: true})).toBe(false)
+    expect(canGrant({...order, autoDelivery: true, xuiDelivery: true, xuiTestPanel: '测试'})).toBe(false)
     for (const status of ['delivered', 'paid', 'processing', 'cancelled', 'expired', 'review']) {
       expect(canGrant({...order, status, xuiTestPanel: '测试'})).toBe(false)
     }

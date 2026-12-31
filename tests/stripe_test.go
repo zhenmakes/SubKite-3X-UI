@@ -49,7 +49,7 @@ type stripeGateway struct {
 // The browsers use their own loopback-only transports. Install this before
 // starting either server and restore it after both have stopped. Never forward
 // SDK traffic, even on an unexpected host or unplanned retry.
-func stripeShop(t *testing.T, pool *db.DB) (shopFixture, *stripeGateway) {
+func installStripeGateway(t *testing.T, pool *db.DB) *stripeGateway {
 	t.Helper()
 	g := &stripeGateway{
 		t: t, pool: pool, key: "rk_test_" + rand.Text(), secret: "whsec_" + rand.Text(),
@@ -61,6 +61,12 @@ func stripeShop(t *testing.T, pool *db.DB) (shopFixture, *stripeGateway) {
 		http.DefaultTransport = old
 		require.Empty(t, g.steps, "missing Stripe requests")
 	})
+	return g
+}
+
+func stripeShop(t *testing.T, pool *db.DB) (shopFixture, *stripeGateway) {
+	t.Helper()
+	g := installStripeGateway(t, pool)
 	f := setupShop(t, pool)
 	f.orders.SetPaymentOrigin(shopOrigin)
 	settings := fetch[contract.StripeSettings](t, f.admin, "POST", stripeSettingsPath, contract.UpdateStripeSettings{

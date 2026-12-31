@@ -7,6 +7,7 @@
 package httpapi
 
 import (
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -50,6 +51,9 @@ func orderDTO(o store.Order, provider string, live bool, target string) contract
 	if o.XuiDelivery {
 		out.XuiDelivery = &o.XuiDelivery
 	}
+	if o.AutoDelivery {
+		out.AutoDelivery = new(true)
+	}
 	switch provider {
 	case "alipay":
 		out.AlipayAttempt = new(true)
@@ -78,7 +82,7 @@ func (a *API) ListPlans(w http.ResponseWriter, r *http.Request) {
 	plans, e := a.catalog(r.Context(), false)
 	out := make([]contract.Plan, 0, len(plans))
 	for _, p := range plans {
-		out = append(out, contract.Plan{ID: p.ID, Revision: p.Revision, Name: p.Name, Days: p.Days, Currency: p.Currency,
+		out = append(out, contract.Plan{ID: p.ID, Revision: p.Revision, Name: p.Name, Days: p.Days, Currency: p.Currency, AutoDelivery: p.AutoDelivery,
 			PriceMinor: p.PriceMinor, QuotaBytes: p.QuotaBytes, TopupMinor: p.TopupMinor, TopupBytes: p.TopupBytes, Lines: p.Lines})
 	}
 	respond(w, out, e)
@@ -100,7 +104,7 @@ func (a *API) listOrders(w http.ResponseWriter, r *http.Request, admin bool) {
 				row.SubscriptionID = o.TargetID
 			}
 		}
-		if option != nil && row.Status == "pending" {
+		if option != nil && !o.AutoDelivery && row.Status == "pending" {
 			if name := option(o); name != "" {
 				row.XuiTestPanel = &name
 			}
@@ -139,6 +143,10 @@ func (a *API) CreateOrder(w http.ResponseWriter, r *http.Request) {
 		in.Target = *body.SubscriptionID
 	}
 	o, e := a.orders.Create(r.Context(), in)
+	if in.Kind == "purchase" && errors.Is(e, commerce.ErrDisabled) {
+		problem(w, 409, "auto_delivery_unavailable", "该套餐暂时无法交付，请刷新后选择其他套餐")
+		return
+	}
 	a.respondOrder(w, r, o, e)
 }
 func (a *API) GetOrder(w http.ResponseWriter, r *http.Request, id string) {

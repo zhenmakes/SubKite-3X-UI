@@ -24,7 +24,7 @@ func panelResponse(w http.ResponseWriter, data any, err error) {
 	case errors.Is(err, panels.ErrDuplicate):
 		problem(w, 409, "panel_name_taken", "面板名称已存在，请使用其他名称")
 	case errors.Is(err, panels.ErrInUse):
-		problem(w, 409, "panel_in_use", "面板仍关联线路或测试客户端，无法移除、停用或更换地址")
+		problem(w, 409, "panel_in_use", "面板仍关联线路或客户端，无法移除、停用或更换地址")
 	case errors.Is(err, panels.ErrDisabled):
 		problem(w, 409, "panel_disabled", "请先启用该面板")
 	case errors.Is(err, panels.ErrKey):
@@ -38,7 +38,16 @@ func panelResponse(w http.ResponseWriter, data any, err error) {
 
 func (a *API) AdminPanels(w http.ResponseWriter, r *http.Request) {
 	list, err := a.panels.List(r.Context())
+	for i := range list {
+		a.markDeliveryPanel(&list[i])
+	}
 	panelResponse(w, list, err)
+}
+
+func (a *API) markDeliveryPanel(p *contract.Panel) {
+	if a.orders != nil && p.ID != "" && a.orders.DeliveryPanelID() == p.ID {
+		p.AutoDelivery = new(true)
+	}
 }
 
 func (a *API) CreatePanel(w http.ResponseWriter, r *http.Request) {
@@ -58,6 +67,7 @@ func (a *API) savePanel(w http.ResponseWriter, r *http.Request, id string) {
 		return
 	}
 	p, err := a.panels.Save(r.Context(), viewer(r).ID, id, body)
+	a.markDeliveryPanel(&p)
 	panelResponse(w, p, err)
 }
 
@@ -67,6 +77,7 @@ func (a *API) CheckPanel(w http.ResponseWriter, r *http.Request, id string) {
 		return
 	}
 	p, err := a.panels.Check(r.Context(), viewer(r).ID, id, body.Revision)
+	a.markDeliveryPanel(&p)
 	panelResponse(w, p, err)
 }
 
@@ -93,5 +104,6 @@ func (a *API) SyncPanel(w http.ResponseWriter, r *http.Request, id string) {
 		return
 	}
 	p, err := a.panels.Sync(r.Context(), viewer(r).ID, id, body.Revision)
+	a.markDeliveryPanel(&p)
 	panelResponse(w, p, err)
 }

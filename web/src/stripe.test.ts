@@ -65,6 +65,17 @@ describe('Stripe 托管收银台', () => {
     reviewPending: 0, reviewReturned: 0}
   const site = {stripeSandbox: true, alipaySandbox: true}
   const stripe = {...order, stripeAttempt: true}
+  it('自动交付仅允许正式收款，测试交付或交付标记不一致时不展示支付入口', () => {
+    const auto = {...order, amountMinor: '100', xuiDelivery: true, autoDelivery: true}
+    const mixed = {alipaySandbox: true, stripeLive: true, epusdtLive: true, epusdtOrigin: 'https://pay.example.test'}
+    expect(channelName(mixed, 'CNY', '100', true)).toBe('Stripe 正式支付或EPUSDT 正式支付')
+    expect(channelName(site, 'CNY', '100', true)).toBe('')
+    expect(checkoutActions(auto, mixed, now)).toMatchObject({checkout: false, stripe: true, epusdt: true})
+    expect(checkoutActions(auto, {alipayLive: true, stripeSandbox: true}, now)).toMatchObject({checkout: true, stripe: false})
+    expect(checkoutActions(auto, site, now)).toMatchObject({checkout: false, stripe: false, epusdt: false})
+    expect(checkoutActions({...auto, autoDelivery: false}, mixed, now)).toEqual({})
+    expect(checkoutActions({...auto, xuiDelivery: false}, mixed, now)).toEqual({})
+  })
   it('两渠道只在未发起时可选，首次打开需剩余至少 31 分钟，原交易只允许原渠道', () => {
     expect(checkoutActions(order, site, now)).toMatchObject({checkout: true, stripe: true, check: false})
     expect(checkoutActions(order, site, now + 1)).toMatchObject({checkout: true, stripe: false, stripeClosing: true})

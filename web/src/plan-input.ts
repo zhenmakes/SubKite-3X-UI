@@ -36,6 +36,7 @@ export const planInput = z.object({
   topupMinor: amount,
   topupBytes: quota,
   active: z.boolean(),
+  autoDelivery: z.boolean(),
   lineCodes: z.array(z.string().min(1)).min(1, '请至少选择一条线路').max(maxPlanLines, '最多可选 16 条线路')
     .refine(codes => new Set(codes).size === codes.length, '不能重复选择线路'),
   reason: reasonInput,
@@ -52,11 +53,13 @@ export function planDefaults(plan?: AdminPlan, lines: AdminLine[] = []): z.input
     topupMinor: plan ? money(plan.topupMinor, 'CNY').slice(1) : '',
     topupBytes: plan ? String(BigInt(plan.topupBytes) / gib) : '',
     active: plan?.active ?? false,
+    autoDelivery: plan?.autoDelivery ?? false,
     lineCodes: plan ? plan.lineCodes : defaults.length ? defaults : enabled.slice(0, 1),
     reason: '',
   }
 }
 
-export function canPublish(codes: string[], lines: AdminLine[]) {
-  return codes.length > 0 && codes.every(code => lines.some(line => line.code === code && line.enabled))
+export function canPublish(codes: string[], lines: AdminLine[], autoDelivery = false) {
+  return codes.length > 0 && codes.every(code => lines.some(line =>
+    line.code === code && line.enabled && (!autoDelivery || line.autoDelivery)))
 }

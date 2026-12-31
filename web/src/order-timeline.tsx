@@ -7,7 +7,7 @@
 import { useRef } from 'react'
 import { History, RefreshCw } from 'lucide-react'
 import { refresh, useOrderEvents, type Order, type User } from './api/client'
-import { dateTime, money, orderSource } from './domain'
+import { dateTime, deliveryName, money, orderSource } from './domain'
 import { Button, Details, Failure, Modal, Status } from './ui'
 import './order-timeline.css'
 
@@ -15,6 +15,7 @@ const labels: Record<string, string> = {
   'order.created': '订单已创建',
   'order.cancelled': '订单已取消',
   'order.xui_approved': '管理员已批准测试交付',
+  'order.xui_auto': '已绑定 3X-UI 自动交付',
   'order.granted': '管理员已赠送权益',
   'payment.alipay_checkout': '已发起支付宝沙箱支付',
   'payment.stripe_checkout': '已发起 Stripe 测试支付',
@@ -67,6 +68,7 @@ export function OrderTimeline({user, order}: {user: User; order: Order}) {
               : order.paymentLive && kind === 'payment.returned' ? '已登记退回，请核对原支付账户'
               : (order.alipayAttempt || order.stripeAttempt || order.epusdtAttempt) && kind === 'payment.applied' ? orderSource(order) + '付款已入账'
               : (order.alipayAttempt || order.stripeAttempt) && kind === 'payment.returned' ? '沙箱款项已登记退回'
+              : order.autoDelivery && kind === 'delivery.delivered' ? '3X-UI 自动交付已完成'
               : order.xuiDelivery && kind === 'delivery.delivered' ? '测试交付已完成'
               : Object.hasOwn(labels, kind) ? labels[kind] : '订单状态已更新'}</span>
             <time dateTime={createdAt}>{dateTime(createdAt, true)}</time>
@@ -85,7 +87,7 @@ export function AdminProgress({user, order, close}: {user: User; order: Order; c
     <Details rows={[
       ['订单状态', <Status value={order.status}/>],
       ...(order.ownerId ? [['用户编号', order.ownerId] as [string, string]] : []),
-      ...(order.xuiDelivery ? [['交付方式', '真实测试交付'] as [string, string]] : []),
+      ['交付方式', deliveryName(order)],
       ...(orderSource(order) ? [['订单类型', orderSource(order)] as [string, string]] : []),
       ['订单原价', money(order.amountMinor, order.currency)],
     ]}/>

@@ -51,7 +51,8 @@ func (s *Service) protectEndpoint(ctx context.Context, tx *sql.Tx, before, after
 	if rev != before.Revision {
 		return ErrConflict
 	}
-	if err := tx.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM xui_clients WHERE panel_id=$1)", before.ID).Scan(&used); err != nil {
+	if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM xui_clients WHERE panel_id=$1)
+ OR EXISTS(SELECT 1 FROM orders WHERE auto_delivery AND auto_panel_id=$1 AND status='pending' AND pay_before>CURRENT_TIMESTAMP)`, before.ID).Scan(&used); err != nil {
 		return err
 	}
 	if !used {

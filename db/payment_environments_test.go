@@ -64,5 +64,22 @@ func TestPaymentEnvironmentUpgrade(t *testing.T) {
 		exec("INSERT INTO epusdt_settings(revision) VALUES (2)")
 		_, err = p.Down(ctx)
 		require.ErrorContains(t, err, "restore_pre_epusdt_backup")
+
+		// Old orders (including manually approved test clients) remain
+		// outside automatic delivery regardless of future panel settings.
+		exec("UPDATE orders SET xui_delivery=true WHERE id='b'")
+		_, err = p.UpTo(ctx, version+2)
+		require.NoError(t, err)
+		require.NoError(t, pool.QueryRowContext(ctx, "SELECT count(*) FROM orders WHERE NOT auto_delivery AND auto_panel_id=''").Scan(&count))
+		require.Equal(t, 2, count)
+		require.NoError(t, pool.QueryRowContext(ctx, "SELECT count(*) FROM orders WHERE xui_delivery").Scan(&count))
+		require.Equal(t, 1, count)
+		_, err = p.Down(ctx)
+		require.NoError(t, err)
+		_, err = p.UpTo(ctx, version+2)
+		require.NoError(t, err)
+		exec("UPDATE plans SET auto_delivery=true WHERE id='duo'")
+		_, err = p.Down(ctx)
+		require.ErrorContains(t, err, "restore_pre_auto_delivery_backup")
 	})
 }

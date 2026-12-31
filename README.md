@@ -4,7 +4,7 @@
 
 SubKite 是一套自托管的订阅管理系统。用户可以选购套餐、查看订单、续费和管理订阅。运营人员可以管理用户与套餐，跟踪订单交付进度，并通过审计日志核对变更。
 
-> **项目状态**　当前版本用于开发与评估。通过 [PayKoi](https://github.com/zhenmakes/paykoi) 接入支付，各渠道默认停用。支付宝和 Stripe 提供[沙箱和正式支付](deploy/README.md#支付环境)，[EPUSDT](deploy/README.md#epusdt) 仅支持正式收款。**正式支付会真实扣款，当前付款订单仅交付本地直连样例。** 尚未完成真实商户联调。管理员也可以单独赠送权益。[主控测试交付](deploy/README.md#主控测试交付)需管理员逐单批准，仅限获授权的隔离环境。
+> **项目状态**　当前版本用于开发与评估。[PayKoi](https://github.com/zhenmakes/paykoi) 的支付渠道默认停用，支付宝和 Stripe 支持[沙箱与正式环境](deploy/README.md#支付环境)，[EPUSDT](deploy/README.md#epusdt) 仅支持正式收款。**正式付款会真实扣款。** 套餐默认交付本地直连样例。启用 [3X-UI 自动交付](deploy/README.md#主控自动交付)的套餐在正式入账或管理员确认赠送后创建客户端。尚未完成真实商户与节点联合验证。
 
 ## 选择入口
 
@@ -31,7 +31,7 @@ SubKite 是一套自托管的订阅管理系统。用户可以选购套餐、查
 | 系统设置 | 站点名称与 Logo、自助注册开关、暂停与恢复下单、SMTP 配置校验与保存（暂不发送邮件） |
 | 面板管理 | 登记多个 3X-UI 主控，手动测试连接、同步远程节点和入站，查看本地快照 |
 | 线路管理 | 维护线路，可从已同步的清单选择入站。每个套餐可选择 1 至 16 条线路并调整顺序 |
-| 主控测试交付 | 同一测试主控的多个 VLESS 入站共用一个客户端和额度。后台汇总用量，用户可下载 Mihomo 或通用 Base64 配置 |
+| 3X-UI 交付 | 可按套餐启用自动交付。同一主控的多个 VLESS 入站共享一个客户端和额度。支持用量同步、暂停与恢复、Mihomo 和通用 Base64 下载 |
 | 交付管理 | 逐条跟踪交付进度、失败重试与人工补单 |
 
 新购订单保存下单时的价格、期限、额度和线路顺序。即使运营人员后来调整了套餐，已有订单仍按原约定交付，续费和加购流量也沿用原订阅的线路。赠送原因、权益变更、站内通知和交付任务在同一笔数据库事务中提交。重复确认和交付重试不会重复增加权益。赠送不产生付款流水，历史模拟订单不计入实收。
@@ -63,7 +63,7 @@ docker compose ps
 4. 管理员可在[系统设置](deploy/README.md#系统设置)中调整站点信息和注册开关，无需修改 `.env`。
 5. 本地交付无需主控。可在[面板管理](deploy/README.md#面板管理)登记 3X-UI 测试主控，手动测试连接或同步资源。查看清单和选择入站使用本地快照。
 
-`SUBKITE_XUI_TEST_PANEL_ID` 默认留空。要测试真实客户端，请先阅读[启用条件与停用步骤](deploy/README.md#主控测试交付)。只有管理员在赠送时明确选择测试主控，系统才会写入真实客户端。测试订阅的续费和加购也须逐单批准。清空变量或撤销下载链接都不会停用已导入的客户端。
+主控写入默认关闭。`SUBKITE_XUI_DELIVERY_PANEL_ID` 指定[自动交付主控](deploy/README.md#主控自动交付)，需在套餐管理中单独启用。自动交付订单不接受沙箱付款。若只需逐单批准测试赠送，请改用 `SUBKITE_XUI_TEST_PANEL_ID` 指定[隔离测试主控](deploy/README.md#主控测试交付)。两项互斥。清空变量或撤销下载链接都不会停用已导入的客户端。
 
 所有部署方式共用 [compose.yaml](compose.yaml)。用户中心使用 `WEB_PORT`、`WEB_URL`，兼容旧的 `APP_PORT`、`APP_URL`。管理后台单独使用 `ADMIN_PORT`、`ADMIN_URL`，首次安装限制以管理端地址为准。可参考 [.env.example](.env.example) 配置可选的 `.env`。请勿提交实际环境配置、凭据或数据库文件。
 
@@ -91,7 +91,7 @@ SubKite 采用源码可用许可 [AGPLNC-1.0](LICENSE)（PerryLink 版，2026-12
 
 SubKite is a self-hosted subscription management system. Customers can compare plans side by side, track order timelines, renew subscriptions, and manage access. Operators can manage accounts and plans, track fulfillment, and review changes in the audit log.
 
-> **Project status**　For development and evaluation. [PayKoi](https://github.com/zhenmakes/paykoi) supports Alipay and Stripe with independent [sandbox and live settings](deploy/README.md#支付环境) and [EPUSDT](deploy/README.md#epusdt) for live payments only. All channels default to disabled. **Live payments move real money. Paid orders currently deliver local direct-connection samples only.** Live merchant verification is pending. Administrators can also grant benefits at no charge. [Test fulfillment](deploy/README.md#主控测试交付) requires explicit approval per order in an authorized, isolated environment.
+> **Project status**　For development and evaluation. All [PayKoi](https://github.com/zhenmakes/paykoi) channels default to disabled. Alipay and Stripe support [sandbox and live payments](deploy/README.md#支付环境). [EPUSDT](deploy/README.md#epusdt) supports live payments only. **Live payments move real money.** Plans deliver local direct-connection samples by default. Plans with [automatic 3X-UI fulfillment](deploy/README.md#主控自动交付) provision clients after verified live payment or an explicit administrator grant. End-to-end checks with live merchants and nodes are pending.
 
 ### Choose a portal
 
@@ -118,7 +118,7 @@ Each portal requires its own sign-in. Support staff can use the same account in 
 | System settings | Site name and logo, self-registration controls, pause or resume new orders, SMTP configuration and validation (email delivery is not yet available) |
 | Panel management | Register multiple 3X-UI panels, test connections, manually sync remote nodes and inbounds, and view local snapshots |
 | Line management | Manage lines, select inbounds from a synced inventory, and order 1 to 16 lines per plan |
-| Test fulfillment | One client shares an allowance across VLESS inbounds on a single test panel. SubKite reads aggregate usage and offers Mihomo and Base64 downloads |
+| 3X-UI fulfillment | Enable automatic fulfillment per plan. One client shares an allowance across VLESS inbounds on the same panel. SubKite synchronizes usage and access, and offers Mihomo and Base64 downloads |
 | Fulfillment | Track progress for each line, retry failed tasks automatically, and recover orders manually |
 
 Each new purchase records the price, term, allowance, and ordered list of lines at checkout. Later plan changes leave existing orders intact. Renewals and top-ups keep the original subscription’s lines. Each grant commits the reason, entitlement, notification and fulfillment job in one transaction. Retries cannot issue the same entitlement twice. Grants create no payment records. Revenue excludes historical simulated receipts.
@@ -150,7 +150,7 @@ docker compose ps
 4. Administrators can change the site name, logo, and registration policy in [System settings](deploy/README.md#系统设置) without editing `.env`.
 5. Local fulfillment works without a panel. You can add an authorized 3X-UI test panel in [Panel management](deploy/README.md#面板管理) to test the connection or sync resources manually. Viewing the inventory and selecting inbounds use the local snapshot.
 
-`SUBKITE_XUI_TEST_PANEL_ID` is empty by default. Before enabling real clients, review the [requirements and shutdown procedure](deploy/README.md#主控测试交付). An administrator must explicitly select the test panel when granting a new subscription. Test subscriptions require administrator approval for each renewal and top-up. Clearing the variable or revoking a download link leaves previously imported clients in place.
+Panel writes are disabled by default. Set `SUBKITE_XUI_DELIVERY_PANEL_ID` for [automatic fulfillment](deploy/README.md#主控自动交付) and opt in each plan. Automatic orders cannot use sandbox payments. For individually approved test grants, use `SUBKITE_XUI_TEST_PANEL_ID` with an [isolated test panel](deploy/README.md#主控测试交付). The two settings are mutually exclusive. Clearing either variable or revoking a download link leaves previously imported clients in place.
 
 All deployment options use [compose.yaml](compose.yaml). Set `WEB_PORT` and `WEB_URL` for the customer portal. The legacy names `APP_PORT` and `APP_URL` still work. The staff portal uses `ADMIN_PORT` and `ADMIN_URL`. Its address determines the local access rules for setup. Use [.env.example](.env.example) as a template for an optional `.env` file. Keep environment files, credentials, and databases out of version control.
 

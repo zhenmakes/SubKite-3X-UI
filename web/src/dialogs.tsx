@@ -12,7 +12,7 @@ import { CredentialFields } from './sign-in'
 import { useCredentials } from './credentials'
 import { allowedRole } from './entry'
 import { operations, PaymentCheckWait, query, refresh, setSession, useOrder, useSite, type Order, type Plan, type User } from './api/customer'
-import { dateTime, formatGB, kindText, money, orderSource } from './domain'
+import { dateTime, deliveryName, formatGB, kindText, money, orderSource } from './domain'
 import { checkoutActions, channelName, hasLiveChannel, checkoutDestination, paymentAttempts,
   type CheckoutMethod, type Gateway, type ScanPayment } from './checkout'
 import { PaymentOptions, ScanCheckout } from './alipay-checkout'
@@ -71,7 +71,10 @@ function Confirm({kind, subscription, plan}: PurchaseIntent) {
   const {data: site} = useSite()
   const topup = kind === 'topup'
   const amount = topup ? plan.topupMinor : plan.priceMinor
-  const channels = !subscription?.xuiDelivery && channelName(site, plan.currency, amount)
+  // Renewals and top-ups inherit the subscription snapshot, even after a plan edit.
+  const delivery = subscription ?? plan
+  const channels = (!subscription?.xuiDelivery || delivery.autoDelivery) &&
+    channelName(site, plan.currency, amount, delivery.autoDelivery)
   const buy = useMutation({
     mutationFn: () => operations.buy({kind, requestId, planId: plan.id, planRevision: plan.revision, subscriptionId: subscription?.id}),
     onError: () => query.invalidateQueries({queryKey: ['plans']}),
@@ -84,13 +87,16 @@ function Confirm({kind, subscription, plan}: PurchaseIntent) {
     description="本站已暂停新购、续费和加购。已有订单仍可在订单记录中处理。">
     <Button className="w-full" onClick={hide}>知道了</Button>
   </Modal>
-  return <Modal title="确认订单" description={channels && hasLiveChannel(site, amount)
+  return <Modal title="确认订单" description={delivery.autoDelivery && channels
+    ? '提交订单不会扣款。正式支付成功后将自动同步到 3X-UI 主控，不支持沙箱付款。'
+    : channels && hasLiveChannel(site, amount)
     ? '提交订单不会扣款。订单详情中标为正式支付的渠道会真实扣款，仅提供本地样例交付。'
     : channels ? `提交后可使用${channels}测试支付。仅用于本地模拟交付，不涉及真实扣款。`
     : '暂未开放在线支付。提交订单不会扣款，也不会自动开通权益。'}
     busy={buy.isPending} close={hide}>
     <Details rows={[
       ['购买项目', `${plan.name} · ${kindText[kind]}`],
+      ['交付方式', deliveryName(delivery)],
       ...(subscription ? [['目标订阅', subscription.id] as [string, string]] : []),
       ['线路', subscription ? subscription.lines?.map(line => line.name).join('、') || '保留原线路' : plan.lines.join('、')],
       ['有效期', topup ? '保持不变' : `${subscription ? '延长 ' : ''}${plan.days} 天`],
@@ -119,6 +125,11 @@ const orderHelp: Record<string, string> = {
 const testHelp: Record<string, string> = {
   pending: '暂未开放在线支付。此订阅仅支持在原测试主控交付，可在截止前取消订单。',
   delivered: '测试交付已完成。可在「我的订阅」中获取真实客户端配置，仅限测试使用。',
+}
+
+const autoHelp: Record<string, string> = {
+  pending: '暂未开放在线支付，当前仅支持管理员赠送。可在截止前取消订单。',
+  delivered: '3X-UI 自动交付已完成。可在「我的订阅」中查看额度并获取订阅链接。',
 }
 
 function Checkout({user, id, gateway}: {user: User; id: string; gateway?: Gateway}) {
@@ -199,7 +210,9 @@ function Checkout({user, id, gateway}: {user: User; id: string; gateway?: Gatewa
   if (confirm && (error || !isLive(confirm))) setConfirm(undefined)
   if (confirm && order && !error && isLive(confirm)) {
     const back = () => setConfirm(undefined)
-    return <Modal title="确认正式支付" close={back} description="完成付款会真实扣款。当前系统仅交付本地直连样例，不会开通真实线路。">
+    return <Modal title="确认正式支付" close={back} description={order.autoDelivery
+      ? '完成付款会真实扣款。入账后将按订单自动开通或更新 3X-UI 订阅。'
+      : '完成付款会真实扣款。当前订单仅交付本地直连样例，不会开通真实线路。'}>
       <Details rows={[
         ['支付渠道', confirm === 'epusdt' ? 'EPUSDT · USDT (TRC20)' : confirm === 'stripe' ? 'Stripe' : '支付宝'],
         ['套餐', order.planName],
@@ -223,6 +236,7 @@ function Checkout({user, id, gateway}: {user: User; id: string; gateway?: Gatewa
   </Modal>
   const pendingHelp = check && order?.epusdtAttempt && order.status === 'pending' ? '正在等待 EPUSDT 通知。若已转账，请勿重复付款。'
     : check && order?.status === 'pending' ? '若已付款，请先查询支付结果，避免重复支付。'
+    : realPayment && order?.autoDelivery ? '正式支付会真实扣款。入账后系统将自动交付，请核对支付渠道和金额。'
     : realPayment ? '正式支付会真实扣款，仅交付本地直连样例。请核对支付渠道和金额。'
     : order?.status === 'pending' && order.targetLive !== undefined && !checkout && !stripe && !closing && !stripeClosing
       ? '续费或加量须沿用原订阅的支付环境，目前没有可用的同环境渠道。'
@@ -236,7 +250,7 @@ function Checkout({user, id, gateway}: {user: User; id: string; gateway?: Gatewa
       <Details rows={[
         ['订单状态', <Status key="status" value={order.status}/>], ['订单号', order.id],
         ['项目', `${order.planName} · ${kindText[order.kind]}`], ['下单时间', dateTime(order.createdAt)],
-        ...(order.xuiDelivery ? [['交付方式', '真实测试交付'] as [string, string]] : []),
+        ['交付方式', deliveryName(order)],
         ...(order.status === 'pending' ? [['处理截止', dateTime(order.payBefore)] as [string, string]] : []),
         ...(orderSource(order) ? [['订单类型', orderSource(order)] as [string, string]] : []),
         ['订单原价', <b className="amount" key="amount">{money(order.amountMinor, order.currency)}</b>],
@@ -247,7 +261,8 @@ function Checkout({user, id, gateway}: {user: User; id: string; gateway?: Gatewa
         {order.legacyPayment && '此历史记录不涉及真实资金。'}
         {(order.alipayAttempt || order.stripeAttempt || order.epusdtAttempt) &&
           (order.paymentLive || order.epusdtAttempt ? '本单使用正式支付。' : '此沙箱订单不涉及真实资金。')}
-        {pendingHelp || (order.xuiDelivery && testHelp[order.status]) || orderHelp[order.status] || '请稍后刷新订单。'}
+        {pendingHelp || (order.autoDelivery ? autoHelp[order.status] : order.xuiDelivery && testHelp[order.status]) ||
+          orderHelp[order.status] || '请稍后刷新订单。'}
         {(checkout || epusdt) && stripeClosing && '首次使用 Stripe 至少需剩余 31 分钟。'}
         {check && '两次查单请间隔至少 5 秒。'}
       </Notice>

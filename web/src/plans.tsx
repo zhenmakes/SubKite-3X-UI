@@ -12,7 +12,7 @@ import {
   Download, MonitorSmartphone, MousePointerClick, Repeat2, Route, ShoppingBag,
 } from 'lucide-react'
 import { usePlans, useSession, useSite, type Plan } from './api/client'
-import { formatGB, money } from './domain'
+import { deliveryName, formatGB, money } from './domain'
 import { channelName, hasLiveChannel } from './checkout'
 import { show } from './overlay'
 import { Button, Failure, Loader, Notice } from './ui'
@@ -26,7 +26,8 @@ function Package({plan, paused, channels, live}: {plan: Plan; paused: boolean; c
     else show({view: 'confirm', intent: {kind: 'purchase', plan}})
   }
   const features = [
-    {icon: <MousePointerClick/>, title: '手动选线', detail: '默认模拟交付，模拟线路使用直连。'},
+    {icon: <MousePointerClick/>, title: '手动选线', detail: plan.autoDelivery
+      ? '交付完成后，在客户端手动选择套餐线路。' : '本地交付仅提供直连样例。'},
     {icon: <CirclePlus/>, title: '按需加量', detail: `${money(plan.topupMinor, plan.currency)} 增加 ${formatGB(plan.topupBytes)}，原有到期时间不变。`},
     {icon: <Repeat2/>, title: '余量保留', detail: '到期前续费，剩余流量会与新额度合并。'},
   ]
@@ -36,7 +37,7 @@ function Package({plan, paused, channels, live}: {plan: Plan; paused: boolean; c
     <article className="plan-card">
       <div className="scenery"><Kite/></div>
       <section className="plan-overview" aria-label="套餐详情">
-        <span className="plan-tag">个人套餐</span>
+        <span className="plan-tag">{deliveryName(plan)}</span>
         <h2 className={plan.name.length > 9 ? 'long-name' : ''}>{plan.name}</h2>
         <div className={price.length > 6 ? 'price long-price' : 'price'}>
           <strong>{price}</strong><span>/ {plan.days} 天</span>
@@ -73,8 +74,8 @@ function Package({plan, paused, channels, live}: {plan: Plan; paused: boolean; c
 const faq = [
   ['购买后如何获取订阅链接？', '订单交付后，在「我的订阅」中找到对应套餐，点击「获取订阅链接」并验证登录密码。链接仅在签发时展示，请立即复制保存。'],
   ['如何停用旧的下载链接？', '在「我的订阅」中撤销链接并验证当前密码。撤销后，旧链接无法继续下载，已下载的副本仍会保留。需要新地址时可在订阅恢复可用后重新签发。'],
-  ['流量如何计算？', '同一订阅的所有线路共享额度。测试订阅读取主控汇总用量。模拟用量由管理员录入，首次从零起算，之后按各线路累计读数的增量相加。若有一条线路计数回退，整批读数暂不计入，下一次仍与最后可信读数比较。1 GiB 等于 1,073,741,824 字节。有效期内流量不会按自然月重置。'],
-  ['测试交付与模拟交付有什么区别？', '本地模拟交付使用直连线路。仅在指定测试环境，管理员可选择真实测试交付，签发客户端配置。续费和加购沿用原订阅的交付方式。'],
+  ['流量如何计算？', '同一订阅的所有线路共享额度。3X-UI 订阅读取主控汇总用量。模拟用量由管理员录入，首次从零起算，之后按各线路累计读数的增量相加。若有一条线路计数回退，整批读数暂不计入，下一次仍与最后可信读数比较。1 GiB 等于 1,073,741,824 字节。有效期内流量不会按自然月重置。'],
+  ['套餐的交付方式有什么区别？', '3X-UI 自动交付在正式付款或管理员赠送后开通真实客户端。本地交付仅提供直连样例。真实测试交付需管理员单独确认，仅限测试使用。续费和加购沿用原订阅的交付方式。'],
   ['续费和加购流量有什么区别？', '有效期内续费会从原到期时间起顺延，同时增加套餐额度。加购流量只增加可用额度。两者都保留原来的线路、用量及订阅地址。'],
   ['套餐到期后还能使用吗？', '套餐到期后服务停止，需重新购买。若仍在有效期内但已用完流量，可加购流量或续费。'],
 ]
@@ -82,7 +83,7 @@ const faq = [
 function FAQ({all = false}: { all?: boolean }) {
   const {data: site} = useSite()
   const questions = all ? [...faq, ['下单后何时开通？', hasLiveChannel(site)
-    ? '正式支付会产生真实扣款。服务端确认付款后仅交付本地直连样例，不会开通真实线路。'
+    ? '正式支付会真实扣款，到账后按订单约定交付。请在订单详情中核对交付方式和进度。'
     : channelName(site)
     ? '沙箱付款经服务端确认后，系统会安排本地模拟交付。返回后如仍待处理，可在「订单记录」打开详情查询支付结果。沙箱不涉及真实资金。'
     : '暂未开放在线支付。管理员赠送权益后，系统会逐条核对线路。可在「订单记录」查看交付进度，或在订单待处理时取消。']] : faq.slice(0, 3)
@@ -126,7 +127,7 @@ export function PlansPage() {
         </div>}
         {site?.orderingPaused && <Notice warn>本站已暂停下单。待处理订单仍可在「订单记录」中取消。</Notice>}
         <Package plan={selected} paused={!!site?.orderingPaused} live={hasLiveChannel(site, selected.priceMinor)}
-          channels={channelName(site, selected.currency, selected.priceMinor)}/>
+          channels={channelName(site, selected.currency, selected.priceMinor, selected.autoDelivery)}/>
       </>}
     <FAQ/>
   </>
@@ -137,9 +138,9 @@ export function GuidePage() {
   const channels = channelName(site)
   const steps = [
     {icon: <ShoppingBag/>, label: '选购套餐', info: (site?.registrationEnabled ? '注册或登录' : '登录') + '后，核对套餐、期限与金额并提交订单。' +
-      (channels ? `可在订单详情选择${channels}。发起支付后请使用同一渠道。` : '暂未开放在线支付，提交订单不会自动开通。')},
+      (channels ? `本站提供${channels}，以订单详情中的可用渠道为准。自动交付不支持沙箱付款。` : '暂未开放在线支付，提交订单不会自动开通。')},
     {icon: <CalendarClock/>, label: '等待交付', info: '在订单记录中查看进度。所有线路就绪后，前往「我的订阅」，使用登录密码获取一次性展示的订阅链接。'},
-    {icon: <MonitorSmartphone/>, label: '导入与选线', info: '在 Clash Verge 的订阅页粘贴链接并导入，再手动选择线路。模拟线路均使用直连。标为「真实测试交付」的订阅提供 Mihomo 和通用 Base64 链接，请勿转发。'},
+    {icon: <MonitorSmartphone/>, label: '导入与选线', info: '在 Clash Verge 的订阅页粘贴链接并导入，再手动选择线路。模拟线路均使用直连。3X-UI 订阅提供 Mihomo 和通用 Base64 链接，请勿转发。'},
   ]
   return <>
     <header className="section-head"><h1>使用指南</h1><Button asChild><Link to="/">选购套餐 <ArrowRight size={16}/></Link></Button></header>

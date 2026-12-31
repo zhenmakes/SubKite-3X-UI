@@ -31,6 +31,8 @@ func demoFile(t *testing.T) *db.DB {
 		t.Setenv(name, "")
 	}
 	t.Setenv("SUBKITE_MODE", "demo")
+	t.Setenv("SUBKITE_XUI_TEST_PANEL_ID", "")
+	t.Setenv("SUBKITE_XUI_DELIVERY_PANEL_ID", "")
 	t.Setenv("SUBKITE_DB_DRIVER", "sqlite")
 	t.Setenv("SUBKITE_DATABASE_URL", path)
 	t.Setenv("SUBKITE_PAYMENT_KEY", hex.EncodeToString(key))

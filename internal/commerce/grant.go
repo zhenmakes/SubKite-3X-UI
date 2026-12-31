@@ -39,7 +39,7 @@ func (s *Service) Grant(ctx context.Context, actor, id, reason string, xuiDelive
 			o.SubscriptionID.Valid || o.ReviewPending != 0 || o.LegacyPayment {
 			return ErrConflict
 		}
-		if o.Kind != "purchase" && o.XuiDelivery != xuiDelivery {
+		if (o.AutoDelivery || o.Kind != "purchase") && o.XuiDelivery != xuiDelivery {
 			return ErrDisabled
 		}
 		// A signed checkout URL may still settle. Do not mix a gift and a
@@ -92,7 +92,7 @@ func increaseExpiry(ctx context.Context, q lockedQueries, o store.Order) (sql.Nu
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return sql.NullTime{}, err
 	}
-	if err != nil || target.OwnerID != o.OwnerID || target.XuiDelivery != o.XuiDelivery ||
+	if err != nil || target.OwnerID != o.OwnerID || target.XuiDelivery != o.XuiDelivery || target.AutoDelivery != o.AutoDelivery ||
 		(target.XuiDelivery && (target.XuiSyncPending || target.UsageReview)) || !canAdd(target, o.PlanID, time.Now()) {
 		return sql.NullTime{}, ErrDisabled
 	}
@@ -100,15 +100,18 @@ func increaseExpiry(ctx context.Context, q lockedQueries, o store.Order) (sql.Nu
 }
 
 // Both confirmed payments and grants issue one entitlement and one task
-// atomically. Only an explicit test grant supplies real panel endpoints.
+// atomically. Never downgrade a panel entitlement to a local sample.
 func (s *Service) fulfill(ctx context.Context, tx *sql.Tx, o store.Order, expiry sql.NullTime, selected []endpoint) error {
+	if o.XuiDelivery && len(selected) == 0 {
+		return ErrConflict
+	}
 	q := s.locked(tx)
 	var sub store.Subscription
 	var err error
 	if o.Kind == "purchase" {
 		sub, err = q.CreateSubscription(ctx, store.CreateSubscriptionParams{
 			ID: uuid.NewString(), OwnerID: o.OwnerID, PlanID: o.PlanID, PlanName: o.PlanName,
-			QuotaBytes: o.QuotaBytes, LineSnapshot: o.LineSnapshot, XuiDelivery: len(selected) > 0,
+			QuotaBytes: o.QuotaBytes, LineSnapshot: o.LineSnapshot, XuiDelivery: len(selected) > 0, AutoDelivery: o.AutoDelivery,
 		})
 	} else {
 		sub, err = q.ApplyIncrease(ctx, store.ApplyIncreaseParams{
@@ -119,7 +122,7 @@ func (s *Service) fulfill(ctx context.Context, tx *sql.Tx, o store.Order, expiry
 		return err
 	}
 	if sub.XuiDelivery {
-		if err = s.bindTargets(ctx, tx, sub, selected); err != nil {
+		if err = s.bindTargets(ctx, tx, sub, o.AutoPanelID, selected); err != nil {
 			return err
 		}
 	}

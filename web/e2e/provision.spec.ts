@@ -173,6 +173,29 @@ test('赠送默认本地交付，写入测试主控必须主动选择、确认�
   expect(posts).toEqual([{reason: '核对通过', xuiDelivery: true}, {reason: '重新核对', xuiDelivery: true}])
 })
 
+test('自动交付订单赠送锁定主控，需填写原因并确认写入', async ({page}) => {
+  await mockSite(page)
+  const candidate = {...order, ownerId: 'customer', xuiDelivery: true, autoDelivery: true}
+  const requests: unknown[] = []
+  await page.route(adminURL + '/api/admin/orders', route => route.fulfill({json: [candidate]}))
+  await page.route(adminURL + '/api/admin/orders/*/grant', route => {
+    requests.push(route.request().postDataJSON())
+    return route.fulfill({json: {...candidate, gifted: true, status: 'processing'}})
+  })
+  await page.goto(adminURL + '/admin?view=orders')
+  await expect(page.getByRole('row').filter({hasText: candidate.id})).toContainText('3X-UI 自动交付')
+  await button(page, '赠送权益').click()
+  const dialog = page.getByRole('dialog')
+  await expect(dialog.getByRole('combobox')).toHaveCount(0)
+  await expect(dialog).toContainText('写入真实客户端配置')
+  await dialog.getByLabel('操作原因').fill('活动赠送')
+  await expect(button(dialog, '确认赠送')).toBeDisabled()
+  await dialog.getByRole('checkbox', {name: /允许写入自动交付主控/}).check()
+  await button(dialog, '确认赠送').click()
+  await expect(dialog).toContainText('已赠送权益')
+  expect(requests).toEqual([{reason: '活动赠送', xuiDelivery: true}])
+})
+
 test('原测试订阅的赠送续费必须沿用主控，不允许切换为本地交付', async ({page}) => {
   await mockSite(page)
   const renewal = {...order, ownerId: 'user-1', kind: 'renew', subscriptionId: sub.id, xuiDelivery: true, xuiTestPanel: panel.name}
@@ -272,6 +295,56 @@ test('测试订阅下载使用同一签发地址，分格式复制，两种链�
   await expect(dialog).toBeHidden()
   expect(await page.evaluate(part => [document.documentElement.innerHTML, JSON.stringify(localStorage),
     JSON.stringify(sessionStorage), location.href].every(text => !text.includes(part)), path)).toBe(true)
+})
+
+test('自动交付新购与原订阅续费仅显示正式渠道，订单进度按交付快照展示', async ({page}) => {
+  await mockSite(page)
+  await page.route(userURL + '/api/site', route => route.fulfill({json: {
+    siteName: 'SubKite', registrationEnabled: true, alipaySandbox: true, stripeLive: true,
+  }}))
+  const automatic = {xuiDelivery: true, autoDelivery: true}
+  let current = {...order, ...automatic}
+  let planAutomatic = true
+  await page.route(userURL + '/api/plans', route => route.fulfill({json: [{...plan, autoDelivery: planAutomatic}]}))
+  await page.route(userURL + '/api/subscriptions', route => route.fulfill({json: [{...sub, ...automatic}]}))
+  await page.route(userURL + '/api/orders', route => {
+    if (route.request().method() === 'GET') return route.fulfill({json: [current]})
+    const {kind, subscriptionId} = route.request().postDataJSON()
+    current = {...order, id: randomUUID(), kind, subscriptionId: subscriptionId ?? '', ...automatic}
+    return route.fulfill({json: current})
+  })
+  await page.route(userURL + '/api/orders/*', route => route.fulfill({json: current}))
+  await page.route(userURL + '/api/orders/*/events', route => route.fulfill({json: {items: [
+    ...(current.status === 'delivered' ? [{kind: 'delivery.delivered', createdAt}] : []),
+    {kind: 'order.xui_auto', createdAt},
+  ], nextBefore: ''}}))
+  await page.goto('/')
+  await expect(page.getByText('3X-UI 自动交付', {exact: true})).toBeVisible()
+  await expect(page.getByText(/支付宝沙箱/)).toHaveCount(0)
+  const dialog = page.getByRole('dialog')
+  for (const action of ['立即订阅', '续费', '加购流量']) {
+    if (action !== '立即订阅') {
+      planAutomatic = false
+      await page.goto('/subscriptions')
+      await expect(page.getByText('3X-UI 自动交付', {exact: true})).toBeVisible()
+    }
+    await button(page, action).click()
+    await expect(dialog).toContainText('3X-UI 自动交付')
+    await button(dialog, '提交订单').click()
+    await expect(dialog).toContainText('已绑定 3X-UI 自动交付')
+    await expect(dialog.getByRole('button', {name: /支付宝|扫码支付/})).toHaveCount(0)
+    await button(dialog, 'Stripe 正式支付').click()
+    await expect(dialog).toContainText('自动开通或更新 3X-UI 订阅')
+    await expect(dialog).not.toContainText('直连样例')
+    await checkWidth(page)
+    await button(dialog, '返回订单').click()
+    await button(dialog, '关闭').click()
+  }
+  current.status = 'delivered'
+  await page.goto('/orders')
+  await button(page.getByRole('row').filter({hasText: current.id}), '详情').click()
+  await expect(dialog.getByRole('list')).toContainText('3X-UI 自动交付已完成')
+  await expect(dialog).not.toContainText('测试交付')
 })
 
 test('测试订阅的续费和加购暂无在线支付，用户可以取消，已交付记录与模拟交付区分', async ({page}) => {

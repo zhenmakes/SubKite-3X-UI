@@ -82,6 +82,8 @@ func run(ctx context.Context, args []string) error {
 	orders.SetPaymentOrigin(cfg.PublicURL)
 	if cfg.XUITestPanelID != "" {
 		orders.EnableXUITest(cfg.XUITestPanelID, xui.Client{})
+	} else if cfg.XUIDeliveryPanelID != "" {
+		orders.EnableXUIDelivery(cfg.XUIDeliveryPanelID, xui.Client{})
 	}
 	var endpoints []endpoint
 	if cmd != "worker" {
@@ -105,7 +107,7 @@ func run(ctx context.Context, args []string) error {
 		if err = orders.Start(context.Background()); err != nil {
 			return err
 		}
-		if cfg.XUITestPanelID != "" {
+		if cfg.XUITestPanelID != "" || cfg.XUIDeliveryPanelID != "" {
 			syncCtx, cancel := context.WithCancel(ctx)
 			done := make(chan struct{})
 			go func() { defer close(done); orders.RunClientSync(syncCtx) }()

@@ -37,7 +37,7 @@ export function PaymentEnvironment({saved, sandbox, onSwitch, enable, confirm, n
     </div>
     <p id="payment-mode-help" aria-live="polite">
       {sandbox ? '正在编辑沙箱配置。沙箱付款仅用于测试，请勿上传生产密钥。'
-        : <><strong>正在编辑生产配置。</strong>启用后将真实收款，需公网 HTTPS。仅交付本地样例，主控不会自动创建客户端。</>}
+        : <><strong>正在编辑生产配置。</strong>启用后将真实收款，需公网 HTTPS。请先核对套餐交付方式，自动交付订单会写入 3X-UI 主控。</>}
       {onSwitch ? '切换会清空未保存的输入，保存后生效。' : '此渠道仅支持正式支付。'}
     </p>
     {needsConfirmation && <div className="field">

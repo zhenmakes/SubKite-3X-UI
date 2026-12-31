@@ -180,15 +180,18 @@ func (e SMTPMode) Valid() bool {
 
 // AdminLine defines model for AdminLine.
 type AdminLine struct {
-	ActivePlanCount int    `json:"activePlanCount"`
-	Code            string `json:"code"`
-	Enabled         bool   `json:"enabled"`
-	InboundID       int    `json:"inboundId"`
-	Name            string `json:"name"`
-	PanelID         string `json:"panelId"`
-	PanelName       string `json:"panelName"`
-	PlanCount       int    `json:"planCount"`
-	Revision        int    `json:"revision"`
+	ActivePlanCount int `json:"activePlanCount"`
+
+	// AutoDelivery 线路已启用且当前主控资源快照允许用于自动交付
+	AutoDelivery *bool  `json:"autoDelivery,omitempty"`
+	Code         string `json:"code"`
+	Enabled      bool   `json:"enabled"`
+	InboundID    int    `json:"inboundId"`
+	Name         string `json:"name"`
+	PanelID      string `json:"panelId"`
+	PanelName    string `json:"panelName"`
+	PlanCount    int    `json:"planCount"`
+	Revision     int    `json:"revision"`
 }
 
 // AdminOverview defines model for AdminOverview.
@@ -218,10 +221,13 @@ type AdminOverview struct {
 
 // AdminPlan defines model for AdminPlan.
 type AdminPlan struct {
-	Active   bool   `json:"active"`
-	Currency string `json:"currency"`
-	Days     int    `json:"days"`
-	ID       string `json:"id"`
+	Active bool `json:"active"`
+
+	// AutoDelivery 新购使用指定的 3X-UI 主控自动交付，仅支持正式支付或管理员赠送
+	AutoDelivery *bool  `json:"autoDelivery,omitempty"`
+	Currency     string `json:"currency"`
+	Days         int    `json:"days"`
+	ID           string `json:"id"`
 
 	// LineCodes 按显示顺序排列的线路代码。旧客户端省略时新套餐使用初始双线路，编辑保留既有选择。
 	LineCodes  LineCodes `json:"lineCodes"`
@@ -435,7 +441,7 @@ type Error struct {
 type GrantInput struct {
 	Reason string `json:"reason"`
 
-	// XuiDelivery 显式选择是否写入指定测试主控，续费和加购必须与原订阅一致
+	// XuiDelivery 显式确认是否写入指定主控。自动交付订单必须传 true，续费和加购必须与原订阅一致
 	XuiDelivery *bool `json:"xuiDelivery"`
 }
 
@@ -514,8 +520,11 @@ type Order struct {
 	// AlipayAttempt 已通过支付宝发起支付
 	AlipayAttempt *bool  `json:"alipayAttempt,omitempty"`
 	AmountMinor   string `json:"amountMinor"`
-	CreatedAt     string `json:"createdAt"`
-	Currency      string `json:"currency"`
+
+	// AutoDelivery 下单时已确定为主控自动交付，仅支持正式支付或管理员赠送
+	AutoDelivery *bool  `json:"autoDelivery,omitempty"`
+	CreatedAt    string `json:"createdAt"`
+	Currency     string `json:"currency"`
 
 	// EpusdtAttempt 已通过 EPUSDT 发起支付
 	EpusdtAttempt *bool `json:"epusdtAttempt,omitempty"`
@@ -557,7 +566,7 @@ type Order struct {
 	// TargetLive 续费或加量时沿用原订阅购买环境，省略表示未限定
 	TargetLive *bool `json:"targetLive,omitempty"`
 
-	// XuiDelivery 已批准的 3X-UI 测试订单，或需批准的测试订阅续费与加量
+	// XuiDelivery 使用 3X-UI 主控交付，含管理员批准的测试交付
 	XuiDelivery *bool `json:"xuiDelivery,omitempty"`
 
 	// XuiTestPanel 仅管理员订单列表提示符合测试交付条件的面板显示名
@@ -568,7 +577,7 @@ type Order struct {
 type OrderEvent struct {
 	CreatedAt string `json:"createdAt"`
 
-	// Kind order.created、order.cancelled、order.granted、payment.alipay_checkout、payment.stripe_checkout、payment.epusdt_checkout、payment.applied、payment.review、payment.checking、payment.returned、delivery.partial、delivery.failed、delivery.retry 或 delivery.delivered
+	// Kind order.created、order.xui_auto、order.cancelled、order.granted、payment.alipay_checkout、payment.stripe_checkout、payment.epusdt_checkout、payment.applied、payment.review、payment.checking、payment.returned、delivery.partial、delivery.failed、delivery.retry 或 delivery.delivered
 	Kind string `json:"kind"`
 }
 
@@ -582,7 +591,9 @@ type OrderEventPage struct {
 
 // Panel defines model for Panel.
 type Panel struct {
-	CheckStatus PanelCheckStatus `json:"checkStatus"`
+	// AutoDelivery 本实例指定的自动交付主控，实际可用性仍取决于线路及入站状态
+	AutoDelivery *bool            `json:"autoDelivery,omitempty"`
+	CheckStatus  PanelCheckStatus `json:"checkStatus"`
 
 	// CheckedAt UTC 检查时间，尚未检查时为空字符串
 	CheckedAt   string `json:"checkedAt"`
@@ -756,13 +767,15 @@ type PaymentReviewPage struct {
 
 // Plan defines model for Plan.
 type Plan struct {
-	Currency   string   `json:"currency"`
-	Days       int      `json:"days"`
-	ID         string   `json:"id"`
-	Lines      []string `json:"lines"`
-	Name       string   `json:"name"`
-	PriceMinor string   `json:"priceMinor"`
-	QuotaBytes string   `json:"quotaBytes"`
+	// AutoDelivery 新购使用指定的 3X-UI 主控自动交付，仅支持正式支付或管理员赠送
+	AutoDelivery *bool    `json:"autoDelivery,omitempty"`
+	Currency     string   `json:"currency"`
+	Days         int      `json:"days"`
+	ID           string   `json:"id"`
+	Lines        []string `json:"lines"`
+	Name         string   `json:"name"`
+	PriceMinor   string   `json:"priceMinor"`
+	QuotaBytes   string   `json:"quotaBytes"`
 
 	// Revision 再次编辑或下单时原样提交，防止价格变更后仍按旧信息操作
 	Revision string `json:"revision"`
@@ -777,7 +790,10 @@ type Plan struct {
 // PlanInput defines model for PlanInput.
 type PlanInput struct {
 	Active *bool `json:"active"`
-	Days   int   `json:"days"`
+
+	// AutoDelivery 新建时默认关闭，编辑自动交付套餐时须显式指定是否保留自动交付
+	AutoDelivery *bool `json:"autoDelivery,omitempty"`
+	Days         int   `json:"days"`
 
 	// LineCodes 按显示顺序排列的线路代码。旧客户端省略时新套餐使用初始双线路，编辑保留既有选择。
 	LineCodes *LineCodes `json:"lineCodes,omitempty"`
@@ -800,7 +816,10 @@ type PlanInput struct {
 // PlanUpdate defines model for PlanUpdate.
 type PlanUpdate struct {
 	Active *bool `json:"active"`
-	Days   int   `json:"days"`
+
+	// AutoDelivery 新建时默认关闭，编辑自动交付套餐时须显式指定是否保留自动交付
+	AutoDelivery *bool `json:"autoDelivery,omitempty"`
+	Days         int   `json:"days"`
 
 	// LineCodes 按显示顺序排列的线路代码。旧客户端省略时新套餐使用初始双线路，编辑保留既有选择。
 	LineCodes *LineCodes `json:"lineCodes,omitempty"`
@@ -976,7 +995,9 @@ type StripeSettings struct {
 
 // Subscription defines model for Subscription.
 type Subscription struct {
-	ExpiresAt string `json:"expiresAt"`
+	// AutoDelivery 使用主控自动交付，续费和加购沿用原订阅绑定
+	AutoDelivery *bool  `json:"autoDelivery,omitempty"`
+	ExpiresAt    string `json:"expiresAt"`
 
 	// HasLink 表示是否已签发下载地址，列表不返回实际地址
 	HasLink bool   `json:"hasLink"`
@@ -1008,7 +1029,7 @@ type Subscription struct {
 	// Version 当前权益目标版本
 	Version int `json:"version"`
 
-	// XuiDelivery 已绑定 3X-UI 测试客户端，共用累计流量
+	// XuiDelivery 已绑定 3X-UI 客户端，共用累计流量
 	XuiDelivery *bool `json:"xuiDelivery,omitempty"`
 
 	// XuiSyncPending 客户端启停或流量状态待远端确认

@@ -9,7 +9,7 @@ import { useMutation } from '@tanstack/react-query'
 import type { ColumnDef } from '@tanstack/react-table'
 import { CircleCheck } from 'lucide-react'
 import { operations, refresh, useSubscriptions, type Order, type Subscription, type User } from './api/admin'
-import { canGrant, dateTime, formatGB, isRetryable } from './domain'
+import { canGrant, dateTime, deliveryName, formatGB, isRetryable } from './domain'
 import { AdminProgress } from './order-timeline'
 import { GrantOrder } from './grant-order'
 import { canReportUsage } from './usage-input'
@@ -51,10 +51,10 @@ export function AdminSubscriptions({user}: {user: User}) {
   if (subs.isPending) return <Loader/>
   if (!subs.data.length) return <NoRecord name="订阅"/>
   const columns: ColumnDef<Subscription>[] = [
-    {header: '套餐 / 订阅号', id: 'item', accessorFn: s => `${s.planName} ${s.id}`,
+    {header: '套餐 / 订阅号', id: 'item', accessorFn: s => `${s.planName} ${s.id} ${deliveryName(s)}`,
       cell: ({row: {original: s}}) => <>
         <RecordItem name={s.planName} id={s.id}/>
-        {s.xuiDelivery && <small className="usage-sampled">真实测试交付 · 共享额度</small>}
+        {s.xuiDelivery && <small className="usage-sampled">{deliveryName(s)} · 共享额度</small>}
       </>},
     {header: '已用 / 总量', accessorFn: s => `${formatGB(s.usedBytes)} / ${formatGB(s.totalBytes)}`,
       cell: ({row: {original: s}, getValue}) => <div>{String(getValue())}
@@ -102,8 +102,9 @@ function Review({action, record, hide}: ReviewTarget & {hide: () => void}) {
       <Button onClick={hide}>完成</Button>
     </div> : <form className="form-grid" onSubmit={e => {e.preventDefault(); if(reason.trim()) operation.mutate()}}>
       <Notice>{action === 'retry' ? '沿用原订单的权益，请先确认订单需要重新交付。' : '此操作会更改用户订阅状态，原因将记入审计记录。'}</Notice>
-      {record.xuiDelivery && <Notice warn>{action === 'retry' ? '重新交付会再次向真实测试主控写入客户端配置。'
-        : title + '会同步到测试主控，影响真实客户端的连接。'}</Notice>}
+      {record.xuiDelivery && <Notice warn>{action === 'retry'
+        ? <>重新交付会再次向{record.autoDelivery ? '自动交付主控' : '真实测试主控'}写入客户端配置。</>
+        : <>{title}会同步到{record.autoDelivery ? '自动交付主控' : '测试主控'}，影响真实客户端的连接。</>}</Notice>}
       <label className="field">操作原因
         <textarea rows={3} required maxLength={300} value={reason} onChange={e => setReason(e.target.value)} placeholder="请填写核对结果与操作原因" />
       </label>

@@ -7,7 +7,7 @@
 import { useRef, useState } from 'react'
 import { useMutation } from '@tanstack/react-query'
 import { operations, refresh, type Order } from './api/admin'
-import { canGrant, kindText, money } from './domain'
+import { canGrant, deliveryName, kindText, money } from './domain'
 import { reasonInput } from './plan-input'
 import { Button, Details, Failure, Modal, Notice, Status } from './ui'
 
@@ -19,7 +19,8 @@ export function GrantOrder({order, current, close}: {order: Order; current?: Ord
   const valid = reasonInput.safeParse(reason)
   const selectable = order.kind === 'purchase' && !order.xuiDelivery && !!order.xuiTestPanel?.trim()
   const stale = !current || !canGrant(current) || current.ownerId !== order.ownerId ||
-    current.xuiTestPanel !== order.xuiTestPanel || !!current.xuiDelivery !== !!order.xuiDelivery
+    current.xuiTestPanel !== order.xuiTestPanel || !!current.xuiDelivery !== !!order.xuiDelivery ||
+    !!current.autoDelivery !== !!order.autoDelivery
   const grant = useMutation({
     // Never queue a grant for a later reconnect.
     networkMode: 'always',
@@ -35,6 +36,7 @@ export function GrantOrder({order, current, close}: {order: Order; current?: Ord
       ...(order.subscriptionId ? [['目标订阅', order.subscriptionId] as [string, string]] : []),
       ['线路', order.lines.map(line => line.name).join('、') || '暂无线路'],
       ['订单原价', money(order.amountMinor, order.currency)],
+      ...(order.autoDelivery ? [['交付方式', deliveryName(order)] as [string, string]] : []),
       ...(xuiDelivery && order.xuiTestPanel ? [['测试主控', order.xuiTestPanel] as [string, string]] : []),
     ]}/>
     {grant.isSuccess ? <div className="grid gap-4">
@@ -43,7 +45,8 @@ export function GrantOrder({order, current, close}: {order: Order; current?: Ord
       <Button onClick={close}>完成</Button>
     </div> : grant.error || stale ? <div className="grid gap-4">
       {grant.error && <Failure error={grant.error}/>}
-      <Notice warn>{stale ? '订单状态或测试主控已变更。' : '未能确认操作结果。'}请返回列表核对最新进度，避免重复操作。</Notice>
+      <Notice warn>{!stale ? '未能确认操作结果。' : order.autoDelivery
+        ? '订单状态或交付方式已变更。' : '订单状态或测试主控已变更。'}请返回列表核对最新进度，避免重复操作。</Notice>
       <Button onClick={close}>返回订单列表</Button>
     </div> : <form className="form-grid grid-cols-1" onSubmit={event => {
       event.preventDefault()
@@ -58,7 +61,9 @@ export function GrantOrder({order, current, close}: {order: Order; current?: Ord
           <option value="xui">真实测试交付</option>
         </select>
       </label>}
-      {xuiDelivery
+      {order.autoDelivery
+        ? <Notice warn>确认后将向 3X-UI 主控写入真实客户端配置。请核对用户、套餐与线路。</Notice>
+        : xuiDelivery
         ? <Notice warn>仅限测试环境。确认后将向真实测试主控写入客户端配置，请核对目标主控和线路。</Notice>
         : <Notice>本地交付仅用于演示，流量直连，不会写入 3X-UI 主控。</Notice>}
       <div className="field grid-cols-1">
@@ -70,7 +75,8 @@ export function GrantOrder({order, current, close}: {order: Order; current?: Ord
       <label className="flex items-start gap-2 text-sm cursor-pointer">
         <input className="mt-0.5 size-4 shrink-0 accent-(--accent)" type="checkbox" required disabled={grant.isPending}
           checked={confirmed} onChange={e => setConfirmed(e.target.checked)}/>
-        {xuiDelivery ? '确认免费赠送，并允许写入测试主控' : '确认免费赠送，并在本地交付'}
+        {order.autoDelivery ? '确认免费赠送，并允许写入自动交付主控'
+          : xuiDelivery ? '确认免费赠送，并允许写入测试主控' : '确认免费赠送，并在本地交付'}
       </label>
       <div className="actions justify-end">
         <Button variant="outline" disabled={grant.isPending} onClick={close}>取消</Button>

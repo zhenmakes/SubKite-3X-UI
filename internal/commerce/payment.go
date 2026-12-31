@@ -30,6 +30,10 @@ type Receipt struct {
 	Order       string
 	Amount      int64 // positive minor units
 	Currency    string
+	// Set only by the provider-specific verification paths. A generic
+	// receipt must not authorize creating a real subscription.
+	provider string
+	live     bool
 }
 
 // Receive verifies a raw receipt before entering the accounting transaction.
@@ -73,11 +77,20 @@ func (s *Service) applyVerified(ctx context.Context, event Receipt) (o store.Ord
 		if !errors.Is(e, sql.ErrNoRows) {
 			return e
 		}
+		if o.AutoDelivery {
+			payment, err := q.OrderPayment(ctx, o.ID)
+			if err != nil {
+				return err
+			}
+			if !event.live || !payment.PaymentLive || payment.Provider == "" || payment.Provider != event.provider || payment.TargetEnvironment == "sandbox" {
+				return ErrDisabled
+			}
+		}
 		code := receiptReviewCode(o, OrderStatus(o, time.Now()), event.Currency, event.Amount)
 		var expiry sql.NullTime
+		var selected []endpoint
 		if code == "" {
-			// A payment must never enable writes to a test panel.
-			if o.XuiDelivery {
+			if o.XuiDelivery && !o.AutoDelivery {
 				return ErrDisabled
 			}
 			expiry, e = increaseExpiry(ctx, q, o)
@@ -85,6 +98,12 @@ func (s *Service) applyVerified(ctx context.Context, event Receipt) (o store.Ord
 				code = "target"
 			} else if e != nil {
 				return e
+			}
+			if code == "" && o.AutoDelivery {
+				selected, e = s.paidTargets(ctx, tx, o)
+				if e != nil {
+					return e
+				}
 			}
 		}
 		result := "applied"
@@ -114,7 +133,7 @@ func (s *Service) applyVerified(ctx context.Context, event Receipt) (o store.Ord
 			if _, e = tx.ExecContext(ctx, "UPDATE orders SET paid_at=CURRENT_TIMESTAMP WHERE id=$1", o.ID); e != nil {
 				return e
 			}
-			if e = s.fulfill(ctx, tx, o, expiry, nil); e != nil {
+			if e = s.fulfill(ctx, tx, o, expiry, selected); e != nil {
 				return e
 			}
 			if e = audit(ctx, tx, "", o.ID, "payment.applied", o.Kind); e != nil {

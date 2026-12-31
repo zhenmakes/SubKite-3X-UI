@@ -27,6 +27,7 @@ import (
 	"subkite.local/subscriptions/db"
 	"subkite.local/subscriptions/internal/contract"
 	"subkite.local/subscriptions/internal/payments"
+	"subkite.local/subscriptions/internal/store"
 	"subkite.local/subscriptions/internal/testdb"
 )
 
@@ -43,8 +44,24 @@ func TestEpusdtCancellationDuringCheckout(t *testing.T) {
 }
 
 func testEpusdtCheckout(t *testing.T, pool *db.DB, cancel bool) {
-	ctx := t.Context()
 	s, admin, o := reviewFixture(t, pool)
+	exerciseEpusdt(t, s, admin, o, cancel)
+}
+
+func TestAutomaticEpusdt(t *testing.T) {
+	testdb.Each(t, func(t *testing.T, pool *db.DB) {
+		c := autoFixture(t, pool)
+		o := c.autoPurchase(t, "purchase", "")
+		exerciseEpusdt(t, c.Service, c.admin, o, false)
+		require.NoError(t, c.deliver(t.Context(), Deliver{Order: o.ID, Version: 1}))
+		count(t, c.Service, "xui_clients", 1)
+		require.True(t, c.remote.current.Enabled)
+	})
+}
+
+func exerciseEpusdt(t *testing.T, s *Service, admin string, o store.Order, cancel bool) {
+	t.Helper()
+	ctx, pool := t.Context(), s.pool
 	s.SetPaymentOrigin(checkoutOrigin)
 	const origin = "https://gateway.example.test"
 	const trade = "20260523171652123456001"
@@ -107,7 +124,7 @@ func testEpusdtCheckout(t *testing.T, pool *db.DB, cancel bool) {
 		_, err = s.CheckoutInEnvironment(ctx, o.ID, o.OwnerID, channel, true)
 		require.ErrorIs(t, err, ErrChannelBound)
 	}
-	_, err = s.Grant(ctx, admin, o.ID, "测试赠送", false)
+	_, err = s.Grant(ctx, admin, o.ID, "测试赠送", o.AutoDelivery)
 	require.ErrorIs(t, err, ErrConflict)
 	notify := func(amount, actual, address, secret string) (paykoi.Acknowledgement, error) {
 		hash := strings.Repeat("a", 64)

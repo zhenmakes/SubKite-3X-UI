@@ -15,7 +15,6 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"subkite.local/subscriptions/internal/lines"
 	"unicode"
 	"unicode/utf8"
 
@@ -23,33 +22,44 @@ import (
 
 	"subkite.local/subscriptions/internal/commerce"
 	"subkite.local/subscriptions/internal/contract"
+	"subkite.local/subscriptions/internal/lines"
 	"subkite.local/subscriptions/internal/store"
 )
 
-const planColumns = "id,name,price_minor,currency,days,quota_bytes,topup_minor,topup_bytes,active,revision"
+const planColumns = "id,name,price_minor,currency,days,quota_bytes,topup_minor,topup_bytes,active,revision,auto_delivery"
 const gib int64 = 1 << 30
+
+var errAutoPlanUnavailable = errors.New("automatic delivery unavailable")
 
 func scanPlan(row interface{ Scan(...any) error }) (store.Plan, error) {
 	var p store.Plan
 	err := row.Scan(&p.ID, &p.Name, &p.PriceMinor, &p.Currency, &p.Days, &p.QuotaBytes,
-		&p.TopupMinor, &p.TopupBytes, &p.Active, &p.Revision)
+		&p.TopupMinor, &p.TopupBytes, &p.Active, &p.Revision, &p.AutoDelivery)
 	return p, err
 }
 
 func adminPlanDTO(p store.Plan, codes, names []string) contract.AdminPlan {
-	return contract.AdminPlan{ID: p.ID, Name: p.Name, PriceMinor: decimal(p.PriceMinor), Currency: p.Currency,
+	plan := contract.AdminPlan{ID: p.ID, Name: p.Name, PriceMinor: decimal(p.PriceMinor), Currency: p.Currency,
 		Days: int(p.Days), QuotaBytes: decimal(p.QuotaBytes), TopupMinor: decimal(p.TopupMinor),
 		TopupBytes: decimal(p.TopupBytes), Active: p.Active, Revision: decimal(int64(p.Revision)),
 		Lines: names, LineCodes: codes}
+	if p.AutoDelivery {
+		plan.AutoDelivery = new(true)
+	}
+	return plan
 }
 
 // Read prices, revisions and ordered line labels from a single statement.
 // A catalog edit cannot mix labels from one version with prices from another.
 func (a *API) catalog(ctx context.Context, admin bool) ([]contract.AdminPlan, error) {
 	query := `SELECT p.id,p.name,p.price_minor,p.currency,p.days,p.quota_bytes,p.topup_minor,p.topup_bytes,
-   p.active,p.revision,l.code,l.name FROM plans p
+   p.active,p.revision,p.auto_delivery,l.code,l.name,COALESCE(l.panel_id,''),COALESCE(l.inbound_id,0) FROM plans p
    JOIN plan_lines pl ON pl.plan_id=p.id JOIN service_lines l ON pl.line_code=l.code`
+	var available func(string, int) bool
 	if !admin {
+		// The public catalog is a hint only. Creation rechecks the selected
+		// endpoints inside the order transaction without contacting a panel.
+		available = a.autoLines(ctx)
 		query += ` WHERE p.active AND NOT EXISTS (SELECT 1 FROM plan_lines link
       JOIN service_lines item ON link.line_code=item.code WHERE link.plan_id=p.id AND NOT item.enabled)`
 	}
@@ -59,12 +69,17 @@ func (a *API) catalog(ctx context.Context, admin bool) ([]contract.AdminPlan, er
 	}
 	defer rows.Close()
 	out := make([]contract.AdminPlan, 0)
+	unavailable := make(map[string]bool)
 	for rows.Next() {
 		var p store.Plan
-		var code, name string
+		var code, name, panel string
+		var inbound int
 		if err := rows.Scan(&p.ID, &p.Name, &p.PriceMinor, &p.Currency, &p.Days, &p.QuotaBytes, &p.TopupMinor, &p.TopupBytes,
-			&p.Active, &p.Revision, &code, &name); err != nil {
+			&p.Active, &p.Revision, &p.AutoDelivery, &code, &name, &panel, &inbound); err != nil {
 			return nil, err
+		}
+		if !admin && p.AutoDelivery && !available(panel, inbound) {
+			unavailable[p.ID] = true
 		}
 		if len(out) == 0 || out[len(out)-1].ID != p.ID {
 			out = append(out, adminPlanDTO(p, nil, nil))
@@ -73,7 +88,7 @@ func (a *API) catalog(ctx context.Context, admin bool) ([]contract.AdminPlan, er
 		target.LineCodes = append(target.LineCodes, code)
 		target.Lines = append(target.Lines, name)
 	}
-	return out, rows.Err()
+	return slices.DeleteFunc(out, func(p contract.AdminPlan) bool { return unavailable[p.ID] }), rows.Err()
 }
 
 func (a *API) AdminPlans(w http.ResponseWriter, r *http.Request) {
@@ -170,7 +185,8 @@ func validatePlan(input contract.PlanInput) (store.Plan, string) {
 		return store.Plan{}, "套餐与流量包额度须为 1 至 1048576 之间的整数 GiB"
 	}
 	return store.Plan{Name: name, PriceMinor: price, Currency: "CNY", Days: int32(input.Days),
-		QuotaBytes: quota, TopupMinor: topup, TopupBytes: extra, Active: *input.Active}, ""
+		QuotaBytes: quota, TopupMinor: topup, TopupBytes: extra, Active: *input.Active,
+		AutoDelivery: input.AutoDelivery != nil && *input.AutoDelivery}, ""
 }
 
 func (a *API) CreatePlan(w http.ResponseWriter, r *http.Request) {
@@ -191,7 +207,8 @@ func (a *API) UpdatePlan(w http.ResponseWriter, r *http.Request, id string) {
 		return
 	}
 	a.savePlan(w, r, id, body.Revision, contract.PlanInput{
-		LineCodes: body.LineCodes, Active: body.Active, Days: body.Days, Name: body.Name, PriceMinor: body.PriceMinor,
+		AutoDelivery: body.AutoDelivery,
+		LineCodes:    body.LineCodes, Active: body.Active, Days: body.Days, Name: body.Name, PriceMinor: body.PriceMinor,
 		QuotaBytes: body.QuotaBytes, Reason: body.Reason, TopupBytes: body.TopupBytes, TopupMinor: body.TopupMinor,
 	})
 }
@@ -201,8 +218,23 @@ func planSummary(p store.Plan) string {
 	if p.Active {
 		status = "在售"
 	}
-	return fmt.Sprintf("v%d %s %s %d分/%d天/%d GiB，加量 %d分/%d GiB",
-		p.Revision, p.Name, status, p.PriceMinor, p.Days, p.QuotaBytes/gib, p.TopupMinor, p.TopupBytes/gib)
+	mode := "本地交付"
+	if p.AutoDelivery {
+		mode = "3X-UI 自动交付"
+	}
+	return fmt.Sprintf("v%d %s %s %d分/%d天/%d GiB，加量 %d分/%d GiB，%s",
+		p.Revision, p.Name, status, p.PriceMinor, p.Days, p.QuotaBytes/gib, p.TopupMinor, p.TopupBytes/gib, mode)
+}
+
+func (a *API) validateAutoPlan(ctx context.Context, tx *sql.Tx, codes []string) error {
+	if a.orders == nil {
+		return errAutoPlanUnavailable
+	}
+	err := a.orders.ValidateAutoPlan(ctx, tx, codes)
+	if errors.Is(err, commerce.ErrDisabled) || errors.Is(err, commerce.ErrUnavailable) {
+		return errAutoPlanUnavailable
+	}
+	return err
 }
 
 func (a *API) savePlan(w http.ResponseWriter, r *http.Request, id, revision string, input contract.PlanInput) {
@@ -215,7 +247,7 @@ func (a *API) savePlan(w http.ResponseWriter, r *http.Request, id, revision stri
 		problem(w, 400, "invalid", msg)
 		return
 	}
-	if input.LineCodes != nil && !validSelection(*input.LineCodes) {
+	if input.LineCodes != nil && !validSelection(*input.LineCodes) || id == "" && plan.AutoDelivery && input.LineCodes == nil {
 		problem(w, 400, "invalid", "请选择 1 至 16 条不重复的线路")
 		return
 	}
@@ -233,7 +265,8 @@ func (a *API) savePlan(w http.ResponseWriter, r *http.Request, id, revision stri
 			if err != nil {
 				return err
 			}
-			if decimal(int64(prev.Revision)) != revision || prev.Currency != plan.Currency {
+			if decimal(int64(prev.Revision)) != revision || prev.Currency != plan.Currency ||
+				(prev.AutoDelivery && input.AutoDelivery == nil) {
 				return commerce.ErrConflict
 			}
 			old, err = planCodes(ctx, tx, id)
@@ -252,13 +285,20 @@ func (a *API) savePlan(w http.ResponseWriter, r *http.Request, id, revision stri
 		if err != nil {
 			return err
 		}
+		// Keep unpublishing possible during outages without allowing a new
+		// automatic binding to bypass the resource check on an inactive plan.
+		if plan.AutoDelivery && (plan.Active || !prev.AutoDelivery || !slices.Equal(codes, old)) {
+			if err = a.validateAutoPlan(ctx, tx, codes); err != nil {
+				return err
+			}
+		}
 		action := "plan.created"
 		detail := why + " · "
 		if id == "" {
 			plan.ID, plan.Revision = uuid.NewString(), 1
 			_, err = tx.ExecContext(ctx, `INSERT INTO plans (`+planColumns+`)
-      VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`, plan.ID, plan.Name, plan.PriceMinor, plan.Currency,
-				plan.Days, plan.QuotaBytes, plan.TopupMinor, plan.TopupBytes, plan.Active, plan.Revision)
+      VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)`, plan.ID, plan.Name, plan.PriceMinor, plan.Currency,
+				plan.Days, plan.QuotaBytes, plan.TopupMinor, plan.TopupBytes, plan.Active, plan.Revision, plan.AutoDelivery)
 		} else {
 			plan.ID, plan.Revision = id, prev.Revision
 			if plan == prev && slices.Equal(codes, old) {
@@ -275,9 +315,9 @@ func (a *API) savePlan(w http.ResponseWriter, r *http.Request, id, revision stri
 				}
 			}
 			err = tx.QueryRowContext(ctx, `UPDATE plans SET name=$1,price_minor=$2,days=$3,
-     quota_bytes=$4,topup_minor=$5,topup_bytes=$6,active=$7,revision=revision+1
-     WHERE id=$8 AND revision=$9 RETURNING revision`, plan.Name, plan.PriceMinor, plan.Days,
-				plan.QuotaBytes, plan.TopupMinor, plan.TopupBytes, plan.Active, id, prev.Revision).Scan(&plan.Revision)
+     quota_bytes=$4,topup_minor=$5,topup_bytes=$6,active=$7,auto_delivery=$8,revision=revision+1
+     WHERE id=$9 AND revision=$10 RETURNING revision`, plan.Name, plan.PriceMinor, plan.Days,
+				plan.QuotaBytes, plan.TopupMinor, plan.TopupBytes, plan.Active, plan.AutoDelivery, id, prev.Revision).Scan(&plan.Revision)
 			if errors.Is(err, sql.ErrNoRows) {
 				return commerce.ErrConflict
 			}
@@ -299,6 +339,8 @@ func (a *API) savePlan(w http.ResponseWriter, r *http.Request, id, revision stri
 		problem(w, 409, "conflict", "套餐已发生变化，请刷新后重新编辑")
 	case errors.Is(err, errLineUnavailable):
 		problem(w, 409, "line_unavailable", "线路已被移除或停用，请重新选择")
+	case errors.Is(err, errAutoPlanUnavailable):
+		problem(w, 409, "auto_delivery_unavailable", "自动交付要求所有线路绑定指定主控的可用 VLESS 入站，请检查配置并同步资源")
 	default:
 		respond(w, saved, err)
 	}

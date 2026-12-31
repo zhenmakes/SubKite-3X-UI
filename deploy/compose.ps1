@@ -43,6 +43,8 @@ function Invoke-SubKiteCompose {
     if ($SQLite -or $Postgres) {
         $settings.WEB_PORT = $settings.APP_PORT
         $settings.WEB_URL = $settings.APP_URL
+        # The two demo projects must not inherit automatic delivery from .env.
+        $settings.SUBKITE_XUI_DELIVERY_PANEL_ID = ''
     }
     $previous = @{}
     try {

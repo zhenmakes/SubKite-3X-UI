@@ -172,7 +172,7 @@ test('新建套餐按默认顺序选线，键盘调整顺序，替换停用线�
   await expect(button('上架')).toBeDisabled()
   await button('新建套餐').click()
   const dialog = page.getByRole('dialog')
-  const picker = dialog.getByRole('combobox')
+  const picker = dialog.getByRole('combobox', {name: '可选线路'})
   const selected = dialog.getByRole('listitem')
   await expect(selected).toHaveText([/甲线/, /乙线/])
   await expect(picker.getByRole('option')).toHaveCount(1)
@@ -204,6 +204,52 @@ test('新建套餐按默认顺序选线，键盘调整顺序，替换停用线�
   await button('确认上架套餐').click()
   await expect(button('下架')).toBeVisible()
   expect(writes.slice(1)).toEqual([[line.code], [line.code]])
+})
+
+test('管理员仅能为合格线路明确启用自动交付，编辑与上下架均保留交付方式', async ({page}) => {
+  await mockSite(page)
+  const lines = [{...line, panelId: panel.id, panelName: panel.name, inboundId: 1, autoDelivery: true},
+    {...line, code: 'LOCAL', name: '样例线路'}]
+  let saved = plan
+  const writes: boolean[] = []
+  await page.route('**/api/admin/lines', route => route.fulfill({json: lines}))
+  await page.route('**/api/admin/plans**', route => {
+    if (route.request().method() !== 'GET') {
+      const body = route.request().postDataJSON()
+      writes.push(body.autoDelivery)
+      saved = {...saved, ...body, revision: String(Number(saved.revision) + 1)}
+    }
+    return route.fulfill({json: route.request().method() === 'GET' ? [saved] : saved})
+  })
+  await page.goto(adminURL + '/admin')
+  await goToAdminView(page, '套餐管理')
+  const button = (name: string) => page.getByRole('button', {name, exact: true})
+  const dialog = page.getByRole('dialog')
+  const mode = dialog.getByRole('combobox', {name: '交付方式'})
+  await button('编辑').click()
+  await expect(mode).toHaveValue('local')
+  await button('添加线路').click()
+  await expect(mode.getByRole('option', {name: '3X-UI 自动交付'})).toBeDisabled()
+  await button('移除 样例线路').click()
+  await mode.selectOption('automatic')
+  await expect(dialog).toContainText('在「主控 A」创建真实客户端')
+  await button('添加线路').click()
+  await expect(button('保存修改')).toBeDisabled()
+  await button('移除 样例线路').click()
+  await layout(page, [320, 390, 1440])
+  await dialog.getByLabel('操作原因').fill('启用主控交付')
+  await button('保存修改').click()
+  await expect(dialog).toBeHidden()
+  await expect(page.getByRole('row').filter({hasText: plan.name})).toContainText('3X-UI 自动交付')
+  for (const action of ['下架', '上架']) {
+    await button(action).click()
+    await dialog.getByLabel('操作原因').fill('测试' + action)
+    await button('确认' + action + '套餐').click()
+    await expect(dialog).toBeHidden()
+  }
+  expect(writes).toEqual([true, true, true])
+  await button('编辑').click()
+  await expect(mode).toHaveValue('automatic')
 })
 
 test('购买展示当前套餐线路，续费和加购展示原订阅线路，长名称不撑开移动端', async ({page}) => {

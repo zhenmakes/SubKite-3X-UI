@@ -66,6 +66,10 @@ export const accessAllowed = (s: string) => s === 'active'
 export const canExtend = (s: string) => accessAllowed(s) || s === 'exhausted'
 export const waitingForPanel = (sub: Subscription) => !!sub.xuiDelivery && !!(sub.xuiSyncPending || sub.usageReview)
 
+export function deliveryName(item: {autoDelivery?: boolean; xuiDelivery?: boolean}) {
+  return item.autoDelivery ? '3X-UI 自动交付' : item.xuiDelivery ? '真实测试交付' : '本地交付'
+}
+
 export function orderSource(order: Pick<Order, 'gifted' | 'legacyPayment' | 'alipayAttempt' | 'stripeAttempt' | 'epusdtAttempt' | 'paymentLive'>) {
   if (order.gifted) return '管理员赠送'
   if (order.legacyPayment) return '历史模拟订单'
@@ -75,9 +79,10 @@ export function orderSource(order: Pick<Order, 'gifted' | 'legacyPayment' | 'ali
 }
 
 export function canGrant(order: Pick<Order, 'status' | 'ownerId' | 'gifted' | 'legacyPayment' | 'alipayAttempt' | 'stripeAttempt' |
-  'epusdtAttempt' | 'reviewPending' | 'xuiDelivery' | 'xuiTestPanel'>) {
+  'epusdtAttempt' | 'reviewPending' | 'xuiDelivery' | 'xuiTestPanel' | 'autoDelivery'>) {
   return order.status === 'pending' && !!order.ownerId?.trim() && !order.gifted && !order.legacyPayment && !order.alipayAttempt &&
-    !order.stripeAttempt && !order.epusdtAttempt && order.reviewPending === 0 && (!order.xuiDelivery || !!order.xuiTestPanel?.trim())
+    !order.stripeAttempt && !order.epusdtAttempt && order.reviewPending === 0 &&
+    (order.autoDelivery ? !!order.xuiDelivery && !order.xuiTestPanel : !order.xuiDelivery || !!order.xuiTestPanel?.trim())
 }
 
 export function fullLink(value: string, origin: string) {

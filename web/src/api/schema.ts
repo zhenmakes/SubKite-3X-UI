@@ -1090,6 +1090,8 @@ export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
         AdminLine: {
+            /** @description 线路已启用且当前主控资源快照允许用于自动交付 */
+            autoDelivery?: boolean;
             code: string;
             name: string;
             enabled: boolean;
@@ -1121,6 +1123,8 @@ export interface components {
         /** @description 按显示顺序排列的线路代码。旧客户端省略时新套餐使用初始双线路，编辑保留既有选择。 */
         LineCodes: string[];
         Panel: {
+            /** @description 本实例指定的自动交付主控，实际可用性仍取决于线路及入站状态 */
+            autoDelivery?: boolean;
             id: string;
             name: string;
             /** @description 仅包含 HTTPS 源站，不含管理路径 */
@@ -1412,6 +1416,8 @@ export interface components {
             active: boolean;
         };
         PlanInput: {
+            /** @description 新建时默认关闭，编辑自动交付套餐时须显式指定是否保留自动交付 */
+            autoDelivery?: boolean;
             lineCodes?: components["schemas"]["LineCodes"];
             name: string;
             days: number;
@@ -1454,6 +1460,8 @@ export interface components {
             password: string;
         };
         Plan: {
+            /** @description 新购使用指定的 3X-UI 主控自动交付，仅支持正式支付或管理员赠送 */
+            autoDelivery?: boolean;
             id: string;
             /** @description 再次编辑或下单时原样提交，防止价格变更后仍按旧信息操作 */
             revision: string;
@@ -1595,7 +1603,7 @@ export interface components {
         };
         GrantInput: {
             reason: string;
-            /** @description 显式选择是否写入指定测试主控，续费和加购必须与原订阅一致 */
+            /** @description 显式确认是否写入指定主控。自动交付订单必须传 true，续费和加购必须与原订阅一致 */
             xuiDelivery: boolean;
         };
         PaymentReview: {
@@ -1639,7 +1647,7 @@ export interface components {
             revision: number;
         };
         OrderEvent: {
-            /** @description order.created、order.cancelled、order.granted、payment.alipay_checkout、payment.stripe_checkout、payment.epusdt_checkout、payment.applied、payment.review、payment.checking、payment.returned、delivery.partial、delivery.failed、delivery.retry 或 delivery.delivered */
+            /** @description order.created、order.xui_auto、order.cancelled、order.granted、payment.alipay_checkout、payment.stripe_checkout、payment.epusdt_checkout、payment.applied、payment.review、payment.checking、payment.returned、delivery.partial、delivery.failed、delivery.retry 或 delivery.delivered */
             kind: string;
             createdAt: string;
         };
@@ -1668,8 +1676,10 @@ export interface components {
             nextBefore: string;
         };
         Order: {
-            /** @description 已批准的 3X-UI 测试订单，或需批准的测试订阅续费与加量 */
+            /** @description 使用 3X-UI 主控交付，含管理员批准的测试交付 */
             xuiDelivery?: boolean;
+            /** @description 下单时已确定为主控自动交付，仅支持正式支付或管理员赠送 */
+            autoDelivery?: boolean;
             /** @description 仅管理员订单列表提供的接收用户编号 */
             ownerId?: string;
             /** @description 由管理员赠送，amountMinor 是原价，实收为零 */
@@ -1707,8 +1717,10 @@ export interface components {
             lines: components["schemas"]["Line"][];
         };
         Subscription: {
-            /** @description 已绑定 3X-UI 测试客户端，共用累计流量 */
+            /** @description 已绑定 3X-UI 客户端，共用累计流量 */
             xuiDelivery?: boolean;
+            /** @description 使用主控自动交付，续费和加购沿用原订阅绑定 */
+            autoDelivery?: boolean;
             /** @description 客户端启停或流量状态待远端确认 */
             xuiSyncPending?: boolean;
             id: string;

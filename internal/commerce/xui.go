@@ -32,8 +32,9 @@ type XUIClient interface {
 	ClientLinks(context.Context, string, string, xui.ClientTarget) ([]string, error)
 }
 
-type testDelivery struct {
+type panelDelivery struct {
 	id          string
+	automatic   bool
 	client      XUIClient
 	connections *panels.Service
 }
@@ -41,11 +42,28 @@ type testDelivery struct {
 // EnableXUITest pins this process to one explicitly configured test panel.
 // Called only during startup. It never promotes a paid or queued demo order.
 func (s *Service) EnableXUITest(id string, client XUIClient) {
+	s.configurePanel(id, client, false)
+}
+
+// EnableXUIDelivery permits only orders explicitly marked for this panel.
+// A test grant is a separate authority, even if the same ID is configured.
+func (s *Service) EnableXUIDelivery(id string, client XUIClient) {
+	s.configurePanel(id, client, true)
+}
+
+func (s *Service) configurePanel(id string, client XUIClient, automatic bool) {
 	if id == "" || client == nil {
-		s.test = nil
+		s.xui = nil
 		return
 	}
-	s.test = &testDelivery{id, client, panels.New(s.pool, s.key, nil)}
+	s.xui = &panelDelivery{id: id, automatic: automatic, client: client, connections: panels.New(s.pool, s.key, nil)}
+}
+
+func (s *Service) DeliveryPanelID() string {
+	if s.xui == nil || !s.xui.automatic {
+		return ""
+	}
+	return s.xui.id
 }
 
 type endpoint struct {
@@ -54,10 +72,10 @@ type endpoint struct {
 type selection map[int]endpoint
 
 func (s *Service) selection(ctx context.Context, q store.DBTX) (selection, error) {
-	if s.test == nil {
+	if s.xui == nil {
 		return nil, ErrDisabled
 	}
-	inv, err := panels.TestResources(ctx, q, s.test.id)
+	inv, err := panels.TestResources(ctx, q, s.xui.id)
 	if err != nil {
 		return nil, ErrUnavailable
 	}
@@ -70,8 +88,8 @@ func (s *Service) selection(ctx context.Context, q store.DBTX) (selection, error
 	return result, nil
 }
 
-func (s *Service) samePanel(snapshot string) bool {
-	if s.test == nil {
+func (s *Service) samePanel(snapshot string, automatic bool) bool {
+	if s.xui == nil || s.xui.automatic != automatic {
 		return false
 	}
 	items, err := lines.Decode(snapshot)
@@ -79,7 +97,7 @@ func (s *Service) samePanel(snapshot string) bool {
 		return false
 	}
 	for _, line := range items {
-		if line.PanelID != s.test.id {
+		if line.PanelID != s.xui.id {
 			return false
 		}
 	}
@@ -90,7 +108,7 @@ func (s *Service) selectLines(items []lines.Item, available selection) ([]endpoi
 	var out []endpoint
 	for _, item := range items {
 		in, ok := available[item.InboundID]
-		if !ok || item.PanelID != s.test.id {
+		if !ok || item.PanelID != s.xui.id {
 			return nil, ErrDisabled
 		}
 		out = append(out, in)
@@ -104,7 +122,7 @@ func (s *Service) selectLines(items []lines.Item, available selection) ([]endpoi
 // TestPanelOption is a hint for the staff list. Approval validates current
 // resources and records the choice again under database locks.
 func (s *Service) TestPanelOption(ctx context.Context) func(store.Order) string {
-	if s.test == nil {
+	if s.xui == nil || s.xui.automatic {
 		return nil
 	}
 	available, err := s.selection(ctx, s.pool)
@@ -112,11 +130,11 @@ func (s *Service) TestPanelOption(ctx context.Context) func(store.Order) string 
 		return nil
 	}
 	var name string
-	if s.pool.QueryRowContext(ctx, "SELECT name FROM managed_panels WHERE id=$1 AND enabled", s.test.id).Scan(&name) != nil {
+	if s.pool.QueryRowContext(ctx, "SELECT name FROM managed_panels WHERE id=$1 AND enabled", s.xui.id).Scan(&name) != nil {
 		return nil
 	}
 	return func(o store.Order) string {
-		if o.Kind != "purchase" && !o.XuiDelivery {
+		if o.AutoDelivery || o.Kind != "purchase" && !o.XuiDelivery {
 			return ""
 		}
 		items, err := lines.Decode(o.LineSnapshot)
@@ -131,11 +149,14 @@ func (s *Service) TestPanelOption(ctx context.Context) func(store.Order) string 
 }
 
 func (s *Service) approve(ctx context.Context, tx *sql.Tx, o store.Order, actor, reason string) ([]endpoint, error) {
-	if s.test == nil {
+	if o.AutoDelivery {
+		return s.autoTargets(ctx, tx, o)
+	}
+	if s.xui == nil || s.xui.automatic {
 		return nil, ErrDisabled
 	}
 	var id string
-	if err := tx.QueryRowContext(ctx, s.pool.ForShare("SELECT id FROM managed_panels WHERE id=$1 AND enabled"), s.test.id).Scan(&id); err != nil {
+	if err := tx.QueryRowContext(ctx, s.pool.ForShare("SELECT id FROM managed_panels WHERE id=$1 AND enabled"), s.xui.id).Scan(&id); err != nil {
 		return nil, ErrDisabled
 	}
 	avail, err := s.selection(ctx, tx)
@@ -153,21 +174,27 @@ func (s *Service) approve(ctx context.Context, tx *sql.Tx, o store.Order, actor,
 	return selected, audit(ctx, tx, actor, o.ID, "order.xui_approved", reason)
 }
 
-// Generate once in the grant transaction. Replays must reuse this exact
+// Generate once in the entitlement transaction. Replays must reuse this exact
 // UUID and sub ID even if the worker lost the result of an earlier write.
 type identity struct {
 	UUID, SubID string
 	Targets     []endpoint
 }
 
-func (s *Service) bindingAAD(id string) []byte { return []byte(s.test.id + "\x00" + id) }
+func bindingAAD(panel, id string) []byte { return []byte(panel + "\x00" + id) }
 
-func (s *Service) bindTargets(ctx context.Context, tx *sql.Tx, sub store.Subscription, selected []endpoint) error {
-	if !sub.XuiDelivery {
+func (s *Service) bindTargets(ctx context.Context, tx *sql.Tx, sub store.Subscription, panel string, selected []endpoint) error {
+	if !sub.XuiDelivery || sub.AutoDelivery != (panel != "") || len(selected) == 0 {
 		return ErrConflict
 	}
+	if !sub.AutoDelivery {
+		if s.xui == nil || s.xui.automatic {
+			return ErrDisabled
+		}
+		panel = s.xui.id
+	}
 	if sub.Version > 1 {
-		prev, err := s.identity(ctx, tx, sub.ID)
+		prev, err := s.identity(ctx, tx, panel, sub.ID)
 		if err != nil {
 			return err
 		}
@@ -187,25 +214,22 @@ func (s *Service) bindTargets(ctx context.Context, tx *sql.Tx, sub store.Subscri
 	if err != nil {
 		return ErrUnavailable
 	}
-	sealed := box.Seal(nil, nil, raw, s.bindingAAD(sub.ID))
-	_, err = tx.ExecContext(ctx, "INSERT INTO xui_clients(subscription_id,panel_id,identity_box) VALUES($1,$2,$3)", sub.ID, s.test.id, sealed)
+	sealed := box.Seal(nil, nil, raw, bindingAAD(panel, sub.ID))
+	_, err = tx.ExecContext(ctx, "INSERT INTO xui_clients(subscription_id,panel_id,identity_box) VALUES($1,$2,$3)", sub.ID, panel, sealed)
 	return err
 }
 
-func (s *Service) identity(ctx context.Context, q store.DBTX, id string) (identity, error) {
+func (s *Service) identity(ctx context.Context, q store.DBTX, panel, id string) (identity, error) {
 	var out identity
-	if s.test == nil {
-		return out, ErrDisabled
-	}
 	var data []byte
-	if err := q.QueryRowContext(ctx, "SELECT identity_box FROM xui_clients WHERE subscription_id=$1 AND panel_id=$2", id, s.test.id).Scan(&data); err != nil {
+	if err := q.QueryRowContext(ctx, "SELECT identity_box FROM xui_clients WHERE subscription_id=$1 AND panel_id=$2", id, panel).Scan(&data); err != nil {
 		return out, ErrUnavailable
 	}
 	box, err := secretbox.New(s.key, "xui-subscriber")
 	if err != nil {
 		return out, ErrUnavailable
 	}
-	raw, err := box.Open(nil, nil, data, s.bindingAAD(id))
+	raw, err := box.Open(nil, nil, data, bindingAAD(panel, id))
 	if err != nil {
 		return out, ErrUnavailable
 	}
@@ -218,10 +242,10 @@ func (s *Service) identity(ctx context.Context, q store.DBTX, id string) (identi
 
 func (s *Service) target(ctx context.Context, sub store.Subscription, items []lines.Item) (xui.ClientTarget, []endpoint, error) {
 	var t xui.ClientTarget
-	if !sub.XuiDelivery || s.test == nil {
+	if !sub.XuiDelivery || s.xui == nil || sub.AutoDelivery != s.xui.automatic {
 		return t, nil, ErrDisabled
 	}
-	who, err := s.identity(ctx, s.pool, sub.ID)
+	who, err := s.identity(ctx, s.pool, s.xui.id, sub.ID)
 	if err != nil || len(items) != len(who.Targets) || len(items) == 0 {
 		return t, nil, ErrUnavailable
 	}
@@ -232,7 +256,7 @@ func (s *Service) target(ctx context.Context, sub store.Subscription, items []li
 		t.ExpiryMS = sub.ExpiresAt.Time.UnixMilli()
 	}
 	for i, item := range items {
-		if item.PanelID != s.test.id || item.InboundID != who.Targets[i].Inbound {
+		if item.PanelID != s.xui.id || item.InboundID != who.Targets[i].Inbound {
 			return xui.ClientTarget{}, nil, ErrUnavailable
 		}
 		t.InboundIDs = append(t.InboundIDs, item.InboundID)

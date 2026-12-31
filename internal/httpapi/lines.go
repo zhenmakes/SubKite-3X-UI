@@ -39,7 +39,21 @@ func scanLine(row interface{ Scan(...any) error }) (contract.AdminLine, error) {
 }
 
 func (a *API) AdminLines(w http.ResponseWriter, r *http.Request) {
-	adminList(w, r, a.pool.DB, lineQuery+" ORDER BY l.code", func(rows *sql.Rows) (contract.AdminLine, error) { return scanLine(rows) })
+	available := a.autoLines(r.Context())
+	adminList(w, r, a.pool.DB, lineQuery+" ORDER BY l.code", func(rows *sql.Rows) (contract.AdminLine, error) {
+		line, err := scanLine(rows)
+		if line.Enabled && available(line.PanelID, line.InboundID) {
+			line.AutoDelivery = new(true)
+		}
+		return line, err
+	})
+}
+
+func (a *API) autoLines(ctx context.Context) func(string, int) bool {
+	if a.orders == nil {
+		return func(string, int) bool { return false }
+	}
+	return a.orders.AutoLineOption(ctx)
 }
 
 // All writes to the catalog take this singleton lock before checking cross-table
@@ -61,6 +75,8 @@ func lineResponse(w http.ResponseWriter, data any, err error) {
 		problem(w, 409, "panel_missing", "关联面板已移除，请重新选择")
 	case errors.Is(err, errLineInUse):
 		problem(w, 409, "line_in_use", "在售套餐的线路不能停用。移除线路前，请先解除所有套餐关联")
+	case errors.Is(err, errAutoPlanUnavailable):
+		problem(w, 409, "auto_delivery_unavailable", "在售自动交付套餐的线路须绑定指定主控的可用 VLESS 入站，请先下架相关套餐或重新选择")
 	case db.IsUniqueViolation(err):
 		problem(w, 409, "line_duplicate", "线路代码、名称或面板入站已被占用")
 	default:
@@ -121,7 +137,8 @@ func (a *API) saveLine(w http.ResponseWriter, r *http.Request, code string) {
 				return nil
 			}
 		}
-		if *body.PanelID != "" && (prev.PanelID != *body.PanelID || prev.InboundID != *body.InboundID) {
+		rebound := prev.PanelID != *body.PanelID || prev.InboundID != *body.InboundID
+		if *body.PanelID != "" && rebound {
 			var id string
 			err := tx.QueryRowContext(ctx, a.pool.ForUpdate("SELECT id FROM managed_panels WHERE id=$1"), *body.PanelID).Scan(&id)
 			if errors.Is(err, sql.ErrNoRows) {
@@ -150,12 +167,29 @@ func (a *API) saveLine(w http.ResponseWriter, r *http.Request, code string) {
 		if err != nil {
 			return err
 		}
+		// A line edit also changes the selection of its active plans.
+		if rebound && prev.ActivePlanCount > 0 {
+			var automatic bool
+			err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM plan_lines pl JOIN plans p ON p.id=pl.plan_id
+				WHERE pl.line_code=$1 AND p.active AND p.auto_delivery)`, code).Scan(&automatic)
+			if err != nil {
+				return err
+			}
+			if automatic {
+				if err := a.validateAutoPlan(ctx, tx, []string{code}); err != nil {
+					return err
+				}
+			}
+		}
 		saved, err = scanLine(tx.QueryRowContext(ctx, lineQuery+" WHERE l.code=$1", body.Code))
 		if err != nil {
 			return err
 		}
 		return adminLog(r, tx, body.Code, action, why+" · "+body.Name)
 	})
+	if err == nil && saved.Enabled && a.autoLines(ctx)(saved.PanelID, saved.InboundID) {
+		saved.AutoDelivery = new(true)
+	}
 	lineResponse(w, saved, err)
 }
 

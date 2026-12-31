@@ -37,7 +37,7 @@ func RequestOwnerSync(ctx context.Context, tx *sql.Tx, owner string) error {
 }
 
 func (s *Service) RunClientSync(ctx context.Context) {
-	if s.test == nil {
+	if s.xui == nil {
 		return
 	}
 	tick := time.NewTicker(5 * time.Second)
@@ -56,8 +56,8 @@ func (s *Service) syncDue(ctx context.Context) {
 	now := time.Now().Unix()
 	rows, err := s.pool.QueryContext(ctx, `SELECT c.subscription_id FROM xui_clients c
  JOIN subscriptions s ON s.id=c.subscription_id WHERE c.panel_id=$1 AND c.next_check<=$2 AND c.lease_until<=$2
- AND (s.delivered_version=s.version OR s.xui_sync_pending)
- ORDER BY c.next_check,c.subscription_id LIMIT 16`, s.test.id, now)
+ AND s.auto_delivery=$3 AND (s.delivered_version=s.version OR s.xui_sync_pending)
+ ORDER BY c.next_check,c.subscription_id LIMIT 16`, s.xui.id, now, s.xui.automatic)
 	if err != nil {
 		return
 	}
@@ -109,9 +109,9 @@ func (s *Service) syncOne(parent context.Context, id string) error {
 		(sub.ExpiresAt.Valid && !time.Now().Before(sub.ExpiresAt.Time))
 	if sub.ExpiresAt.Valid && (settled || restricted) {
 		t.Enabled = !restricted
-		err = s.test.connections.WithConnection(ctx, s.test.id, func(base, token string) error {
+		err = s.xui.connections.WithConnection(ctx, s.xui.id, func(base, token string) error {
 			var e error
-			got, e = s.test.client.InspectClient(ctx, base, token, t)
+			got, e = s.xui.client.InspectClient(ctx, base, token, t)
 			if e != nil {
 				return ErrUnavailable
 			}
