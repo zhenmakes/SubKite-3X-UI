@@ -42,6 +42,10 @@ func publicLines(snapshot string) []contract.Line {
 
 func orderDTO(o store.Order, provider string, live bool, target string) contract.Order {
 	out := contract.Order{ID: o.ID, ReviewPending: int(o.ReviewPending), ReviewReturned: int(o.ReviewReturned), Kind: o.Kind, Status: commerce.OrderStatus(o, time.Now()), PlanName: o.PlanName, AmountMinor: decimal(o.AmountMinor), Currency: o.Currency, CreatedAt: date(o.CreatedAt.Time), PayBefore: date(o.PayBefore.Time), SubscriptionID: o.SubscriptionID.String, Lines: publicLines(o.LineSnapshot)}
+	if o.Months > 0 {
+		out.Months = new(int(o.Months))
+		out.MonthlyQuotaBytes = new(decimal(o.QuotaBytes))
+	}
 	if o.GrantedAt.Valid {
 		out.Gifted = &o.GrantedAt.Valid
 	}
@@ -83,7 +87,7 @@ func (a *API) ListPlans(w http.ResponseWriter, r *http.Request) {
 	out := make([]contract.Plan, 0, len(plans))
 	for _, p := range plans {
 		out = append(out, contract.Plan{ID: p.ID, Revision: p.Revision, Name: p.Name, Days: p.Days, Currency: p.Currency, AutoDelivery: p.AutoDelivery,
-			PriceMinor: p.PriceMinor, QuotaBytes: p.QuotaBytes, TopupMinor: p.TopupMinor, TopupBytes: p.TopupBytes, Lines: p.Lines})
+			PriceMinor: p.PriceMinor, Periods: p.Periods, QuotaBytes: p.QuotaBytes, TopupMinor: p.TopupMinor, TopupBytes: p.TopupBytes, Lines: p.Lines})
 	}
 	respond(w, out, e)
 }
@@ -127,11 +131,21 @@ func (a *API) listSubs(w http.ResponseWriter, r *http.Request, admin bool) {
 func (a *API) ListSubscriptions(w http.ResponseWriter, r *http.Request)  { a.listSubs(w, r, false) }
 func (a *API) AdminSubscriptions(w http.ResponseWriter, r *http.Request) { a.listSubs(w, r, true) }
 func (a *API) CreateOrder(w http.ResponseWriter, r *http.Request) {
-	var body contract.Purchase
+	var body struct {
+		contract.Purchase
+		Months requestField[int] `json:"months"`
+	}
 	if !readJSON(w, r, &body) {
 		return
 	}
 	in := commerce.Purchase{Owner: viewer(r).ID, Plan: body.PlanID, Kind: body.Kind, Request: body.RequestID}
+	if months := body.Months.value; months != nil {
+		if *months < 1 {
+			fail(w, commerce.ErrInvalid)
+			return
+		}
+		in.Months = *months
+	}
 	if body.PlanRevision != nil {
 		in.Revision = *body.PlanRevision
 		if in.Revision == "" {
@@ -236,6 +250,11 @@ proxy-groups:
 	return b.String()
 }
 
+func subscriptionUserinfo(sub store.Subscription) string {
+	used, total := currentUsage(sub)
+	return fmt.Sprintf("upload=0; download=%d; total=%d; expire=%d", used, total, sub.ExpiresAt.Time.Unix())
+}
+
 func (a *API) download(w http.ResponseWriter, r *http.Request) {
 	token := chi.URLParam(r, "token")
 	sub, e := a.orders.Download(r.Context(), token)
@@ -257,7 +276,7 @@ func (a *API) download(w http.ResponseWriter, r *http.Request) {
 			w.Header().Set("Content-Type", "application/yaml; charset=utf-8")
 			w.Header().Set("Content-Disposition", `attachment; filename="subkite.yaml"`)
 		}
-		w.Header().Set("Subscription-Userinfo", fmt.Sprintf("upload=0; download=%d; total=%d; expire=%d", sub.UsedBytes, sub.QuotaBytes, sub.ExpiresAt.Time.Unix()))
+		w.Header().Set("Subscription-Userinfo", subscriptionUserinfo(sub))
 		_, _ = w.Write(payload)
 		return
 	}
@@ -268,6 +287,6 @@ func (a *API) download(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("Content-Type", "application/yaml; charset=utf-8")
 	w.Header().Set("Content-Disposition", `attachment; filename="subkite-demo.yaml"`)
-	w.Header().Set("Subscription-Userinfo", fmt.Sprintf("upload=0; download=%d; total=%d; expire=%d", sub.UsedBytes, sub.QuotaBytes, sub.ExpiresAt.Time.Unix()))
+	w.Header().Set("Subscription-Userinfo", subscriptionUserinfo(sub))
 	_, _ = io.WriteString(w, demoProfile(items))
 }

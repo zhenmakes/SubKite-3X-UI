@@ -18,7 +18,7 @@ function ReportResult({sub, close}: {sub: Subscription; close: () => void}) {
   const Icon = sub.usageReview ? AlertTriangle : CheckCircle2
   return <Modal title={sub.usageReview ? '计数回退，待核对' : '用量已更新'} description={sub.planName} close={close}>
     <Details rows={[
-      ['当前已用', formatGB(sub.usedBytes) + ' · ' + sub.usedBytes + ' 字节'],
+      [sub.monthlyQuotaBytes ? '本期已用' : '当前已用', formatGB(sub.usedBytes) + ' · ' + sub.usedBytes + ' 字节'],
       ['剩余流量', usage(sub.usedBytes, sub.totalBytes).remaining],
       ['可信采集时间', sub.usageAt ? dateTime(sub.usageAt) : '未采集'],
     ]}/>
@@ -58,7 +58,7 @@ export function UsageReport({sub, close}: {sub: Subscription; close: () => void}
   return <Modal title="录入模拟用量" description={sub.planName + ' · ' + sub.id} close={close} busy={action.isPending}>
     <form className="usage-report form-grid" onSubmit={event => { event.preventDefault(); submit() }}>
       <div className="usage-balance">
-        <span>已用 {formatGB(sub.usedBytes)} / 共 {formatGB(sub.totalBytes)}</span>
+        <span>{sub.monthlyQuotaBytes && '本期'}已用 {formatGB(sub.usedBytes)} / 共 {formatGB(sub.totalBytes)}</span>
         <span>剩余 {usage(sub.usedBytes, sub.totalBytes).remaining}</span>
       </div>
       <div className="usage-heading">
@@ -72,6 +72,7 @@ export function UsageReport({sub, close}: {sub: Subscription; close: () => void}
         </div>
       </div>
       <p className="usage-note">{sub.usageAt ? '可信采集时间 ' + dateTime(sub.usageAt) + '。' : '尚未采集，首次从零起算。'}
+        {sub.monthlyQuotaBytes && '每月重置本期用量，各线路累计读数不清零。'}
         请填写累计用量，系统按差值计入。{unit === 'GiB' && 'GiB 换算后四舍五入到字节。'}
       </p>
       {sub.usageReview && <Notice warn>上次采集出现计数回退，已回填最后可信读数。</Notice>}

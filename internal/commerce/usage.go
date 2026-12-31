@@ -196,7 +196,8 @@ func (s *Service) ReportUsage(ctx context.Context, actor, id string, input Usage
 		if int(sub.Version) != input.Version {
 			return ErrConflict
 		}
-		status := SubscriptionStatus(sub, time.Now())
+		now := time.Now().UTC()
+		status := SubscriptionStatus(sub, now)
 		if sub.DeliveredVersion != sub.Version || (status != "active" && status != "exhausted") {
 			return ErrDisabled
 		}
@@ -208,6 +209,14 @@ func (s *Service) ReportUsage(ctx context.Context, actor, id string, input Usage
 		if (sub.UsageCheckedAt.Valid && !input.ObservedAt.After(sub.UsageCheckedAt.Time)) ||
 			(sub.UsageAt.Valid && !input.ObservedAt.After(sub.UsageAt.Time)) {
 			return ErrConflict
+		}
+		if sub.MonthlyQuotaBytes > 0 {
+			if input.ObservedAt.Before(monthBoundary(sub.CycleAnchorAt.Time, cycleIndex(sub.CycleAnchorAt.Time, now))) {
+				return ErrConflict
+			}
+			if err = s.resetQuota(ctx, tx, &sub, now); err != nil {
+				return err
+			}
 		}
 		delta, accepted, err := sample.increase(sub, items)
 		if err != nil {

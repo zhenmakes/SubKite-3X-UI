@@ -8,6 +8,7 @@ import { describe, expect, it } from 'vitest'
 import { canPublish, planDefaults, planInput } from './plan-input'
 
 const values = {
+  ...planDefaults(),
   name: ' 周末套餐 ', days: '14', priceMinor: '23.70', quotaBytes: '80',
   topupMinor: '0.01', topupBytes: '9', active: true, autoDelivery: false, lineCodes: ['WEST', 'EAST'], reason: '新建测试套餐',
 }
@@ -34,6 +35,26 @@ describe('管理后台套餐校验', () => {
     expect(planDefaults().active).toBe(false)
     expect(planDefaults().autoDelivery).toBe(false)
     expect(planInput.parse({...values, autoDelivery: true}).autoDelivery).toBe(true)
+  })
+  it('按最短周期取整期报价，屏蔽无关字段和未启用的价格', () => {
+    const prices = ['0', '59.90', '120', '180.01'].map((value, i) => ({enabled: i !== 0, value}))
+    const body = planInput.parse({...values, mode: 'monthly', prices, days: '', priceMinor: ''})
+    expect(body).toMatchObject({days: 0, priceMinor: '5990', periods: [
+      {months: 3, priceMinor: '5990'}, {months: 6, priceMinor: '12000'}, {months: 12, priceMinor: '18001'},
+    ]})
+    expect(body).not.toHaveProperty('mode')
+    expect(body).not.toHaveProperty('prices')
+    const editing = planDefaults({...body, id: 'example', revision: '1', lines: [], currency: 'CNY'})
+    expect(editing.mode).toBe('monthly')
+    expect(planInput.parse({...editing, reason: values.reason})).toEqual(body)
+    expect(planInput.parse({...values, prices})).not.toHaveProperty('periods')
+  })
+  it('周期套餐拒绝未勾选周期或任一启用价格无效的输入', () => {
+    expect(planInput.safeParse({...values, mode: 'monthly'}).success).toBe(false)
+    for (const value of ['', '0.00', '12.345', '1e4', '1000000']) {
+      const prices = [{enabled: true, value: '2'}, {enabled: true, value}, ...values.prices.slice(2)]
+      expect(planInput.safeParse({...values, mode: 'monthly', prices}).success).toBe(false)
+    }
   })
   it('拒绝空白、分数流量、超限天数和金额，不自动舍入', () => {
     for (const override of [

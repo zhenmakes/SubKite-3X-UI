@@ -58,12 +58,16 @@ export function AdminSubscriptions({user}: {user: User}) {
       </>},
     {header: '已用 / 总量', accessorFn: s => `${formatGB(s.usedBytes)} / ${formatGB(s.totalBytes)}`,
       cell: ({row: {original: s}, getValue}) => <div>{String(getValue())}
+        {s.monthlyQuotaBytes && <small className="usage-sampled">本期用量 · 每月 {formatGB(s.monthlyQuotaBytes)}</small>}
         {s.xuiDelivery && <small className="usage-sampled">主控汇总用量</small>}
         <small className={'usage-sampled' + (s.usageReview || s.usageStale ? ' warning' : '')}>
           {s.usageReview ? '计数回退，待核对' : s.usageStale ? '超过 24 小时未更新' : s.usageAt ? '采集于 ' + dateTime(s.usageAt) : '未采集'}
         </small>
       </div>},
-    {header: '到期时间', accessorFn: s => dateTime(s.expiresAt)},
+    {header: '到期时间', accessorFn: s => dateTime(s.expiresAt),
+      cell: ({row: {original: s}}) => <>{dateTime(s.expiresAt)}
+        {s.nextResetAt && <small className="usage-sampled">下次重置 {dateTime(s.nextResetAt)}</small>}
+      </>},
     {header: '状态', accessorKey: 'status', cell: ({row: {original: s}}) => <>
       <Status value={s.status}/>
       {s.xuiSyncPending && <small className="usage-sampled warning">等待主控同步</small>}

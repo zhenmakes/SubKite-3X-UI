@@ -7,15 +7,17 @@
 import { create } from 'zustand'
 import type { Plan, Subscription } from './api/client'
 import type { Gateway } from './checkout'
+import type { Months } from './billing'
 
 export type PurchaseIntent = {
   plan: Plan
+  months?: Months
   subscription?: Subscription
   kind: 'renew' | 'purchase' | 'topup'
 }
 
 type Overlay =
-  | { view: 'auth'; mode: 'login' | 'register'; plan?: Plan }
+  | { view: 'auth'; mode: 'login' | 'register'; plan?: Plan; months?: Months }
   | { view: 'confirm'; intent: PurchaseIntent }
   | { view: 'order'; id: string; gateway?: Gateway }
 

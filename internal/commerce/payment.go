@@ -93,7 +93,7 @@ func (s *Service) applyVerified(ctx context.Context, event Receipt) (o store.Ord
 			if o.XuiDelivery && !o.AutoDelivery {
 				return ErrDisabled
 			}
-			expiry, e = increaseExpiry(ctx, q, o)
+			expiry, e = s.increaseExpiry(ctx, tx, q, o)
 			if errors.Is(e, ErrDisabled) {
 				code = "target"
 			} else if e != nil {

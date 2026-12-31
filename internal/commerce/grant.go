@@ -10,6 +10,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"math"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -51,7 +52,7 @@ func (s *Service) Grant(ctx context.Context, actor, id, reason string, xuiDelive
 		if payment.Provider != "" {
 			return ErrConflict
 		}
-		expiry, e := increaseExpiry(ctx, q, o)
+		expiry, e := s.increaseExpiry(ctx, tx, q, o)
 		if e != nil {
 			return e
 		}
@@ -84,7 +85,7 @@ func (s *Service) Grant(ctx context.Context, actor, id, reason string, xuiDelive
 }
 
 // Lock the target and validate it again just before applying an increase.
-func increaseExpiry(ctx context.Context, q lockedQueries, o store.Order) (sql.NullTime, error) {
+func (s *Service) increaseExpiry(ctx context.Context, tx *sql.Tx, q lockedQueries, o store.Order) (sql.NullTime, error) {
 	if o.Kind == "purchase" {
 		return sql.NullTime{}, nil
 	}
@@ -92,8 +93,28 @@ func increaseExpiry(ctx context.Context, q lockedQueries, o store.Order) (sql.Nu
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return sql.NullTime{}, err
 	}
+	now := time.Now().UTC()
 	if err != nil || target.OwnerID != o.OwnerID || target.XuiDelivery != o.XuiDelivery || target.AutoDelivery != o.AutoDelivery ||
-		(target.XuiDelivery && (target.XuiSyncPending || target.UsageReview)) || !canAdd(target, o.PlanID, time.Now()) {
+		(target.XuiDelivery && (target.XuiSyncPending || target.UsageReview)) || !canAdd(target, o.PlanID, now) {
+		return sql.NullTime{}, ErrDisabled
+	}
+	// A payment crossing the boundary must not lose a newly purchased top-up.
+	if resetDue(target, now) {
+		if err = s.resetQuota(ctx, tx, &target, now); err != nil {
+			return sql.NullTime{}, err
+		}
+	}
+	if o.Kind == "renew" && target.MonthlyQuotaBytes > 0 {
+		if o.Months <= 0 || !target.CycleAnchorAt.Valid || o.QuotaBytes != target.MonthlyQuotaBytes {
+			return sql.NullTime{}, ErrDisabled
+		}
+		expiry := monthBoundary(target.CycleAnchorAt.Time, int(target.TermMonths)+int(o.Months))
+		if expiry.Year() > 9999 || !expiry.After(target.ExpiresAt.Time) {
+			return sql.NullTime{}, ErrDisabled
+		}
+		return sql.NullTime{Time: expiry, Valid: true}, nil
+	}
+	if o.Months != 0 || target.QuotaBytes > math.MaxInt64-o.QuotaBytes {
 		return sql.NullTime{}, ErrDisabled
 	}
 	return sql.NullTime{Time: target.ExpiresAt.Time.UTC().AddDate(0, 0, int(o.Days)), Valid: true}, nil
@@ -109,13 +130,22 @@ func (s *Service) fulfill(ctx context.Context, tx *sql.Tx, o store.Order, expiry
 	var sub store.Subscription
 	var err error
 	if o.Kind == "purchase" {
+		var monthly int64
+		if o.Months > 0 {
+			monthly = o.QuotaBytes
+		}
 		sub, err = q.CreateSubscription(ctx, store.CreateSubscriptionParams{
+			MonthlyQuotaBytes: monthly, TermMonths: o.Months,
 			ID: uuid.NewString(), OwnerID: o.OwnerID, PlanID: o.PlanID, PlanName: o.PlanName,
 			QuotaBytes: o.QuotaBytes, LineSnapshot: o.LineSnapshot, XuiDelivery: len(selected) > 0, AutoDelivery: o.AutoDelivery,
 		})
 	} else {
+		increment := o.QuotaBytes
+		if o.Months > 0 {
+			increment = 0 // Renewal extends access without refreshing the current cycle.
+		}
 		sub, err = q.ApplyIncrease(ctx, store.ApplyIncreaseParams{
-			ID: o.TargetID, IncrementBytes: o.QuotaBytes, NewExpiry: expiry, LineSnapshot: o.LineSnapshot,
+			ID: o.TargetID, IncrementBytes: increment, ExtraMonths: o.Months, NewExpiry: expiry, LineSnapshot: o.LineSnapshot,
 		})
 	}
 	if err != nil {

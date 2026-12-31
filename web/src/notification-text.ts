@@ -48,7 +48,7 @@ const messages: Record<string, NoticeText> = {
     title: '订阅已暂停', detail: '暂停期间有效期继续计算，请联系管理员确认。', resource: 'subscription', tone: 'attention',
   },
   'subscription.exhausted': {
-    title: '订阅流量已用尽', detail: '请查看当前额度。套餐在售且订阅仍有效时，可加购流量或续费。',
+    title: '订阅流量已用尽', detail: '套餐在售且订阅仍有效时，可加购流量。按月重置的套餐续费不会提前刷新额度。',
     resource: 'subscription', tone: 'attention',
   },
   'subscription.resume': {

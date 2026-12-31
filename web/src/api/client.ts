@@ -265,7 +265,7 @@ export function useSubscriptions(user: User) {
     refetchInterval: q => {
       if (q.state.data?.some(s => isDelivering(s.status))) return 2500
       if (q.state.data?.some(s => s.xuiSyncPending)) return 5000
-      return q.state.data?.some(s => s.xuiDelivery) ? 60_000 : false
+      return q.state.data?.some(s => s.xuiDelivery || s.nextResetAt) ? 60_000 : false
     },
     staleTime: 0,
   })

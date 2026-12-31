@@ -9,13 +9,14 @@ import { zodResolver } from '@hookform/resolvers/zod'
 import { useMutation } from '@tanstack/react-query'
 import type { ColumnDef } from '@tanstack/react-table'
 import { ArrowDown, ArrowUp, Plus, X } from 'lucide-react'
-import { useController, useForm } from 'react-hook-form'
+import { useController, useForm, useWatch } from 'react-hook-form'
 import type { z } from 'zod'
 import {
   operations, refresh, SupportConflict, useAdminLines, useAdminPlans, useAdminUsers,
   type AdminLine, type AdminPlan, type AdminUser, type User,
 } from './api/admin'
 import { dateTime, deliveryName, formatGB, money } from './domain'
+import { billingMonths, periodName, planSummary, resetRule } from './billing'
 import { canPublish, maxPlanLines, planDefaults, planInput, reasonInput } from './plan-input'
 import { Records, RecordItem } from './records'
 import { Button, Failure, Loader, Modal, Notice } from './ui'
@@ -129,7 +130,12 @@ export function ManagePlans({user}: {user: User}) {
           {!ready(p) && <span>{p.autoDelivery ? '自动交付不可用，请检查主控和线路' : '请先编辑套餐，替换不可用线路'}</span>}
         </div>
       </>},
-    {header: '价格 / 有效期 / 流量', accessorFn: p => `${money(p.priceMinor, p.currency)} · ${p.days} 天 · ${formatGB(p.quotaBytes)}`},
+    {header: '价格 / 有效期 / 流量', accessorFn: p => planSummary(p),
+      cell: ({row: {original: p}}) => p.periods?.length ? <>
+        每月 {formatGB(p.quotaBytes)}
+        <div className="plan-line-summary">{p.periods.map(period =>
+          <div key={period.months}>{periodName[period.months]} {money(period.priceMinor, p.currency)}</div>)}</div>
+      </> : planSummary(p)},
     {header: '加购流量包', accessorFn: p => `${money(p.topupMinor, p.currency)} · ${formatGB(p.topupBytes)}`},
     {header: '状态', id: 'status', accessorFn: p => p.active ? '已上架' : '已下架',
       cell: ({row: {original: p}}) => p.active
@@ -156,14 +162,13 @@ export function ManagePlans({user}: {user: User}) {
         const {name, priceMinor, days, quotaBytes, topupMinor, topupBytes, revision, active, lineCodes} = toggle
         return operations.updatePlan(toggle.id, {
           name, priceMinor, days, quotaBytes, topupMinor, topupBytes, revision, lineCodes, active: !active, reason,
-          autoDelivery: !!toggle.autoDelivery,
+          autoDelivery: !!toggle.autoDelivery, periods: toggle.periods,
         })
       }}/>}
   </>
 }
 
 const fields = [
-  ['name', '套餐名称', '例如「轻量月包」', 'text'],
   ['days', '有效期（天）', '1 – 3660', 'numeric'],
   ['priceMinor', '套餐价格（元）', '19.00', 'decimal'],
   ['quotaBytes', '套餐流量（GiB）', '100', 'numeric'],
@@ -179,6 +184,9 @@ function PlanEditor({plan, lines, close}: {plan?: AdminPlan; lines: AdminLine[];
     })
   const {field: selected} = useController({control, name: 'lineCodes'})
   const {field: auto} = useController({control, name: 'autoDelivery'})
+  const {field: mode} = useController({control, name: 'mode'})
+  const monthly = mode.value === 'monthly'
+  const prices = useWatch({control, name: 'prices'})
   const ready = canPublish(selected.value, lines, true)
   const panel = lines.find(line => line.code === selected.value[0])?.panelName
   const submit = handleSubmit(async body => {
@@ -200,13 +208,42 @@ function PlanEditor({plan, lines, close}: {plan?: AdminPlan; lines: AdminLine[];
     }
   })
   return <Modal title={plan ? '编辑套餐' : '新建套餐'} close={close} busy={isSubmitting}
-    description={plan ? '已有订单和订阅保留原交付方式与线路。续费和加购使用最新价格。' : '选择线路并设置价格。可保存为下架状态，稍后上架。'}>
+    description={plan ? '已有订单和订阅保留原交付方式与线路。续费和加购使用最新价格。' : '创建后不能切换计费模式。可保存为下架状态，稍后上架。'}>
     <form className="form-grid plan-form" onSubmit={submit} noValidate>
       <div className="plan-fields">
-        {fields.map(([key, label, placeholder, inputMode]) => <label className="field" key={key}>
-          {label}
+        <label className="field">套餐名称
+          <input {...register('name')} placeholder="例如「轻量月包」" maxLength={96} autoComplete="off" aria-invalid={!!errors.name}/>
+          {errors.name && <small role="alert">{errors.name.message}</small>}
+        </label>
+        <label className="field">计费模式
+          <select {...mode} disabled={!!plan || isSubmitting} className="grant-delivery">
+            <option value="fixed">固定天数</option>
+            <option value="monthly">按月重置</option>
+          </select>
+        </label>
+      </div>
+      {monthly && <fieldset className="plan-periods">
+        <legend>计费周期 <span>勾选后填写各周期总价（元）</span></legend>
+        <div className="plan-fields">
+          {billingMonths.map((months, i) => <div className="field" key={months}>
+            <label className="publish-choice">
+              <input type="checkbox" {...register(`prices.${i}.enabled`)}/>{periodName[months]}
+            </label>
+            <input {...register(`prices.${i}.value`)} aria-label={periodName[months] + '总价（元）'}
+              disabled={!prices[i].enabled} maxLength={12} inputMode="decimal" autoComplete="off"
+              placeholder={prices[i].enabled ? '请输入总价' : '未启用'} aria-invalid={!!errors.prices?.[i]?.value}/>
+            {prices[i].enabled && errors.prices?.[i]?.value && <small role="alert">{errors.prices[i].value.message}</small>}
+          </div>)}
+        </div>
+        {errors.mode && !prices.some(p => p.enabled) && <p role="alert">{errors.mode.message}</p>}
+        <p className="subtext">{resetRule}加购仅当期有效。续费沿用原月额度，不提前重置。</p>
+      </fieldset>}
+      <div className="plan-fields">
+        {fields.map(([key, label, placeholder, inputMode]) => monthly && (key === 'days' || key === 'priceMinor') ? null : <label
+          className={'field' + (key === 'quotaBytes' ? ' col-span-full' : '')} key={key}>
+          {monthly && key === 'quotaBytes' ? '每月流量（GiB）' : label}
           <input {...register(key)} placeholder={placeholder} inputMode={inputMode} aria-invalid={!!errors[key]}
-            maxLength={key === 'name' ? 96 : 12} autoComplete="off"/>
+            maxLength={12} autoComplete="off"/>
           {errors[key] && <small role="alert">{errors[key]?.message}</small>}
         </label>)}
       </div>

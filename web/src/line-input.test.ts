@@ -57,6 +57,7 @@ describe('套餐线路', () => {
   })
   it('允许恰好 16 条线路，保留选择顺序', () => {
     const codes = Array.from({length: 16}, (_, i) => 'L' + (16 - i))
-    expect(planInput.shape.lineCodes.parse(codes)).toEqual(codes)
+    expect(planInput.parse({...planDefaults(), lineCodes: codes, name: '多线套餐', priceMinor: '15',
+      quotaBytes: '80', topupMinor: '1', topupBytes: '5', reason: '测试选线'}).lineCodes).toEqual(codes)
   })
 })

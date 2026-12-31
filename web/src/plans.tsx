@@ -14,24 +14,37 @@ import {
 import { usePlans, useSession, useSite, type Plan } from './api/client'
 import { deliveryName, formatGB, money } from './domain'
 import { channelName, hasLiveChannel } from './checkout'
+import { planSummary, resetRule, type Months } from './billing'
+import { PeriodPicker } from './period-picker'
 import { show } from './overlay'
 import { Button, Failure, Loader, Notice } from './ui'
 import { Kite } from './kite'
 import { PlanComparison } from './plan-comparison'
 
-function Package({plan, paused, channels, live}: {plan: Plan; paused: boolean; channels: string; live: boolean}) {
+function Package({plan}: {plan: Plan}) {
   const session = useSession()
+  const {data: site} = useSite()
+  const paused = !!site?.orderingPaused
+  const [choice, setChoice] = useState<Months>()
+  const periods = plan.periods ?? []
+  const period = periods.find(p => p.months === choice) ?? periods[0]
+  const months = period?.months
+  const amount = period?.priceMinor ?? plan.priceMinor
+  const live = hasLiveChannel(site, amount)
+  const channels = channelName(site, plan.currency, amount, plan.autoDelivery)
   const buy = () => {
-    if (!session.data) show({view: 'auth', mode: 'login', plan})
-    else show({view: 'confirm', intent: {kind: 'purchase', plan}})
+    if (!session.data) show({view: 'auth', mode: 'login', plan, months})
+    else show({view: 'confirm', intent: {kind: 'purchase', plan, months}})
   }
   const features = [
     {icon: <MousePointerClick/>, title: '手动选线', detail: plan.autoDelivery
       ? '交付完成后，在客户端手动选择套餐线路。' : '本地交付仅提供直连样例。'},
-    {icon: <CirclePlus/>, title: '按需加量', detail: `${money(plan.topupMinor, plan.currency)} 增加 ${formatGB(plan.topupBytes)}，原有到期时间不变。`},
-    {icon: <Repeat2/>, title: '余量保留', detail: '到期前续费，剩余流量会与新额度合并。'},
+    {icon: <CirclePlus/>, title: '按需加量', detail: `${money(plan.topupMinor, plan.currency)} 增加 ${formatGB(plan.topupBytes)}，` +
+      (period ? '仅当期有效，不延长订阅。' : '原有到期时间不变。')},
+    period ? {icon: <Repeat2/>, title: '按月重置', detail: resetRule}
+      : {icon: <Repeat2/>, title: '余量保留', detail: '到期前续费，剩余流量会与新额度合并。'},
   ]
-  const price = money(plan.priceMinor, plan.currency).replace(/\.00$/, '')
+  const price = money(amount, plan.currency).replace(/\.00$/, '')
   const lineNames = plan.lines.join(' · ')
   return <>
     <article className="plan-card">
@@ -39,11 +52,12 @@ function Package({plan, paused, channels, live}: {plan: Plan; paused: boolean; c
       <section className="plan-overview" aria-label="套餐详情">
         <span className="plan-tag">{deliveryName(plan)}</span>
         <h2 className={plan.name.length > 9 ? 'long-name' : ''}>{plan.name}</h2>
-        <div className={price.length > 6 ? 'price long-price' : 'price'}>
-          <strong>{price}</strong><span>/ {plan.days} 天</span>
+        {period && <PeriodPicker periods={periods} value={period.months} choose={setChoice}/>}
+        <div className={price.length > 6 ? 'price long-price' : 'price'} aria-live="polite">
+          <strong>{price}</strong><span>/ {period ? months + ' 个月' : plan.days + ' 天'}</span>
         </div>
         <div className="specs">
-          <div><Download/>共享流量 <strong>{formatGB(plan.quotaBytes)}</strong></div>
+          <div><Download/>{period ? '每月流量' : '共享流量'} <strong>{formatGB(plan.quotaBytes)}</strong></div>
           <div><Route/><span>套餐线路</span>
             {lineNames.length <= 18
               ? <strong>{lineNames}</strong>
@@ -74,10 +88,10 @@ function Package({plan, paused, channels, live}: {plan: Plan; paused: boolean; c
 const faq = [
   ['购买后如何获取订阅链接？', '订单交付后，在「我的订阅」中找到对应套餐，点击「获取订阅链接」并验证登录密码。链接仅在签发时展示，请立即复制保存。'],
   ['如何停用旧的下载链接？', '在「我的订阅」中撤销链接并验证当前密码。撤销后，旧链接无法继续下载，已下载的副本仍会保留。需要新地址时可在订阅恢复可用后重新签发。'],
-  ['流量如何计算？', '同一订阅的所有线路共享额度。3X-UI 订阅读取主控汇总用量。模拟用量由管理员录入，首次从零起算，之后按各线路累计读数的增量相加。若有一条线路计数回退，整批读数暂不计入，下一次仍与最后可信读数比较。1 GiB 等于 1,073,741,824 字节。有效期内流量不会按自然月重置。'],
+  ['流量如何计算？', '同一订阅的所有线路共享额度。固定天数套餐按整期计算流量。周期套餐' + resetRule + '3X-UI 订阅读取主控汇总用量。模拟用量由管理员录入，首次从零起算，之后按各线路累计读数的增量相加。若有一条线路计数回退，整批读数暂不计入，下一次仍与最后可信读数比较。1 GiB 等于 1,073,741,824 字节。'],
   ['套餐的交付方式有什么区别？', '3X-UI 自动交付在正式付款或管理员赠送后开通真实客户端。本地交付仅提供直连样例。真实测试交付需管理员单独确认，仅限测试使用。续费和加购沿用原订阅的交付方式。'],
-  ['续费和加购流量有什么区别？', '有效期内续费会从原到期时间起顺延，同时增加套餐额度。加购流量只增加可用额度。两者都保留原来的线路、用量及订阅地址。'],
-  ['套餐到期后还能使用吗？', '套餐到期后服务停止，需重新购买。若仍在有效期内但已用完流量，可加购流量或续费。'],
+  ['续费和加购流量有什么区别？', '续费从原到期时间顺延。固定天数套餐同时增加套餐流量，周期套餐沿用原月额度，不提前重置。加购只增加可用流量，周期套餐的加购流量在下次重置或订阅到期时失效。两者都保留原有线路、用量及订阅地址。'],
+  ['套餐到期后还能使用吗？', '套餐到期后服务停止，需重新购买。有效期内用完流量可加购。周期套餐也可等到下一次流量重置。'],
 ]
 
 function FAQ({all = false}: { all?: boolean }) {
@@ -122,12 +136,11 @@ export function PlansPage() {
         {plans.data.length > 1 && <div className="plan-picker" role="group" aria-label="选择套餐">
           {plans.data.map(plan => <button key={plan.id} aria-pressed={plan.id === selected.id} onClick={() => setChoice(plan.id)}>
             <strong>{plan.name}</strong>
-            <span>{money(plan.priceMinor, plan.currency)} · {plan.days} 天 · {formatGB(plan.quotaBytes)}</span>
+            <span>{planSummary(plan)}</span>
           </button>)}
         </div>}
         {site?.orderingPaused && <Notice warn>本站已暂停下单。待处理订单仍可在「订单记录」中取消。</Notice>}
-        <Package plan={selected} paused={!!site?.orderingPaused} live={hasLiveChannel(site, selected.priceMinor)}
-          channels={channelName(site, selected.currency, selected.priceMinor, selected.autoDelivery)}/>
+        <Package key={selected.id} plan={selected}/>
       </>}
     <FAQ/>
   </>

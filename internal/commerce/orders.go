@@ -21,6 +21,7 @@ import (
 	"github.com/riverqueue/river"
 
 	"subkite.local/subscriptions/db"
+	"subkite.local/subscriptions/internal/billing"
 	"subkite.local/subscriptions/internal/lines"
 	"subkite.local/subscriptions/internal/payments"
 	"subkite.local/subscriptions/internal/store"
@@ -80,10 +81,13 @@ func audit(ctx context.Context, tx *sql.Tx, actor, subject, action, detail strin
 	return err
 }
 
-type Purchase struct{ Owner, Plan, Request, Kind, Target, Revision string }
+type Purchase struct {
+	Owner, Plan, Request, Kind, Target, Revision string
+	Months                                       int
+}
 
 func (p Purchase) matches(o store.Order) bool {
-	return p.Plan == o.PlanID && p.Target == o.TargetID && p.Kind == o.Kind
+	return p.Plan == o.PlanID && p.Target == o.TargetID && p.Kind == o.Kind && p.Months == int(o.Months)
 }
 func (p Purchase) validate() error {
 	if len(p.Request) < 8 || len(p.Request) > 128 || strings.TrimSpace(p.Request) != p.Request || p.Plan == "" {
@@ -95,7 +99,7 @@ func (p Purchase) validate() error {
 			return ErrInvalid
 		}
 	case "renew", "topup":
-		if p.Target == "" {
+		if p.Target == "" || (p.Kind == "topup" && p.Months != 0) {
 			return ErrInvalid
 		}
 	default:
@@ -152,6 +156,16 @@ func (s *Service) Create(ctx context.Context, p Purchase) (order store.Order, er
 			return ErrPlanChanged
 		}
 		var items []lines.Item
+		amount, days, quota := plan.PriceMinor, plan.Days, plan.QuotaBytes
+		if p.Kind == "topup" {
+			amount, days, quota = plan.TopupMinor, 0, plan.TopupBytes
+		} else if plan.Periods != "[]" || p.Months != 0 {
+			var ok bool
+			if amount, ok = billing.Price(plan.Periods, p.Months); !ok {
+				return ErrInvalid
+			}
+			days = 0
+		}
 		automatic := plan.AutoDelivery
 		real := automatic
 		if p.Kind == "purchase" {
@@ -171,6 +185,14 @@ func (s *Service) Create(ctx context.Context, p Purchase) (order store.Order, er
 				return ErrDisabled
 			}
 			real, automatic = sub.XuiDelivery, sub.AutoDelivery
+			if p.Kind == "renew" {
+				if (p.Months > 0) != (sub.MonthlyQuotaBytes > 0) {
+					return ErrPlanChanged
+				}
+				if p.Months > 0 {
+					quota = sub.MonthlyQuotaBytes
+				}
+			}
 			if real && (!s.samePanel(sub.LineSnapshot, sub.AutoDelivery) || sub.XuiSyncPending || sub.UsageReview) {
 				return ErrDisabled
 			}
@@ -192,16 +214,11 @@ func (s *Service) Create(ctx context.Context, p Purchase) (order store.Order, er
 		}
 		in := store.CreateOrderParams{
 			ID: uuid.NewString(), OwnerID: p.Owner, RequestID: p.Request, Kind: p.Kind, TargetID: p.Target,
-			PlanID: plan.ID, PlanName: plan.Name, AmountMinor: plan.PriceMinor, Currency: plan.Currency,
-			Days: plan.Days, QuotaBytes: plan.QuotaBytes, LineSnapshot: snapshot, XuiDelivery: real,
+			PlanID: plan.ID, PlanName: plan.Name, AmountMinor: amount, Currency: plan.Currency,
+			Days: days, Months: int32(p.Months), QuotaBytes: quota, LineSnapshot: snapshot, XuiDelivery: real,
 		}
 		if automatic {
 			in.AutoDelivery, in.AutoPanelID = true, s.DeliveryPanelID()
-		}
-		if p.Kind == "topup" {
-			in.AmountMinor = plan.TopupMinor
-			in.QuotaBytes = plan.TopupBytes
-			in.Days = 0
 		}
 		order, e = q.CreateOrder(ctx, in)
 		if errors.Is(e, sql.ErrNoRows) {
@@ -267,7 +284,8 @@ func SubscriptionStatus(sub store.Subscription, now time.Time) string {
 }
 func canAdd(sub store.Subscription, plan string, now time.Time) bool {
 	status := SubscriptionStatus(sub, now)
-	return sub.PlanID == plan && (status == "active" || status == "exhausted") && sub.DeliveredVersion == sub.Version
+	return sub.PlanID == plan && (status == "active" || status == "exhausted") && sub.DeliveredVersion == sub.Version &&
+		(!sub.XuiDelivery || !resetDue(sub, now) && sub.ResetPreviousQuota == 0)
 }
 func (s *Service) Cancel(ctx context.Context, id, owner string) (o store.Order, err error) {
 	err = s.pool.InTx(ctx, func(tx *sql.Tx) error {

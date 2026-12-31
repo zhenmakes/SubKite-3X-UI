@@ -33,6 +33,7 @@ type testRemote struct {
 	current                           xui.ClientTarget
 	writes                            []xui.ClientTarget
 	failPrepare, failInspect, badLink bool
+	loseResponse, missingStats        bool
 	usage                             int64
 	onLink                            func()
 }
@@ -52,7 +53,7 @@ func (f *testRemote) InspectClient(_ context.Context, _, _ string, t xui.ClientT
 		return xui.ClientState{}, errors.New("private panel error")
 	}
 	c := f.current
-	return xui.ClientState{Exists: c.UUID != "", Enabled: c.Enabled, UsageKnown: true, Uploaded: f.usage / 2, Downloaded: f.usage - f.usage/2, InboundIDs: c.InboundIDs,
+	return xui.ClientState{Exists: c.UUID != "", Enabled: c.Enabled, UsageKnown: !f.missingStats, Uploaded: f.usage / 2, Downloaded: f.usage - f.usage/2, InboundIDs: c.InboundIDs,
 		Matches: c.UUID == t.UUID && c.Email == t.Email && c.SubID == t.SubID && c.Enabled == t.Enabled && c.ExpiryMS == t.ExpiryMS && c.Quota == t.Quota && slices.Equal(c.InboundIDs, t.InboundIDs)}, nil
 }
 
@@ -65,6 +66,10 @@ func (f *testRemote) EnsureClient(ctx context.Context, base, key string, t xui.C
 	}
 	f.writes = append(f.writes, t)
 	f.current = t
+	if f.loseResponse {
+		f.loseResponse = false
+		return xui.ClientState{}, errors.New("lost response")
+	}
 	if f.failPrepare {
 		f.failPrepare = false
 		f.current.InboundIDs = t.InboundIDs[:1]

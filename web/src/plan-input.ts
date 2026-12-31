@@ -5,10 +5,10 @@
 // Anthropic, PBC or any other Excluded Party.  There is NO WARRANTY.
 
 import { z } from 'zod'
-import type { AdminLine, AdminPlan } from './api/client'
-import { money } from './domain'
+import type { AdminLine, AdminPlan, Model } from './api/client'
+import { billingMonths } from './billing'
+import { gib, money } from './domain'
 
-const gib = 1073741824n
 const amount = z.string().trim()
   .regex(/^\d{1,6}(?:\.\d{1,2})?$/, '请输入 0.01 至 999999.99 元，最多两位小数')
   .transform(value => {
@@ -27,11 +27,18 @@ export const reasonInput = z.string().trim().refine(value => {
 
 export const maxPlanLines = 16
 
-export const planInput = z.object({
-  name: z.string().trim().refine(name => !!name && Array.from(name).length <= 48, '请输入 1 至 48 字的套餐名称'),
+const fixedPrice = z.object({
   days: z.string().trim().refine(value => /^[1-9]\d{0,3}$/.test(value) && Number(value) <= 3660,
     '请输入 1 至 3660 的整数').transform(Number),
   priceMinor: amount,
+})
+
+export const planInput = z.object({
+  name: z.string().trim().refine(name => !!name && Array.from(name).length <= 48, '请输入 1 至 48 字的套餐名称'),
+  mode: z.enum(['fixed', 'monthly']),
+  days: z.string(),
+  priceMinor: z.string(),
+  prices: z.array(z.object({enabled: z.boolean(), value: z.string()})).length(billingMonths.length),
   quotaBytes: quota,
   topupMinor: amount,
   topupBytes: quota,
@@ -40,6 +47,25 @@ export const planInput = z.object({
   lineCodes: z.array(z.string().min(1)).min(1, '请至少选择一条线路').max(maxPlanLines, '最多可选 16 条线路')
     .refine(codes => new Set(codes).size === codes.length, '不能重复选择线路'),
   reason: reasonInput,
+}).transform(({mode, days, priceMinor, prices, ...common}, ctx) => {
+  if (mode === 'fixed') {
+    const fixed = fixedPrice.safeParse({days, priceMinor})
+    if (fixed.success) return {...common, ...fixed.data}
+    for (const {path, message} of fixed.error.issues) ctx.addIssue({code: 'custom', path, message})
+    return z.NEVER
+  }
+  const periods: Model['BillingPeriods'] = []
+  for (const [index, months] of billingMonths.entries()) {
+    if (!prices[index].enabled) continue
+    const price = amount.safeParse(prices[index].value)
+    if (price.success) periods.push({months, priceMinor: price.data})
+    else ctx.addIssue({code: 'custom', path: ['prices', index, 'value'], message: price.error.issues[0].message})
+  }
+  if (!prices.some(price => price.enabled)) {
+    ctx.addIssue({code: 'custom', path: ['mode'], message: '请至少选择一个计费周期'})
+  }
+  if (!periods.length) return z.NEVER
+  return {...common, periods, days: 0, priceMinor: periods[0].priceMinor}
 })
 
 export function planDefaults(plan?: AdminPlan, lines: AdminLine[] = []): z.input<typeof planInput> {
@@ -47,6 +73,11 @@ export function planDefaults(plan?: AdminPlan, lines: AdminLine[] = []): z.input
   const defaults = ['JP', 'US'].filter(code => enabled.includes(code))
   return {
     name: plan?.name ?? '',
+    mode: plan?.periods?.length ? 'monthly' : 'fixed',
+    prices: billingMonths.map(months => {
+      const period = plan?.periods?.find(p => p.months === months)
+      return {enabled: !!period, value: period ? money(period.priceMinor, 'CNY').slice(1) : ''}
+    }),
     days: String(plan?.days ?? 30),
     priceMinor: plan ? money(plan.priceMinor, 'CNY').slice(1) : '',
     quotaBytes: plan ? String(BigInt(plan.quotaBytes) / gib) : '',

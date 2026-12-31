@@ -60,6 +60,21 @@ func (p *panelRecorder) Ensure(_ context.Context, target Target) error {
 	return nil
 }
 
+func (p *panelRecorder) ResetQuota(ctx context.Context, _ *sql.Tx, targets []Target, quota int64) error {
+	applied, err := p.Check(ctx, targets)
+	if err != nil {
+		return err
+	}
+	for _, target := range targets {
+		if !applied[target.Line] {
+			return ErrConflict
+		}
+		target.Quota = quota
+		p.bound[target.Line] = target
+	}
+	return nil
+}
+
 func (p *panelRecorder) Check(_ context.Context, targets []Target) (map[string]bool, error) {
 	applied := make(map[string]bool, len(p.bound))
 	for line := range p.bound {

@@ -219,6 +219,18 @@ func fail(w http.ResponseWriter, err error) {
 		problem(w, 500, "internal", "服务暂时不可用，请稍后重试")
 	}
 }
+
+// A scalar may be omitted for compatibility, but null or a duplicate key
+// must not silently select a different purchase term or payment setting.
+type requestField[T bool | string | int] struct{ value *T }
+
+func (field *requestField[T]) UnmarshalJSON(data []byte) error {
+	if field.value != nil || json.Unmarshal(data, &field.value) != nil || field.value == nil {
+		return errors.New("invalid or duplicate field")
+	}
+	return nil
+}
+
 func readJSON(w http.ResponseWriter, r *http.Request, v any) bool {
 	typ, _, _ := mime.ParseMediaType(r.Header.Get("Content-Type"))
 	d := json.NewDecoder(r.Body)

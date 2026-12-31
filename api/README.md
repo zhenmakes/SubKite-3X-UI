@@ -101,6 +101,32 @@ SMTP 模式支持 `starttls` 和 `tls`。保存只校验配置，不执行连接
 
 套餐写入接口接受按展示顺序排列的 `lineCodes`，需包含 1 至 16 个不重复的代码。编辑时省略该字段会保留既有选择。旧客户端创建套餐时省略该字段会尝试使用初始线路。线路变更会递增关联套餐的修订号。收到 409 后请重新读取目录并核对变更。公开套餐仅返回线路名称，用户订单和订阅只返回下单时保存的线路代码、名称和当前交付进度。
 
+## 周期套餐
+
+| 场景 | 接入约定 |
+| --- | --- |
+| 创建与编辑固定天数套餐 | `periods` 省略或传空数组，`days` 填 1 至 3660，`priceMinor` 为整期价格，`quotaBytes` 为整期额度 |
+| 创建与编辑周期套餐 | `days` 填 0，`periods` 至少一项。`months` 可选 1、3、6、12，不可重复。每项 `priceMinor` 填整期总价，顶层 `priceMinor` 填最短期限的总价。`quotaBytes` 为每月基础额度。创建后不能更改计费方式 |
+| 新购与续费 | `POST /api/orders` 提交所选 `months`，取值须来自当前在售套餐的 `periods`。固定天数套餐和所有加购订单均省略 `months`。改选其他期限需要新的 `requestId` |
+| 订单 | 周期新购及续费返回 `months` 和 `monthlyQuotaBytes`。续费金额按所选期限计价，月额度沿用原订阅 |
+| 订阅 | `totalBytes` 包括当期加购，`usedBytes` 是本期已用量，下载响应头 `Subscription-Userinfo` 使用同一口径。周期订阅另有 `monthlyQuotaBytes`。到期前还有重置时返回 `nextResetAt`，时间采用 RFC 3339 格式 |
+
+例如月付 20 元、季付 54 元、每月 100 GiB 的套餐，管理端提交以下计费字段。创建时还要提供名称、加购价格和额度、上架状态及操作原因。
+
+```json
+{
+  "days": 0,
+  "priceMinor": "2000",
+  "quotaBytes": "107374182400",
+  "periods": [
+    {"months": 1, "priceMinor": "2000"},
+    {"months": 3, "priceMinor": "5400"}
+  ]
+}
+```
+
+`GET /api/plans` 按月数升序返回 `periods`。上例选季付时提交 `"months": 3`，应付金额为 5400 分。续费只延长期限，加购只增加当期额度。详见[月度重置规则](../docs/03-交易与订阅设计.md#周期套餐如何重置流量)。
+
 ## 支付环境
 
 管理端 `GET /api/admin/payments/{alipay|stripe}` 返回当前配置版本、渠道开关 `enabled` 和环境开关 `sandbox`。若另一个环境已有凭据，`alternate` 返回其非敏感摘要。POST 保存时提交原版本号、开关和原因。省略密钥只复用该环境的历史配置。启用正式支付还须提交 `confirmLive=true`。旧客户端省略 `sandbox` 时只允许继续使用沙箱。
@@ -157,8 +183,8 @@ EPUSDT 的管理配置使用 `GET` 和 `POST /api/admin/payments/epusdt`。该�
 | `GET /api/admin/orders` | 仅在符合条件的 `pending` 订单上返回 `xuiTestPanel`。它是主控显示名，仅供管理员核对。所有线路须来自指定主控最近成功同步的可选 VLESS 入站 |
 | `POST /api/admin/orders/{id}/grant` | 选择 `xuiDelivery=true` 时，后端重新检查主控、订单与入站。通过后额外记录 `order.xui_approved` 审计，交付任务复用赠送事务 |
 | `Order.xuiDelivery` | 测试交付和自动交付均为真。没有 `autoDelivery` 标记的测试订阅续费、加购只能等待管理员确认赠送或取消 |
-| `Subscription.xuiDelivery` | 为真时多个入站共享一个客户端和额度，`usedBytes` 为累计上传与下载总和，`usageCounters` 为空数组。不接受管理员手工录入用量 |
-| `Subscription.xuiSyncPending` | 为真表示远端状态尚未确认。暂停、恢复、禁用账号等操作异步同步，客户端应刷新订阅状态。等待同步或 `usageReview` 为真时，测试订阅暂停签发、下载、续费和加购，仍可撤销链接 |
+| `Subscription.xuiDelivery` | 为真时多个入站共享一个客户端和额度，`usedBytes` 为本期上传与下载总和，`usageCounters` 为空数组。不接受管理员手工录入用量 |
+| `Subscription.xuiSyncPending` | 为真表示远端状态尚未确认。暂停、恢复、禁用账号和月度额度重置异步同步，客户端应刷新订阅状态。等待同步或 `usageReview` 为真时，主控订阅暂停签发、下载、续费和加购，仍可撤销链接 |
 
 仅管理员能为新购订单选择真实测试交付。续费和加购沿用原订阅的交付方式。收到 409 或提交结果不明时，先重新查询订单状态，核对主控与线路。用户端的订单与订阅 JSON 不包含主控名、管理地址、客户端身份或赠送原因。
 
@@ -214,10 +240,10 @@ EPUSDT 的管理配置使用 `GET` 和 `POST /api/admin/payments/epusdt`。该�
 
 管理员调用 `POST /api/admin/subscriptions/{id}/usage` 提交整组线路计数。输入包含订阅权益版本 `version`、采集时间 `observedAt`、请求编号 `requestId`、操作原因 `reason` 和 `counters`。时间使用带时区的 RFC 3339 格式，每条线路提供 `code` 和累计字节数 `bytes`。字节数是十进制整数字符串，不能带单位或符号。所有线路须各出现一次。该接口仅操作演示库，不会连接面板。
 
-- 初次采样从零起算，已有订阅保留迁移前的用量。以后各线路只累加相对上一次可信计数的增量。加购和续费不会清空历史计数。
+- 初次采样从零起算，已有订阅保留迁移前的用量。以后各线路只累加相对上一次可信计数的增量。月度重置、加购和续费均保留 `usageCounters` 中的累计读数。请勿将本期 `usedBytes` 作为累计读数提交。
 - 服务器拒绝版本过期、采集时间未递增和明显超前的样本。同一请求编号和相同内容重试时不会重复计量。使用全新参数请更换请求编号。
 - 返回 HTTP 200 时仍要检查 `usageReview`。任一线路的累计值回退，整批进入待核对状态，`usageCheckedAt` 记录该样本时间，`usageAt` 和 `usageCounters` 保留最后可信值。更晚的样本全部达到或超过原值后恢复计算。
-- `usageAt` 为空表示尚无可信样本。最后可信样本超过 24 小时则 `usageStale` 为真。总用量达到额度后无法签发或下载订阅，未过期、未暂停的订阅可在加购或续费交付并恢复剩余额度后继续使用。
+- `usageAt` 为空表示尚无可信样本。最后可信样本超过 24 小时则 `usageStale` 为真。额度耗尽后无法签发或下载。周期套餐可加购或等待下次重置，提前续费不会恢复当期已耗尽的额度。
 
 ## 付款核对
 

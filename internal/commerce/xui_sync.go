@@ -20,11 +20,12 @@ import (
 
 // Record the intent in the same transaction as the local access change.
 // Database state survives a stopped worker and a panel outage.
-func requestSync(ctx context.Context, tx *sql.Tx, id string) error {
+func requestSync(ctx context.Context, tx *sql.Tx, id string, accessChange bool) error {
 	if _, err := tx.ExecContext(ctx, "UPDATE subscriptions SET xui_sync_pending=true WHERE id=$1 AND xui_delivery", id); err != nil {
 		return err
 	}
-	_, err := tx.ExecContext(ctx, "UPDATE xui_clients SET next_check=0,access_revision=access_revision+1 WHERE subscription_id=$1", id)
+	_, err := tx.ExecContext(ctx, `UPDATE xui_clients SET next_check=0,
+		access_revision=access_revision+CASE WHEN $2 THEN 1 ELSE 0 END WHERE subscription_id=$1`, id, accessChange)
 	return err
 }
 
@@ -34,22 +35,6 @@ func RequestOwnerSync(ctx context.Context, tx *sql.Tx, owner string) error {
 	}
 	_, err := tx.ExecContext(ctx, "UPDATE xui_clients SET next_check=0,access_revision=access_revision+1 WHERE subscription_id IN (SELECT id FROM subscriptions WHERE owner_id=$1 AND xui_delivery)", owner)
 	return err
-}
-
-func (s *Service) RunClientSync(ctx context.Context) {
-	if s.xui == nil {
-		return
-	}
-	tick := time.NewTicker(5 * time.Second)
-	defer tick.Stop()
-	for {
-		s.syncDue(ctx)
-		select {
-		case <-ctx.Done():
-			return
-		case <-tick.C:
-		}
-	}
 }
 
 func (s *Service) syncDue(ctx context.Context) {
@@ -102,6 +87,10 @@ func (s *Service) syncOne(parent context.Context, id string) error {
 		return ErrUnavailable
 	}
 	settled := sub.DeliveredVersion == sub.Version
+	sampled := time.Now().UTC()
+	due := settled && resetDue(sub, sampled)
+	applying := sub.ResetPreviousQuota > 0
+	confirmed := false
 	var got xui.ClientState
 	// Do not promote the disabled preparation phase or unfinished extensions.
 	// The delivery job will take over again after a resume.
@@ -116,12 +105,12 @@ func (s *Service) syncOne(parent context.Context, id string) error {
 				return ErrUnavailable
 			}
 			if !got.Exists {
-				if !t.Enabled {
+				if !t.Enabled && !due && !applying {
 					return nil
 				}
 				return ErrUnavailable
 			}
-			if !validUsage(got) && t.Enabled && sub.UsedBytes > 0 {
+			if !validUsage(got) && t.Enabled && (sub.UsedBytes > 0 || due || applying) {
 				return ErrUnavailable
 			}
 			if validUsage(got) {
@@ -129,21 +118,33 @@ func (s *Service) syncOne(parent context.Context, id string) error {
 				if total >= sub.QuotaBytes || total < sub.UsedBytes {
 					t.Enabled = false
 				}
+				if applying && total >= sub.UsedBytes {
+					t.PreviousQuota = sub.ResetPreviousQuota
+				}
 			}
-			if got.Enabled != t.Enabled || lease.unconfirmed {
+			if got.Enabled != t.Enabled || lease.unconfirmed || t.PreviousQuota > 0 {
 				// Only a confirmed local access change can re-enable a remotely
 				// disabled client. Never recreate missing clients from the sampler.
-				if t.Enabled && lease.access == lease.applied {
+				if t.Enabled && lease.access == lease.applied && (!got.Enabled || t.PreviousQuota == 0) {
 					return ErrUnavailable
+				}
+				if !t.Enabled && t.PreviousQuota == 0 && applying {
+					// A pause must still work before a lower monthly limit has
+					// reached the panel. A pause-only write never alters quota.
+					t.Quota = max(t.Quota, sub.ResetPreviousQuota)
 				}
 				state, e := lease.apply(ctx, base, token, t)
-				if e != nil || !state.Exists || state.Enabled != t.Enabled {
+				if e != nil || !state.Exists || state.Enabled != t.Enabled || (t.PreviousQuota > 0 && !state.Matches) {
 					return ErrUnavailable
 				}
+				confirmed = t.PreviousQuota > 0
 				if validUsage(state) {
 					got = state
 				}
 			} else if t.Enabled && !got.Matches {
+				return ErrUnavailable
+			}
+			if (due || applying) && !validUsage(got) {
 				return ErrUnavailable
 			}
 			return nil
@@ -160,7 +161,8 @@ func (s *Service) syncOne(parent context.Context, id string) error {
 		if e = tx.QueryRowContext(ctx, "SELECT disabled_at IS NULL FROM users WHERE id=$1", sub.OwnerID).Scan(&enabled); e != nil {
 			return e
 		}
-		if current.Version != sub.Version || current.DeliveredVersion != sub.DeliveredVersion || current.Paused != sub.Paused || enabled != active {
+		if current.Version != sub.Version || current.DeliveredVersion != sub.DeliveredVersion || current.Paused != sub.Paused ||
+			current.ResetPreviousQuota != sub.ResetPreviousQuota || current.UsageReview != sub.UsageReview || enabled != active {
 			return nil
 		}
 		now := time.Now().UTC().Truncate(time.Microsecond)
@@ -192,19 +194,25 @@ func (s *Service) syncOne(parent context.Context, id string) error {
 				}
 				_, e = tx.ExecContext(ctx, "UPDATE subscriptions SET usage_review=true,paused=true,usage_checked_at=$2 WHERE id=$1", id, now)
 			} else {
-				if total >= current.QuotaBytes && current.UsedBytes < current.QuotaBytes {
+				if !due && total >= current.QuotaBytes && current.UsedBytes < current.QuotaBytes {
 					if e = inbox.Add(ctx, tx, current.OwnerID, "subscription.exhausted", id, current.PlanName); e != nil {
 						return e
 					}
 				}
 				_, e = tx.ExecContext(ctx, `UPDATE subscriptions SET used_bytes=$2,usage_at=$3,usage_checked_at=$3,
      usage_review=false WHERE id=$1`, id, total, now)
+				if e == nil && due && !applying && resetDue(current, now) {
+					current.UsedBytes = total
+					return s.resetQuota(ctx, tx, &current, now)
+				}
 			}
 			if e != nil {
 				return e
 			}
 		}
-		_, e = tx.ExecContext(ctx, "UPDATE subscriptions SET xui_sync_pending=$2 WHERE id=$1", id, err != nil)
+		_, e = tx.ExecContext(ctx, `UPDATE subscriptions SET xui_sync_pending=$2,
+			reset_previous_quota=CASE WHEN $3 THEN 0 ELSE reset_previous_quota END WHERE id=$1`,
+			id, err != nil || (applying && !confirmed), err == nil && confirmed)
 		return e
 	})
 }

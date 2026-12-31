@@ -50,6 +50,16 @@ Anthropic, PBC or any other Excluded Party.  There is NO WARRANTY.
   .plan-overview h2 { margin: 15px 0 12px; font-size: clamp(37px, 3.65vw, 50px); font-weight: 710; letter-spacing: -.035em; line-height: 1.25 }
   .plan-overview h2 { overflow-wrap: anywhere }
   .plan-overview h2.long-name { font-size: clamp(24px, 2.3vw, 32px) }
+  .period-picker {
+    min-width: 0; display: flex; gap: 3px; margin-block: 14px 18px; background: var(--bg);
+    border: 1px solid var(--border); border-radius: 10px; padding: 3px;
+  }
+  .period-picker label { position: relative; flex: 1; cursor: pointer; text-align: center; font-size: 13px; font-weight: 500 }
+  .period-picker span { display: block; padding: 7px 0; color: var(--muted); border-radius: 7px }
+  .period-picker label:hover span { background: var(--hover) }
+  .period-picker input:checked + span { background: var(--tint); color: var(--accent); box-shadow: inset 0 0 0 1px var(--focus) }
+  .period-picker input:focus-visible + span { outline: 2px solid var(--accent); outline-offset: 1px }
+  .period-picker:disabled label { cursor: wait }
   .price { display: flex; align-items: baseline; flex-wrap: wrap; gap: 13px; line-height: 1.12; font-size: 17px; color: var(--muted); font-weight: 500 }
   .price.long-price strong { font-size: clamp(33px, 3.6vw, 46px) }
   .price strong {

@@ -347,6 +347,73 @@ test('自动交付新购与原订阅续费仅显示正式渠道，订单进度�
   await expect(dialog).not.toContainText('测试交付')
 })
 
+test('周期套餐购买按整期金额筛选渠道，续费保留原月额度，加购不传周期', async ({page}) => {
+  await mockSite(page)
+  await page.route(userURL + '/api/site', route => route.fulfill({json: {
+    siteName: 'SubKite', registrationEnabled: true, epusdtLive: true, epusdtOrigin: 'https://example.test',
+  }}))
+  const monthly: Plan = {...plan, autoDelivery: true, days: 0, priceMinor: '1', periods: [
+    {months: 1, priceMinor: '1'}, {months: 3, priceMinor: '3380'},
+    {months: 6, priceMinor: '5602'}, {months: 12, priceMinor: '10899'},
+  ]}
+  const original = {...sub, autoDelivery: true, monthlyQuotaBytes: '2147483648', nextResetAt: '2035-01-01T12:00:00Z'}
+  await page.route(userURL + '/api/plans', route => route.fulfill({json: [monthly, {...plan, id: 'fixed', name: '整期流量'}]}))
+  await page.route(userURL + '/api/subscriptions', route => route.fulfill({json: [original]}))
+  let current: Order
+  const requests: {kind: string; months?: number}[] = []
+  await page.route(userURL + '/api/orders', route => {
+    const request = route.request()
+    if (request.method() === 'GET') return route.fulfill({json: [current]})
+    const body = request.postDataJSON()
+    requests.push(body)
+    const amountMinor = monthly.periods?.find(p => p.months === body.months)?.priceMinor ?? monthly.topupMinor
+    current = {...order, ...body, id: randomUUID(), xuiDelivery: true, autoDelivery: true, amountMinor,
+      monthlyQuotaBytes: body.kind === 'purchase' ? monthly.quotaBytes : body.kind === 'renew' ? original.monthlyQuotaBytes : undefined}
+    return route.fulfill({json: current})
+  })
+  await page.route(userURL + '/api/orders/*', route => route.fulfill({json: current}))
+  await page.setViewportSize({width: 320, height: 840})
+  await page.goto('/')
+  const dialog = page.getByRole('dialog')
+  await button(page, '比较套餐').click()
+  await expect(dialog).toContainText('¥108.99')
+  await expect(dialog).toContainText('3 GiB/月')
+  await checkWidth(page)
+  await button(dialog, '保留当前').click()
+  await expect(page.locator('.price-caption')).toContainText('暂未开放在线支付')
+  await page.getByRole('radio', {name: '月付'}).press('ArrowRight')
+  await expect(page.locator('.price-caption')).toContainText('EPUSDT 正式支付')
+  await expect(page.locator('.price')).toContainText('¥33.80')
+  await checkWidth(page)
+  await button(page, '立即订阅').click()
+  await expect(dialog.getByRole('radio', {name: '季付'})).toBeChecked()
+  await expect(dialog).toContainText('¥33.80')
+  await button(dialog, '提交订单').click()
+  await expect(dialog).toContainText('季付 · 3 个月')
+  await expect(dialog).toContainText('3 GiB')
+  await button(dialog, '关闭').click()
+  await page.goto('/subscriptions')
+  await expect(page.getByText(/下次重置/)).toBeVisible()
+  await button(page, '续费').click()
+  await dialog.getByText('年付', {exact: true}).click()
+  await expect(dialog).toContainText('延长 12 个月')
+  await expect(dialog).toContainText('2 GiB')
+  await expect(dialog).toContainText('不提前重置')
+  await expect(dialog).toContainText('¥108.99')
+  await checkWidth(page)
+  await button(dialog, '提交订单').click()
+  await expect(dialog).toContainText('年付 · 12 个月')
+  await button(dialog, '关闭').click()
+  await button(page, '加购流量').click()
+  await expect(dialog.getByRole('radio')).toHaveCount(0)
+  await expect(dialog).toContainText('加购流量仅当期有效')
+  await expect(dialog).toContainText('¥3.00')
+  await button(dialog, '提交订单').click()
+  await expect(dialog).toContainText('加购有效期')
+  expect(requests).toMatchObject([{kind: 'purchase', months: 3}, {kind: 'renew', months: 12}, {kind: 'topup'}])
+  expect(requests[2]).not.toHaveProperty('months')
+})
+
 test('测试订阅的续费和加购暂无在线支付，用户可以取消，已交付记录与模拟交付区分', async ({page}) => {
   await mockSite(page)
   const delivered: Order = {...order, xuiDelivery: true, gifted: true, status: 'delivered'}

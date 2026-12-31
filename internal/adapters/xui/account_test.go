@@ -222,6 +222,85 @@ func TestPauseDoesNotExpandAccess(t *testing.T) {
 	}
 }
 
+func TestCycleRolloverReplaysOnlyAbsoluteQuota(t *testing.T) {
+	old := testTarget()
+	want := old
+	want.ExistingOnly, want.PreviousQuota = true, old.Quota
+	want.Quota -= 20 << 30
+	unconfirmed := update(want)
+	unconfirmed.reply = `{"success":true,"obj":{"nodePending":true}}`
+	c := clientFixture(t,
+		lookup(old), unconfirmed, lookup(want),
+		lookup(want), update(want), lookup(want),
+		lookup(want),
+	)
+	got, err := c.EnsureClient(t.Context(), base, token, want)
+	require.ErrorIs(t, err, pending)
+	require.False(t, got.Matches)
+	for _, force := range []bool{true, false} {
+		want.ForceApply = force
+		got, err = c.EnsureClient(t.Context(), base, token, want)
+		require.NoError(t, err)
+		require.True(t, got.Matches && got.Enabled)
+	}
+}
+
+func TestCycleRolloverRejectsDrift(t *testing.T) {
+	old := testTarget()
+	want := old
+	want.ExistingOnly, want.PreviousQuota, want.ForceApply = true, old.Quota, true
+	want.Quota -= 20 << 30
+	for _, read := range []exchange{
+		{route: "get/" + old.Email, reply: absentReply},
+		detailWith(old, "totalGB", want.Quota-1),
+		detailWith(old, "totalGB", old.Quota+1),
+		detailWith(old, "expiryTime", old.ExpiryMS-1),
+		detailWith(old, "expiryTime", old.ExpiryMS+1),
+		detailWith(old, "inboundIds", []int{7}),
+		detailWith(old, "uuid", "other"),
+	} {
+		c := clientFixture(t, read)
+		_, err := c.EnsureClient(t.Context(), base, token, want)
+		require.ErrorIs(t, err, invalid)
+	}
+}
+
+func TestUpdateGrantWhileDisabled(t *testing.T) {
+	old := testTarget()
+	paused := old
+	paused.Enabled, paused.ExistingOnly, paused.PreviousQuota = false, true, old.Quota
+	paused.Quota -= 10 << 30
+	renewed := paused
+	renewed.PreviousQuota, renewed.UpdateDisabled = 0, true
+	renewed.ExpiryMS += 86400000
+	topup := renewed
+	topup.Quota++
+	next := topup
+	next.Quota++
+	c := clientFixture(t,
+		lookup(old), traffic(old, 10, 20),
+		lookup(old), update(paused), lookup(paused),
+		lookup(paused), update(renewed), lookup(renewed),
+		lookup(renewed), update(topup), lookup(topup),
+		lookup(topup),                              // stale grant cannot reduce the quota
+		lookup(topup), update(next), lookup(topup), // readback still shows the old quota
+	)
+	got, err := c.InspectClient(t.Context(), base, token, paused)
+	require.NoError(t, err)
+	require.True(t, got.UsageKnown)
+	for _, want := range []ClientTarget{paused, renewed, topup} {
+		got, err = c.EnsureClient(t.Context(), base, token, want)
+		require.NoError(t, err)
+		require.True(t, got.Matches)
+		require.False(t, got.Enabled)
+	}
+	_, err = c.EnsureClient(t.Context(), base, token, renewed)
+	require.ErrorIs(t, err, invalid)
+	got, err = c.EnsureClient(t.Context(), base, token, next)
+	require.ErrorIs(t, err, pending)
+	require.False(t, got.Matches)
+}
+
 func TestExistingOnlyRechecksImmediatelyBeforeWriting(t *testing.T) {
 	want := testTarget()
 	want.ExistingOnly = true
@@ -444,6 +523,13 @@ func TestTargetValidationBeforeDNS(t *testing.T) {
 		func(w *ClientTarget) { w.InboundIDs = []int{-1} },
 		func(w *ClientTarget) { w.ExpiryMS = 0 },
 		func(w *ClientTarget) { w.Quota = 0 },
+		func(w *ClientTarget) { w.PreviousQuota = -1 },
+		func(w *ClientTarget) { w.PreviousQuota = w.Quota },
+		func(w *ClientTarget) { w.UpdateDisabled, w.ExistingOnly = true, true },
+		func(w *ClientTarget) { w.UpdateDisabled, w.Enabled = true, false },
+		func(w *ClientTarget) {
+			w.ExistingOnly, w.Enabled, w.ExpiryMS, w.PreviousQuota = true, false, 0, w.Quota
+		},
 	} {
 		w := testTarget()
 		edit(&w)

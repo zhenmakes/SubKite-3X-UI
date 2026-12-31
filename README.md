@@ -22,7 +22,7 @@ SubKite 是一套自托管的订阅管理系统。用户可以选购套餐、查
 | 用户中心 | 邮箱注册与登录、订单查询、订阅额度与有效期、下载链接签发、重置与撤销 |
 | 账号安全 | 修改密码、查看有效登录会话、退出单台设备或其他所有设备 |
 | 站内通知 | 查看赠送、付款、交付、订阅状态和下载链接变更，筛选未读，单条或批量标记已读 |
-| 套餐与订单 | 多套餐并排比较与选购、续费、流量加购、取消待处理订单、管理员赠送权益、订单进度时间线 |
+| 套餐与订单 | 比较固定天数与周期套餐、选择购买期限、续费、流量加购、取消待处理订单、管理员赠送权益、订单进度时间线 |
 | 工单中心 | 提交问题、关联本人订单或订阅，查看回复和结单记录。客服与管理员可筛选、回复、关闭工单并查看关联业务进度 |
 | 模拟用量 | 按线路核对累计计数，显示共享额度、可信采集时间和异常提示。额度用尽时停止订阅下载 |
 | 付款核对 | 按订单和状态筛选异常回执，逐笔核对并登记退回结果，保留原有订阅权益 |
@@ -35,6 +35,17 @@ SubKite 是一套自托管的订阅管理系统。用户可以选购套餐、查
 | 交付管理 | 逐条跟踪交付进度、失败重试与人工补单 |
 
 新购订单保存下单时的价格、期限、额度和线路顺序。即使运营人员后来调整了套餐，已有订单仍按原约定交付，续费和加购流量也沿用原订阅的线路。赠送原因、权益变更、站内通知和交付任务在同一笔数据库事务中提交。重复确认和交付重试不会重复增加权益。赠送不产生付款流水，历史模拟订单不计入实收。
+
+## 套餐与流量
+
+每笔购买和续费均为一次性交易，系统不会自动扣款。管理员创建套餐时选择计费方式，保存后不能切换。
+
+| 计费方式 | 流量额度 | 有效期内续费 |
+| --- | --- | --- |
+| 固定天数 | 整个有效期共享一份累计额度。已有套餐沿用此规则 | 从原到期时间延长，并追加所购额度 |
+| 周期套餐 | 1、3、6、12 个月可分别设置整期总价，流量每月重置 | 可改选在售期限，从原到期时间延长。保留首次开通的月额度，不提前重置 |
+
+周期套餐按开通时的 UTC 日期和时间每月重置。遇到短月取当月末日，后续月份恢复原日期。未用完的流量（含加购）在下次重置或到期时失效，以先到者为准。详见[套餐配置与重置排查](deploy/README.md#周期套餐与流量重置)。
 
 ## 部署方式
 
@@ -109,7 +120,7 @@ Each portal requires its own sign-in. Support staff can use the same account in 
 | Customer portal | Email registration and sign-in, order history, subscription allowances and expiration dates, download link issuance, rotation and revocation |
 | Account security | Change the password, review active sessions, and sign out another session or all other sessions |
 | Inbox | Follow grants, payments, fulfillment, subscription and download link updates, filter unread messages, and mark one or all as read |
-| Plans and orders | Plan selection, renewals, data top-ups, cancellation of unpaid orders, administrator grants |
+| Plans and orders | Compare fixed-day and monthly allowance plans, choose a term, renew, buy data top-ups, cancel unpaid orders and grant entitlements |
 | Support tickets | Open a ticket about an order or subscription, follow replies and review the resolution. Support staff and administrators can review linked service status, filter, reply to and close tickets |
 | Simulated usage | Check cumulative per-line readings against the shared allowance, show the last trusted sample and flag anomalies. Exhausted subscriptions cannot download a configuration |
 | Payment review | Review unusual receipts and record completed returns without transferring funds or changing existing entitlements |
@@ -122,6 +133,17 @@ Each portal requires its own sign-in. Support staff can use the same account in 
 | Fulfillment | Track progress for each line, retry failed tasks automatically, and recover orders manually |
 
 Each new purchase records the price, term, allowance, and ordered list of lines at checkout. Later plan changes leave existing orders intact. Renewals and top-ups keep the original subscription’s lines. Each grant commits the reason, entitlement, notification and fulfillment job in one transaction. Retries cannot issue the same entitlement twice. Grants create no payment records. Revenue excludes historical simulated receipts.
+
+### Plans and data allowances
+
+Purchases and renewals are one-time transactions. SubKite does not charge customers automatically. Administrators choose the billing model when creating a plan. That choice is permanent.
+
+| Billing model | Data allowance | Renewal before expiry |
+| --- | --- | --- |
+| Fixed days | One allowance for the entire term. Existing plans keep this model | Extend the current expiry date and add the purchased allowance |
+| Monthly allowance | Set a full-term price for each offered term of 1, 3, 6 or 12 months. Data resets monthly | Choose any available term and extend the current expiry date. The original monthly allowance and reset schedule stay the same |
+
+Monthly resets follow the activation day and time in UTC. Shorter months use their last day, then the schedule returns to the original day when possible. Unused data, including top-ups, expires at the next reset or the end of the subscription, whichever comes first. See the [setup and troubleshooting guide](deploy/README.md#周期套餐与流量重置).
 
 ### Deployment
 

@@ -10,7 +10,7 @@ import { resolve } from 'node:path'
 import { test, submitAndGrant } from './grant'
 import { adminURL } from './portals'
 import { expectApi } from './api-check'
-import type { Order } from '../src/api/client'
+import type { AdminPlan, Model, Order, Subscription } from '../src/api/client'
 
 async function typePassword(field: Locator, password: string) {
   try {
@@ -82,6 +82,52 @@ test('未接入渠道时用户无法自助入账或赠送，仍可取消待处�
   await dialog.getByRole('button', {name: '取消订单'}).click()
   await expect(dialog).toContainText('已取消')
   await expect(expectApi('查询订阅', page.request.get('/api/subscriptions'))).resolves.toEqual([])
+})
+
+test('周期套餐跨注册保留季付，获赠流量包后年付续费只延长期限', async ({page, grantAdmin}) => {
+  const headers = {'X-Requested-With': 'XMLHttpRequest'}
+  const data: Model['PlanInput'] = {
+    name: '验收周期-' + randomUUID().slice(0, 8), days: 0, priceMinor: '1200', quotaBytes: '10737418240',
+    periods: [{months: 1, priceMinor: '1200'}, {months: 3, priceMinor: '3201'}, {months: 12, priceMinor: '11900'}],
+    topupMinor: '300', topupBytes: '1073741824', active: true, autoDelivery: false, reason: '隔离环境验收',
+  }
+  const created = await expectApi<AdminPlan>('创建周期套餐', grantAdmin.post('/api/admin/plans', {headers, data}))
+  const modal = page.getByRole('dialog')
+  const grant = async () => {
+    await submitAndGrant(page, grantAdmin)
+    await modal.getByRole('link', {name: '查看我的订阅'}).click()
+    await expect(page.getByRole('button', {name: '续费'})).toBeVisible()
+    const [sub] = await expectApi<Subscription[]>('查询订阅', page.request.get('/api/subscriptions'))
+    return sub
+  }
+  try {
+    await page.goto('/')
+    await page.getByRole('button', {name: new RegExp(data.name)}).click()
+    await page.getByText('季付', {exact: true}).click()
+    await page.getByRole('button', {name: '立即订阅'}).click()
+    await modal.getByRole('button', {name: '立即注册'}).click()
+    await modal.getByRole('textbox', {name: '邮箱地址'}).fill(randomUUID() + '@example.test')
+    await typePassword(modal.locator('input[type=password]'), randomUUID())
+    await modal.getByRole('button', {name: '注册并登录'}).click()
+    await expect(modal.getByRole('radio', {name: '季付'})).toBeChecked()
+    await expect(modal).toContainText('¥32.01')
+    const purchase = await grant()
+    expect(purchase.monthlyQuotaBytes).toBe(data.quotaBytes)
+    expect(purchase.nextResetAt).toBeTruthy()
+    await page.getByRole('button', {name: '加购流量'}).click()
+    const topup = await grant()
+    expect(topup).toMatchObject({expiresAt: purchase.expiresAt, totalBytes: '11811160064'})
+    await page.getByRole('button', {name: '续费'}).click()
+    await modal.getByText('年付', {exact: true}).click()
+    await expect(modal).toContainText('¥119.00')
+    const renewal = await grant()
+    expect(renewal).toMatchObject({totalBytes: topup.totalBytes, nextResetAt: purchase.nextResetAt})
+    expect(Date.parse(renewal.expiresAt)).toBeGreaterThan(Date.parse(purchase.expiresAt))
+  } finally {
+    await expectApi('下架周期套餐', grantAdmin.post('/api/admin/plans/' + created.id, {
+      headers, data: {...data, active: false, revision: created.revision},
+    }))
+  }
 })
 
 test('注册、获赠权益、获取订阅、重置与退出', async ({page, grantAdmin}) => {

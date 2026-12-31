@@ -8,6 +8,7 @@ import { useRef, useState } from 'react'
 import { useMutation } from '@tanstack/react-query'
 import { operations, refresh, type Order } from './api/admin'
 import { canGrant, deliveryName, kindText, money } from './domain'
+import { orderTerms } from './billing'
 import { reasonInput } from './plan-input'
 import { Button, Details, Failure, Modal, Notice, Status } from './ui'
 
@@ -33,6 +34,7 @@ export function GrantOrder({order, current, close}: {order: Order; current?: Ord
       ['订单号', order.id],
       ['用户编号', order.ownerId],
       ['套餐', order.planName + ' · ' + kindText[order.kind]],
+      ...orderTerms(order),
       ...(order.subscriptionId ? [['目标订阅', order.subscriptionId] as [string, string]] : []),
       ['线路', order.lines.map(line => line.name).join('、') || '暂无线路'],
       ['订单原价', money(order.amountMinor, order.currency)],

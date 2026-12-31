@@ -11,6 +11,7 @@ import { ArrowRight, Layers3, ReceiptText, type LucideIcon } from 'lucide-react'
 import { useOrders, type Order, type User } from './api/client'
 import { adminEntry } from './entry'
 import { dateTime, deliveryName, kindText, money, orderSource } from './domain'
+import { periodName } from './billing'
 import { reviewSummary } from './review-text'
 import { Records, RecordItem } from './records'
 import { Button, Failure, LineStatus, Loader, Status } from './ui'
@@ -47,7 +48,7 @@ export function Orders({user, actions, detail}: {
   const columns: ColumnDef<Order>[] = [
     {header: '购买项目 / 订单号', id: 'item', accessorFn: o => [o.planName, kindText[o.kind], o.id, o.ownerId, orderSource(o), deliveryName(o)].join(' '),
       cell: ({row: {original: o}}) => <>
-        <RecordItem name={o.planName} kind={kindText[o.kind]} id={o.id}/>
+        <RecordItem name={o.planName} kind={kindText[o.kind] + (o.months ? ' · ' + periodName[o.months] : '')} id={o.id}/>
         {o.xuiDelivery && <small className="usage-sampled">{deliveryName(o)}</small>}
         {reviewSummary(o) && <small className="order-exceptions" data-pending={o.reviewPending > 0}>
           异常款项 {reviewSummary(o)}

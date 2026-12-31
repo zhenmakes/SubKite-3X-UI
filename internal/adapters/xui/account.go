@@ -23,8 +23,10 @@ type ClientTarget struct {
 	InboundIDs         []int
 	Quota, ExpiryMS    int64
 	Enabled            bool
-	ForceApply         bool // retry a write with an unconfirmed node result
-	ExistingOnly       bool // never create an identity or restore missing attachments
+	ForceApply         bool  // retry a write with an unconfirmed node result
+	ExistingOnly       bool  // never create an identity or restore missing attachments
+	PreviousQuota      int64 // cycle rollover: accept only this or the target quota at identical expiry
+	UpdateDisabled     bool  // apply a renewal or top-up without enabling an exhausted client
 }
 
 // ClientState intentionally excludes all identity and credential fields.
@@ -54,9 +56,19 @@ func validIDs(ids []int) bool {
 }
 
 func (want ClientTarget) valid() bool {
+	if want.PreviousQuota < 0 || (want.UpdateDisabled && want.Enabled) {
+		return false
+	}
+	if (want.PreviousQuota > 0 || want.UpdateDisabled) && (!want.ExistingOnly || want.ExpiryMS <= 0) {
+		return false
+	}
 	return clientEmail.MatchString(want.Email) && clientUUID.MatchString(want.UUID) &&
 		clientSubID.MatchString(want.SubID) && want.Quota > 0 && want.ExpiryMS >= 0 &&
 		(!want.Enabled || want.ExpiryMS > 0) && len(want.InboundIDs) > 0 && validIDs(want.InboundIDs)
+}
+
+func (want ClientTarget) pauseOnly() bool {
+	return !want.Enabled && want.ExpiryMS > 0 && want.PreviousQuota == 0 && !want.UpdateDisabled
 }
 
 // The read model identifies the credential by "uuid". On creation the same
@@ -147,13 +159,13 @@ func (c Client) InspectClient(ctx context.Context, base, token string, want Clie
 	}
 	// A live identity that needs suspension takes priority over metering.
 	// Once disabled, subsequent samples can still reconcile its usage.
-	if !want.Enabled && want.ExpiryMS > 0 && got.Enabled {
+	if want.pauseOnly() && got.Enabled {
 		return got.ClientState, nil
 	}
 	data, err := p.get(ctx, "clients/traffic/"+want.Email, maxBody)
 	if err != nil {
 		// Do not let unavailable counters prevent an explicit suspension.
-		if !want.Enabled && want.ExpiryMS > 0 {
+		if want.pauseOnly() {
 			return got.ClientState, nil
 		}
 		return ClientState{}, err
@@ -243,11 +255,16 @@ func (p *panel) writeAndRead(ctx context.Context, want ClientTarget, endpoint st
 	return got, nil
 }
 
-// Changes are monotonic except for an explicit pause. A zero expiry is
-// reserved for disabled preparation and must never replace a timed grant.
+// A rollover can reduce a quota, but cannot change the term or overwrite
+// an unrelated grant. Accept the exact target again after a lost response.
 func (got observed) canApply(want ClientTarget) bool {
-	return got.Exists && got.quota <= want.Quota && got.expiry <= want.ExpiryMS &&
-		!(got.Enabled && got.expiry == 0)
+	if !got.Exists || (got.expiry == 0 && (got.Enabled || want.UpdateDisabled)) {
+		return false
+	}
+	if want.PreviousQuota > 0 {
+		return got.expiry == want.ExpiryMS && (got.quota == want.PreviousQuota || got.quota == want.Quota)
+	}
+	return got.quota <= want.Quota && got.expiry <= want.ExpiryMS
 }
 
 // EnsureClient never detaches inbounds, replaces identity, or resets counters.
@@ -266,7 +283,7 @@ func (c Client) EnsureClient(ctx context.Context, base, token string, want Clien
 	if err != nil {
 		return ClientState{}, err
 	}
-	pause := !want.Enabled && want.ExpiryMS != 0
+	pause := want.pauseOnly()
 	fields := map[string]any{"enable": want.Enabled, "totalGB": want.Quota, "expiryTime": want.ExpiryMS}
 	if !got.Exists {
 		if pause {

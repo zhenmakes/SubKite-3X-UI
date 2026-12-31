@@ -81,5 +81,17 @@ func TestPaymentEnvironmentUpgrade(t *testing.T) {
 		exec("UPDATE plans SET auto_delivery=true WHERE id='duo'")
 		_, err = p.Down(ctx)
 		require.ErrorContains(t, err, "restore_pre_auto_delivery_backup")
+
+		_, err = p.UpTo(ctx, version+3)
+		require.NoError(t, err)
+		require.NoError(t, pool.QueryRowContext(ctx, "SELECT count(*) FROM orders WHERE days=30 AND months=0").Scan(&count))
+		require.Equal(t, 2, count)
+		_, err = p.Down(ctx)
+		require.NoError(t, err)
+		_, err = p.UpTo(ctx, version+3)
+		require.NoError(t, err)
+		exec("UPDATE orders SET days=0,months=3 WHERE id='a'")
+		_, err = p.Down(ctx)
+		require.ErrorContains(t, err, "restore_pre_billing_periods_backup")
 	})
 }

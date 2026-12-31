@@ -62,7 +62,8 @@ export function previewUsage(sub: Subscription, readings: (string | undefined)[]
     trusted += BigInt(old)
   }
   const used = BigInt(sub.usedBytes)
-  if (trusted > used) return {error: '可信读数与累计用量不符，请返回列表刷新后核对。'} as const
+  // Monthly plans retain the cumulative line counters across quota resets.
+  if (!sub.monthlyQuotaBytes && trusted > used) return {error: '可信读数与累计用量不符，请返回列表刷新后核对。'} as const
   const delta = regressions.length ? 0n : total - trusted
   if (total > maximum || delta + used > maximum) return {error: '累计字节数超出允许范围，请核对读数。'} as const
   return {counters, regressions, delta: String(delta), projected: String(delta + used)} as const

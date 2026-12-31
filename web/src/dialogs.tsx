@@ -13,6 +13,8 @@ import { useCredentials } from './credentials'
 import { allowedRole } from './entry'
 import { operations, PaymentCheckWait, query, refresh, setSession, useOrder, useSite, type Order, type Plan, type User } from './api/customer'
 import { dateTime, deliveryName, formatGB, kindText, money, orderSource } from './domain'
+import { orderTerms, resetRule, type Months } from './billing'
+import { PeriodPicker } from './period-picker'
 import { checkoutActions, channelName, hasLiveChannel, checkoutDestination, paymentAttempts,
   type CheckoutMethod, type Gateway, type ScanPayment } from './checkout'
 import { PaymentOptions, ScanCheckout } from './alipay-checkout'
@@ -32,7 +34,7 @@ export function Dialogs({user}: {user?: User | null}) {
   }
 }
 
-function Auth({mode, plan, resumeOrder}: {mode: 'login' | 'register'; plan?: Plan; resumeOrder?: boolean}) {
+function Auth({mode, plan, months, resumeOrder}: {mode: 'login' | 'register'; plan?: Plan; months?: Months; resumeOrder?: boolean}) {
   const {data: site} = useSite()
   const name = site?.siteName || 'SubKite'
   const signup = mode === 'register'
@@ -43,14 +45,14 @@ function Auth({mode, plan, resumeOrder}: {mode: 'login' | 'register'; plan?: Pla
       const user = await operations[mode](data)
       if (!allowedRole(user.role)) throw new Error('请使用普通用户或客服账号登录订阅中心。')
       await setSession(user)
-      if (plan) show({view: 'confirm', intent: {kind: 'purchase', plan}})
+      if (plan) show({view: 'confirm', intent: {kind: 'purchase', plan, months}})
       else if (!resumeOrder) hide()
     } catch (err) {
       setError('root', {message: err instanceof Error ? err.message : '操作未完成，请重试。'})
     }
   })
   if (signup && !site?.registrationEnabled) return <Modal close={hide} title="注册已关闭" description="已有账号可以继续登录。">
-    <Button onClick={() => show({view: 'auth', mode: 'login', plan})}>去登录</Button>
+    <Button onClick={() => show({view: 'auth', mode: 'login', plan, months})}>去登录</Button>
   </Modal>
   return <Modal close={hide} busy={isSubmitting} title={signup ? `创建 ${name} 账号` : `登录 ${name}`}
     description={plan ? `${signup ? '注册' : '登录'}后继续确认「${plan.name}」订单。` : '使用邮箱管理你的订阅和订单。'}>
@@ -60,23 +62,31 @@ function Auth({mode, plan, resumeOrder}: {mode: 'login' | 'register'; plan?: Pla
       {site?.registrationEnabled && <div className="subtext text-center">
         {signup ? '已有账号？' : '还没有账号？'}
         <button type="button" className="text-link" disabled={isSubmitting}
-          onClick={() => show({view: 'auth', mode: signup ? 'login' : 'register', plan})}>{signup ? '去登录' : '立即注册'}</button>
+          onClick={() => show({view: 'auth', mode: signup ? 'login' : 'register', plan, months})}>{signup ? '去登录' : '立即注册'}</button>
       </div>}
     </form>
   </Modal>
 }
 
-function Confirm({kind, subscription, plan}: PurchaseIntent) {
-  const [requestId] = useState(() => crypto.randomUUID())
+function Confirm({kind, subscription, plan, months}: PurchaseIntent) {
   const {data: site} = useSite()
   const topup = kind === 'topup'
-  const amount = topup ? plan.topupMinor : plan.priceMinor
+  const periods = topup ? [] : plan.periods ?? []
+  const [choice, setChoice] = useState(months)
+  const period = periods.find(p => p.months === choice) ?? periods[0]
+  // Retry a lost response with the same key, but never reuse a key across different prices.
+  const [ids] = useState(() => (periods.length ? periods : [undefined]).map(() => crypto.randomUUID()))
+  const requestId = ids[period ? periods.indexOf(period) : 0]
+  const amount = topup ? plan.topupMinor : period?.priceMinor ?? plan.priceMinor
+  const quota = topup ? plan.topupBytes : subscription?.monthlyQuotaBytes ?? plan.quotaBytes
+  const duration = period ? period.months + ' 个月' : plan.days + ' 天'
   // Renewals and top-ups inherit the subscription snapshot, even after a plan edit.
   const delivery = subscription ?? plan
   const channels = (!subscription?.xuiDelivery || delivery.autoDelivery) &&
     channelName(site, plan.currency, amount, delivery.autoDelivery)
   const buy = useMutation({
-    mutationFn: () => operations.buy({kind, requestId, planId: plan.id, planRevision: plan.revision, subscriptionId: subscription?.id}),
+    mutationFn: () => operations.buy({kind, requestId, planId: plan.id, planRevision: plan.revision,
+      subscriptionId: subscription?.id, months: period?.months}),
     onError: () => query.invalidateQueries({queryKey: ['plans']}),
     onSuccess(order) {
       void refresh()
@@ -94,16 +104,23 @@ function Confirm({kind, subscription, plan}: PurchaseIntent) {
     : channels ? `提交后可使用${channels}测试支付。仅用于本地模拟交付，不涉及真实扣款。`
     : '暂未开放在线支付。提交订单不会扣款，也不会自动开通权益。'}
     busy={buy.isPending} close={hide}>
+    {period && <PeriodPicker periods={periods} value={period.months} disabled={buy.isPending}
+      choose={next => {buy.reset(); setChoice(next)}}/>}
     <Details rows={[
       ['购买项目', `${plan.name} · ${kindText[kind]}`],
       ['交付方式', deliveryName(delivery)],
       ...(subscription ? [['目标订阅', subscription.id] as [string, string]] : []),
       ['线路', subscription ? subscription.lines?.map(line => line.name).join('、') || '保留原线路' : plan.lines.join('、')],
-      ['有效期', topup ? '保持不变' : `${subscription ? '延长 ' : ''}${plan.days} 天`],
-      ['共享流量', `${subscription ? '增加 ' : ''}${formatGB(topup ? plan.topupBytes : plan.quotaBytes)}`],
-      ['订单原价', <b className="amount" key="price">{money(amount, plan.currency)}</b>],
+      ['有效期', topup ? '保持不变' : (subscription ? '延长 ' : '') + duration],
+      [period ? '每月流量' : '共享流量', (subscription && !period ? '增加 ' : '') + formatGB(quota)],
+      ['订单原价', <b className="amount" key="price" aria-live="polite">{money(amount, plan.currency)}</b>],
     ]}/>
-    {subscription && <Notice>原有线路、已用流量及订阅地址保持不变。{topup ? '加购流量不延长有效期。' : '续费从原到期时间起算。'}</Notice>}
+    {period && !subscription && <Notice>{resetRule}加购仅当期有效。</Notice>}
+    {subscription && <Notice>原有线路、已用流量及订阅地址保持不变。{topup
+      ? subscription.monthlyQuotaBytes ? '加购流量仅当期有效，下次重置或订阅到期时失效。' : '加购流量不延长有效期。'
+      : period ? '续费只延长有效期，沿用原月额度，不提前重置流量。' : '续费从原到期时间起算。'}
+      {subscription.monthlyQuotaBytes && topup && '本期截止 ' + dateTime(subscription.nextResetAt || subscription.expiresAt) + '。'}
+    </Notice>}
     {buy.error && <Failure error={buy.error}/>}
     <Button className="w-full mt-5" size="lg" loading={buy.isPending} onClick={() => buy.mutate()}>提交订单 <ArrowRight size={17}/></Button>
   </Modal>
@@ -216,6 +233,7 @@ function Checkout({user, id, gateway}: {user: User; id: string; gateway?: Gatewa
       <Details rows={[
         ['支付渠道', confirm === 'epusdt' ? 'EPUSDT · USDT (TRC20)' : confirm === 'stripe' ? 'Stripe' : '支付宝'],
         ['套餐', order.planName],
+        ...orderTerms(order),
         [confirm === 'epusdt' ? '订单金额' : '应付金额', money(order.amountMinor, order.currency)],
       ]}/>
       {confirm === 'epusdt' && <Notice warn>仅支持 TRC20 网络。请按收银台显示的 USDT 金额和地址转账，链上转账无法撤销。</Notice>}
@@ -250,6 +268,7 @@ function Checkout({user, id, gateway}: {user: User; id: string; gateway?: Gatewa
       <Details rows={[
         ['订单状态', <Status key="status" value={order.status}/>], ['订单号', order.id],
         ['项目', `${order.planName} · ${kindText[order.kind]}`], ['下单时间', dateTime(order.createdAt)],
+        ...orderTerms(order),
         ['交付方式', deliveryName(order)],
         ...(order.status === 'pending' ? [['处理截止', dateTime(order.payBefore)] as [string, string]] : []),
         ...(orderSource(order) ? [['订单类型', orderSource(order)] as [string, string]] : []),

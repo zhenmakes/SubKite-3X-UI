@@ -8,6 +8,7 @@ import { useRef, useState } from 'react'
 import { ChevronDown, Columns2 } from 'lucide-react'
 import type { Plan } from './api/client'
 import { deliveryName, formatGB, money } from './domain'
+import { periodName } from './billing'
 import { Button, Modal } from './ui'
 import './plan-comparison.css'
 
@@ -54,11 +55,15 @@ export function PlanComparison({plans, current, choose}: ComparisonProps) {
             <th scope="col"><span>对比套餐</span>{other.name}</th>
           </tr></thead>
           <tbody>
-            <tr><th scope="row">价格</th>{pair.map(p => <td key={p.id}><strong>{money(p.priceMinor, p.currency)}</strong></td>)}</tr>
-            <tr><th scope="row">有效期</th>{pair.map(p => <td key={p.id}>{p.days} 天</td>)}</tr>
-            <tr><th scope="row">共享流量</th>{pair.map(p => <td key={p.id}>{formatGB(p.quotaBytes)}</td>)}</tr>
+            <tr><th scope="row">价格</th>{pair.map(p => <td key={p.id}>{p.periods?.length
+              ? <ol>{p.periods.map(period => <li key={period.months}>{periodName[period.months]} <strong>{money(period.priceMinor, p.currency)}</strong></li>)}</ol>
+              : <strong>{money(p.priceMinor, p.currency)}</strong>}</td>)}</tr>
+            <tr><th scope="row">有效期</th>{pair.map(p => <td key={p.id}>{p.periods?.length
+              ? p.periods.map(period => period.months).join(' / ') + ' 个月' : p.days + ' 天'}</td>)}</tr>
+            <tr><th scope="row">共享流量</th>{pair.map(p => <td key={p.id}>{formatGB(p.quotaBytes)}{p.periods?.length ? '/月' : ''}</td>)}</tr>
             <tr><th scope="row">加购价格</th>{pair.map(p => <td key={p.id}>{money(p.topupMinor, p.currency)}</td>)}</tr>
-            <tr><th scope="row">加购容量</th>{pair.map(p => <td key={p.id}>{formatGB(p.topupBytes)}</td>)}</tr>
+            <tr><th scope="row">加购容量</th>{pair.map(p => <td key={p.id}>{formatGB(p.topupBytes)}
+              {!!p.periods?.length && <div className="subtext text-xs">仅当期有效</div>}</td>)}</tr>
             <tr><th scope="row">交付方式</th>{pair.map(p => <td key={p.id}>{deliveryName(p)}</td>)}</tr>
             <tr><th scope="row">套餐线路</th>{pair.map(p => <td key={p.id}><LineNames plan={p}/></td>)}</tr>
           </tbody>

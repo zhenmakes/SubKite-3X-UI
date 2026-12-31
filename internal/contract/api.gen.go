@@ -11,6 +11,7 @@ import (
 
 	"github.com/go-chi/chi/v5"
 	"github.com/oapi-codegen/runtime"
+	"subkite.local/subscriptions/internal/billing"
 )
 
 // Defines values for CheckoutMethod.
@@ -226,15 +227,24 @@ type AdminPlan struct {
 	// AutoDelivery 新购使用指定的 3X-UI 主控自动交付，仅支持正式支付或管理员赠送
 	AutoDelivery *bool  `json:"autoDelivery,omitempty"`
 	Currency     string `json:"currency"`
-	Days         int    `json:"days"`
-	ID           string `json:"id"`
+
+	// Days 固定套餐有效天数，周期套餐为 0
+	Days int    `json:"days"`
+	ID   string `json:"id"`
 
 	// LineCodes 按显示顺序排列的线路代码。旧客户端省略时新套餐使用初始双线路，编辑保留既有选择。
-	LineCodes  LineCodes `json:"lineCodes"`
-	Lines      []string  `json:"lines"`
-	Name       string    `json:"name"`
-	PriceMinor string    `json:"priceMinor"`
-	QuotaBytes string    `json:"quotaBytes"`
+	LineCodes LineCodes `json:"lineCodes"`
+	Lines     []string  `json:"lines"`
+	Name      string    `json:"name"`
+
+	// Periods 同一月数仅可配置一次，每项价格为该周期总价，返回时按月数升序排列。省略或空数组为固定天数套餐，非空为每月重置流量的周期套餐。创建后不能互换这两种模式
+	Periods *BillingPeriods `json:"periods,omitempty"`
+
+	// PriceMinor 固定套餐售价或最短周期总价
+	PriceMinor string `json:"priceMinor"`
+
+	// QuotaBytes 固定套餐为整期额度，周期套餐为每月基础额度
+	QuotaBytes string `json:"quotaBytes"`
 
 	// Revision 再次编辑或下单时原样提交，防止价格变更后仍按旧信息操作
 	Revision string `json:"revision"`
@@ -358,6 +368,15 @@ type AuditSearchInput struct {
 	// Until RFC3339 结束时间，不包含
 	Until *string `json:"until,omitempty"`
 }
+
+// BillingMonths defines model for BillingMonths.
+type BillingMonths = int
+
+// BillingPeriod defines model for BillingPeriod.
+type BillingPeriod = billing.Period
+
+// BillingPeriods 同一月数仅可配置一次，每项价格为该周期总价，返回时按月数升序排列。省略或空数组为固定天数套餐，非空为每月重置流量的周期套餐。创建后不能互换这两种模式
+type BillingPeriods = []BillingPeriod
 
 // BrowserSession defines model for BrowserSession.
 type BrowserSession struct {
@@ -539,6 +558,10 @@ type Order struct {
 	// LegacyPayment 旧版模拟支付记录，不计收入
 	LegacyPayment *bool  `json:"legacyPayment,omitempty"`
 	Lines         []Line `json:"lines"`
+
+	// MonthlyQuotaBytes 仅周期新购和续费提供，按下单时快照保留的每月基础额度
+	MonthlyQuotaBytes *string        `json:"monthlyQuotaBytes,omitempty"`
+	Months            *BillingMonths `json:"months,omitempty"`
 
 	// OwnerID 仅管理员订单列表提供的接收用户编号
 	OwnerID   *string `json:"ownerId,omitempty"`
@@ -768,14 +791,23 @@ type PaymentReviewPage struct {
 // Plan defines model for Plan.
 type Plan struct {
 	// AutoDelivery 新购使用指定的 3X-UI 主控自动交付，仅支持正式支付或管理员赠送
-	AutoDelivery *bool    `json:"autoDelivery,omitempty"`
-	Currency     string   `json:"currency"`
-	Days         int      `json:"days"`
-	ID           string   `json:"id"`
-	Lines        []string `json:"lines"`
-	Name         string   `json:"name"`
-	PriceMinor   string   `json:"priceMinor"`
-	QuotaBytes   string   `json:"quotaBytes"`
+	AutoDelivery *bool  `json:"autoDelivery,omitempty"`
+	Currency     string `json:"currency"`
+
+	// Days 固定套餐有效天数，周期套餐为 0
+	Days  int      `json:"days"`
+	ID    string   `json:"id"`
+	Lines []string `json:"lines"`
+	Name  string   `json:"name"`
+
+	// Periods 同一月数仅可配置一次，每项价格为该周期总价，返回时按月数升序排列。省略或空数组为固定天数套餐，非空为每月重置流量的周期套餐。创建后不能互换这两种模式
+	Periods *BillingPeriods `json:"periods,omitempty"`
+
+	// PriceMinor 固定套餐售价或最短周期总价
+	PriceMinor string `json:"priceMinor"`
+
+	// QuotaBytes 固定套餐为整期额度，周期套餐为每月基础额度
+	QuotaBytes string `json:"quotaBytes"`
 
 	// Revision 再次编辑或下单时原样提交，防止价格变更后仍按旧信息操作
 	Revision string `json:"revision"`
@@ -793,13 +825,18 @@ type PlanInput struct {
 
 	// AutoDelivery 新建时默认关闭，编辑自动交付套餐时须显式指定是否保留自动交付
 	AutoDelivery *bool `json:"autoDelivery,omitempty"`
-	Days         int   `json:"days"`
+
+	// Days 固定套餐填 1 至 3660 天，周期套餐填 0
+	Days int `json:"days"`
 
 	// LineCodes 按显示顺序排列的线路代码。旧客户端省略时新套餐使用初始双线路，编辑保留既有选择。
 	LineCodes *LineCodes `json:"lineCodes,omitempty"`
 	Name      string     `json:"name"`
 
-	// PriceMinor 正整数，单位为人民币分
+	// Periods 同一月数仅可配置一次，每项价格为该周期总价，返回时按月数升序排列。省略或空数组为固定天数套餐，非空为每月重置流量的周期套餐。创建后不能互换这两种模式
+	Periods *BillingPeriods `json:"periods,omitempty"`
+
+	// PriceMinor 固定套餐售价。周期套餐填最短周期总价，服务端以 periods 为准
 	PriceMinor PriceMinor `json:"priceMinor"`
 
 	// QuotaBytes 1 至 1048576 GiB，按整 GiB 对应的字节数传输
@@ -819,13 +856,18 @@ type PlanUpdate struct {
 
 	// AutoDelivery 新建时默认关闭，编辑自动交付套餐时须显式指定是否保留自动交付
 	AutoDelivery *bool `json:"autoDelivery,omitempty"`
-	Days         int   `json:"days"`
+
+	// Days 固定套餐填 1 至 3660 天，周期套餐填 0
+	Days int `json:"days"`
 
 	// LineCodes 按显示顺序排列的线路代码。旧客户端省略时新套餐使用初始双线路，编辑保留既有选择。
 	LineCodes *LineCodes `json:"lineCodes,omitempty"`
 	Name      string     `json:"name"`
 
-	// PriceMinor 正整数，单位为人民币分
+	// Periods 同一月数仅可配置一次，每项价格为该周期总价，返回时按月数升序排列。省略或空数组为固定天数套餐，非空为每月重置流量的周期套餐。创建后不能互换这两种模式
+	Periods *BillingPeriods `json:"periods,omitempty"`
+
+	// PriceMinor 固定套餐售价。周期套餐填最短周期总价，服务端以 periods 为准
 	PriceMinor PriceMinor `json:"priceMinor"`
 
 	// QuotaBytes 1 至 1048576 GiB，按整 GiB 对应的字节数传输
@@ -845,8 +887,11 @@ type PriceMinor = string
 
 // Purchase defines model for Purchase.
 type Purchase struct {
-	Kind   string `json:"kind"`
-	PlanID string `json:"planId"`
+	Kind string `json:"kind"`
+
+	// Months 周期套餐新购和续费必须选择其已配置的月数，固定套餐和加量订单省略
+	Months *BillingMonths `json:"months,omitempty"`
+	PlanID string         `json:"planId"`
 
 	// PlanRevision 提交用户确认时的套餐版本，旧版客户端可省略
 	PlanRevision *string `json:"planRevision,omitempty"`
@@ -1006,25 +1051,37 @@ type Subscription struct {
 
 	// LinkRevision 下载链接版本，签发时递增，撤销后保留，与权益版本无关
 	LinkRevision string `json:"linkRevision"`
-	PlanID       string `json:"planId"`
-	PlanName     string `json:"planName"`
-	Status       string `json:"status"`
-	TotalBytes   string `json:"totalBytes"`
-	UpdatedAt    string `json:"updatedAt"`
+
+	// MonthlyQuotaBytes 仅周期套餐提供，每月基础额度，不含加量
+	MonthlyQuotaBytes *string `json:"monthlyQuotaBytes,omitempty"`
+
+	// NextResetAt 周期套餐下一次流量重置时间（RFC3339），无后续重置时省略
+	NextResetAt *string `json:"nextResetAt,omitempty"`
+	PlanID      string  `json:"planId"`
+	PlanName    string  `json:"planName"`
+	Status      string  `json:"status"`
+
+	// TotalBytes 本期总额度，含本期加量
+	TotalBytes string `json:"totalBytes"`
+	UpdatedAt  string `json:"updatedAt"`
 
 	// UsageAt 最近一次可信用量的采集时间，未采集时为空
 	UsageAt string `json:"usageAt"`
 
 	// UsageCheckedAt 最近一次核对的样本时间，包含回退的异常样本
-	UsageCheckedAt string         `json:"usageCheckedAt"`
-	UsageCounters  []UsageCounter `json:"usageCounters"`
+	UsageCheckedAt string `json:"usageCheckedAt"`
+
+	// UsageCounters 线路原始累计计数，不随月度额度重置
+	UsageCounters []UsageCounter `json:"usageCounters"`
 
 	// UsageReview 最近一次计数出现回退，仍保留前一次可信值
 	UsageReview bool `json:"usageReview"`
 
 	// UsageStale 最近一次可信用量已超过 24 小时
-	UsageStale bool   `json:"usageStale"`
-	UsedBytes  string `json:"usedBytes"`
+	UsageStale bool `json:"usageStale"`
+
+	// UsedBytes 本期已用流量
+	UsedBytes string `json:"usedBytes"`
 
 	// Version 当前权益目标版本
 	Version int `json:"version"`

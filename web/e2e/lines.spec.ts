@@ -283,3 +283,51 @@ test('购买展示当前套餐线路，续费和加购展示原订阅线路，�
     await page.keyboard.press('Escape')
   }
 })
+
+test('周期套餐独立定价，编辑锁定计费模式且上下架保留原价', async ({page}) => {
+  await mockSite(page)
+  await page.addInitScript(() => localStorage.setItem('subkite.theme', 'light'))
+  const drafts: AdminPlan[] = []
+  await page.route('**/api/admin/lines', route => route.fulfill({json: [line]}))
+  await page.route('**/api/admin/plans**', route => {
+    const request = route.request()
+    if (request.method() === 'GET') return route.fulfill({json: drafts.slice(-1)})
+    drafts.push({...plan, ...request.postDataJSON()})
+    return route.fulfill({json: drafts.at(-1)})
+  })
+  await page.goto(adminURL + '/admin')
+  const button = (name: string) => page.getByRole('button', {name, exact: true})
+  await goToAdminView(page, '套餐管理')
+  await button('新建套餐').click()
+  const dialog = page.getByRole('dialog')
+  const mode = dialog.getByRole('combobox', {name: '计费模式'})
+  const field = (name: string) => dialog.getByRole('textbox', {name: new RegExp('^' + name)})
+  await mode.selectOption('monthly')
+  await expect(field('有效期')).toHaveCount(0)
+  for (const [name, value] of [['套餐名称', '按月重置套餐'], ['每月流量', '60'], ['加购价格', '5'],
+    ['加购流量', '10'], ['操作原因', '录入多周期价格']]) await field(name).fill(value)
+  await button('创建套餐').click()
+  await expect(dialog.getByRole('alert')).toHaveText('请至少选择一个计费周期')
+  for (const [name, price] of [['年付', '280'], ['季付', '79.05']]) {
+    await dialog.getByRole('checkbox', {name, exact: true}).press('Space')
+    await field(name + '总价').fill(price)
+  }
+  await layout(page, [320, 390, 1440])
+  await button('创建套餐').click()
+  await expect(dialog).toBeHidden()
+  const periods = [{months: 3, priceMinor: '7905'}, {months: 12, priceMinor: '28000'}]
+  expect(drafts[0]).toMatchObject({periods, priceMinor: '7905', days: 0, quotaBytes: '64424509440'})
+  await button('编辑').click()
+  await expect(mode).toBeDisabled()
+  await expect(mode).toHaveValue('monthly')
+  await expect(field('季付总价')).toHaveValue('79.05')
+  await field('操作原因').fill('调整年付价格')
+  await field('年付总价').fill('278.88')
+  await button('保存修改').click()
+  await expect(dialog).toBeHidden()
+  await button('上架').click()
+  await field('操作原因').fill('测试上架')
+  await button('确认上架套餐').click()
+  await expect(button('下架')).toBeVisible()
+  expect(drafts[2].periods).toEqual([periods[0], {months: 12, priceMinor: '27888'}])
+})

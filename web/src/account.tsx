@@ -46,7 +46,7 @@ function UsageCard({sub, plan, unavailable, paused}: {sub: Subscription; paused:
       <section aria-label="流量和有效期">
         <dl className="quota">
           <div>
-            <dt>剩余流量</dt>
+            <dt>{sub.monthlyQuotaBytes && '本期'}剩余流量</dt>
             <dd className="number">{remaining}</dd>
           </div>
           <div className="expiry">
@@ -58,6 +58,11 @@ function UsageCard({sub, plan, unavailable, paused}: {sub: Subscription; paused:
           <div style={{width: `${percent}%`}}/>
         </div>
         <div className="meter-labels"><span>已用 {formatGB(sub.usedBytes)} · {percent}%</span><span>共 {formatGB(sub.totalBytes)}</span></div>
+        {sub.monthlyQuotaBytes && <p className="usage-sampled">
+          每月 {formatGB(sub.monthlyQuotaBytes)} · {sub.nextResetAt
+            ? <>下次重置 <time dateTime={sub.nextResetAt}>{dateTime(sub.nextResetAt)}</time></>
+            : sub.status === 'expired' ? '已到期' : '到期前不再重置'}
+        </p>}
         <p className="usage-sampled">{sub.usageAt ? <>可信采集时间 <time dateTime={sub.usageAt}>{dateTime(sub.usageAt)}</time></>
           : sub.xuiDelivery ? '主控汇总用量尚未采集' : '模拟用量尚未采集'}</p>
       </section>
@@ -78,7 +83,8 @@ function UsageCard({sub, plan, unavailable, paused}: {sub: Subscription; paused:
     {sub.usageStale && <Notice warn>可信用量已超过 24 小时未更新，请留意后续采集结果。</Notice>}
     {sub.status === 'paused' && <Notice warn>订阅已暂停，暂停期间有效期继续计算。请联系管理员确认状态。</Notice>}
     {unavailable && canExtend(sub.status) && <Notice>该套餐已下架或暂不可用，目前无法续费或加购流量。</Notice>}
-    {sub.status === 'exhausted' && !paused && !waitingForPanel(sub) && plan && <Notice warn>流量已用尽。有效期内可加购流量或续费。</Notice>}
+    {sub.status === 'exhausted' && !paused && !waitingForPanel(sub) && plan && <Notice warn>{sub.monthlyQuotaBytes
+      ? '本期流量已用尽。有效期内可加购流量，续费不会提前重置。' : '流量已用尽。有效期内可加购流量或续费。'}</Notice>}
     <footer>
       <div className="actions">
         <small className="subtext">更新于 {dateTime(sub.updatedAt)}</small>

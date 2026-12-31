@@ -131,7 +131,8 @@ func (s *Service) ensurePanelClient(ctx context.Context, d delivery, a Deliver, 
 	if err != nil || !slices.Equal(endpoints, selected) {
 		return false, nil
 	}
-	t.Enabled = d.sub.ExpiresAt.Valid
+	t.Enabled = d.sub.ExpiresAt.Valid && d.sub.UsedBytes < d.sub.QuotaBytes
+	t.UpdateDisabled = d.sub.ExpiresAt.Valid && !t.Enabled
 	var got xui.ClientState
 	err = s.xui.connections.WithConnection(ctx, s.xui.id, func(base, token string) error {
 		var e error

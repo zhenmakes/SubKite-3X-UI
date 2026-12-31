@@ -7,6 +7,7 @@
 package demopanel
 
 import (
+	"database/sql"
 	"testing"
 	"time"
 
@@ -41,6 +42,16 @@ func TestBindingReadbackAndStaleWrites(t *testing.T) {
 		increased.Quota += 50
 		require.NoError(t, p.Ensure(ctx, increased))
 		require.ErrorIs(t, p.Ensure(ctx, active), commerce.ErrConflict)
+		check(map[string]bool{"LAB_1": true}, increased)
+		changeQuota := func(targets []commerce.Target) error {
+			return pool.InTx(ctx, func(tx *sql.Tx) error {
+				return p.ResetQuota(ctx, tx, targets, 95)
+			})
+		}
+		require.ErrorIs(t, changeQuota([]commerce.Target{active}), commerce.ErrConflict)
+		require.NoError(t, changeQuota([]commerce.Target{increased}))
+		require.ErrorIs(t, changeQuota([]commerce.Target{increased}), commerce.ErrConflict)
+		increased.Quota = 95
 		check(map[string]bool{"LAB_1": true}, increased)
 		for _, change := range []func(*commerce.Target){
 			func(v *commerce.Target) { v.Quota++ },

@@ -107,12 +107,10 @@ func run(ctx context.Context, args []string) error {
 		if err = orders.Start(context.Background()); err != nil {
 			return err
 		}
-		if cfg.XUITestPanelID != "" || cfg.XUIDeliveryPanelID != "" {
-			syncCtx, cancel := context.WithCancel(ctx)
-			done := make(chan struct{})
-			go func() { defer close(done); orders.RunClientSync(syncCtx) }()
-			defer func() { cancel(); <-done }()
-		}
+		syncCtx, cancelSync := context.WithCancel(ctx)
+		done := make(chan struct{})
+		go func() { defer close(done); orders.RunMaintenance(syncCtx) }()
+		defer func() { cancelSync(); <-done }()
 		defer func() {
 			timeout, cancel := context.WithTimeout(context.Background(), 12*time.Second)
 			defer cancel()

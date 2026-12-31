@@ -50,6 +50,7 @@ type Order struct {
 	GrantedAt      sql.NullTime
 	AutoDelivery   bool
 	AutoPanelID    string
+	Months         int32
 }
 
 type Plan struct {
@@ -64,6 +65,7 @@ type Plan struct {
 	Active       bool
 	Revision     int32
 	AutoDelivery bool
+	Periods      string
 }
 
 type SiteSetting struct {
@@ -83,27 +85,33 @@ type SiteSetting struct {
 }
 
 type Subscription struct {
-	ID               string
-	OwnerID          string
-	PlanID           string
-	PlanName         string
-	QuotaBytes       int64
-	UsedBytes        int64
-	ExpiresAt        sql.NullTime
-	Version          int32
-	DeliveredVersion int32
-	Paused           bool
-	LinkHash         []byte
-	Jp               string
-	Us               string
-	UpdatedAt        sql.NullTime
-	LineSnapshot     string
-	UsageSnapshot    string
-	UsageAt          sql.NullTime
-	UsageCheckedAt   sql.NullTime
-	UsageReview      bool
-	LinkRevision     int64
-	XuiDelivery      bool
-	XuiSyncPending   bool
-	AutoDelivery     bool
+	ID                 string
+	OwnerID            string
+	PlanID             string
+	PlanName           string
+	QuotaBytes         int64
+	UsedBytes          int64
+	ExpiresAt          sql.NullTime
+	Version            int32
+	DeliveredVersion   int32
+	Paused             bool
+	LinkHash           []byte
+	Jp                 string
+	Us                 string
+	UpdatedAt          sql.NullTime
+	LineSnapshot       string
+	UsageSnapshot      string
+	UsageAt            sql.NullTime
+	UsageCheckedAt     sql.NullTime
+	UsageReview        bool
+	LinkRevision       int64
+	XuiDelivery        bool
+	XuiSyncPending     bool
+	AutoDelivery       bool
+	MonthlyQuotaBytes  int64
+	CycleBaseBytes     int64
+	TermMonths         int32
+	CycleAnchorAt      sql.NullTime
+	NextResetAt        sql.NullTime
+	ResetPreviousQuota int64
 }

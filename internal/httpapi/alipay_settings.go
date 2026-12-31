@@ -8,7 +8,6 @@ package httpapi
 
 import (
 	"database/sql"
-	"encoding/json"
 	"errors"
 	"net/http"
 
@@ -18,14 +17,7 @@ import (
 
 // Payment flags and credentials must be unambiguous. Only omission permits
 // compatibility defaults or retaining the selected environment's credentials.
-type paymentField[T bool | string] struct{ value *T }
-
-func (field *paymentField[T]) UnmarshalJSON(data []byte) error {
-	if field.value != nil || json.Unmarshal(data, &field.value) != nil || field.value == nil {
-		return errors.New("invalid or duplicate payment setting")
-	}
-	return nil
-}
+type paymentField[T bool | string] = requestField[T]
 
 func paymentAuditReason(why string, sandbox *bool, enabled bool) string {
 	if sandbox == nil {

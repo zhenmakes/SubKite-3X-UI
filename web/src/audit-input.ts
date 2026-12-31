@@ -26,7 +26,7 @@ export const actionNames: Record<string, string> = {
   'user.support_granted': '授予客服权限', 'user.support_revoked': '撤销客服权限',
   'plan.created': '新建套餐', 'plan.updated': '修改套餐', 'plan.published': '上架套餐', 'plan.unpublished': '下架套餐',
   'subscription.pause': '暂停订阅', 'subscription.resume': '恢复订阅', 'subscription.link_issued': '签发订阅链接',
-  'subscription.link_revoked': '撤销订阅链接',
+  'subscription.link_revoked': '撤销订阅链接', 'subscription.quota_reset': '按月重置流量',
   'delivery.partial': statusText.partial, 'delivery.failed': '交付失败', 'delivery.delivered': '完成交付', 'delivery.retry': '重新交付',
   'order.created': '创建订单', 'order.cancelled': '取消订单', 'payment.review': '收款待核对', 'payment.applied': '付款入账',
 }

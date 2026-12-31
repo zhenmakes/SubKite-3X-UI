@@ -8,6 +8,7 @@ import { useRef } from 'react'
 import { History, RefreshCw } from 'lucide-react'
 import { refresh, useOrderEvents, type Order, type User } from './api/client'
 import { dateTime, deliveryName, money, orderSource } from './domain'
+import { orderTerms } from './billing'
 import { Button, Details, Failure, Modal, Status } from './ui'
 import './order-timeline.css'
 
@@ -88,6 +89,7 @@ export function AdminProgress({user, order, close}: {user: User; order: Order; c
       ['订单状态', <Status value={order.status}/>],
       ...(order.ownerId ? [['用户编号', order.ownerId] as [string, string]] : []),
       ['交付方式', deliveryName(order)],
+      ...orderTerms(order),
       ...(orderSource(order) ? [['订单类型', orderSource(order)] as [string, string]] : []),
       ['订单原价', money(order.amountMinor, order.currency)],
     ]}/>

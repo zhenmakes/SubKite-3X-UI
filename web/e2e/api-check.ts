@@ -8,7 +8,7 @@ import type { APIResponse } from '@playwright/test'
 
 export type SessionCheck = '首次查询会话' | '改密失败后查询会话' | '改密成功后查询会话'
 type Operation = SessionCheck | '注册用户' | '登录管理员' | '注册客服' | '登录客服' | '登录其他设备'
-  | '检查登录状态' | '检查管理权限' | '创建订单' | '赠送权益' | '查询订阅' | '创建工单'
+  | '检查登录状态' | '检查管理权限' | '创建订单' | '赠送权益' | '查询订阅' | '创建工单' | '创建周期套餐' | '下架周期套餐'
 
 const codes = new Set([
   'invalid', 'unauthorized', 'forbidden', 'rate_limit', 'account_exists', 'registration_closed',

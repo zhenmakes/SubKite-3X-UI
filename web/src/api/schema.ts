@@ -1415,12 +1415,23 @@ export interface components {
             lineCodes: components["schemas"]["LineCodes"];
             active: boolean;
         };
+        /** @enum {integer} */
+        BillingMonths: 1 | 3 | 6 | 12;
+        BillingPeriod: {
+            months: components["schemas"]["BillingMonths"];
+            priceMinor: components["schemas"]["PriceMinor"];
+        };
+        /** @description 同一月数仅可配置一次，每项价格为该周期总价，返回时按月数升序排列。省略或空数组为固定天数套餐，非空为每月重置流量的周期套餐。创建后不能互换这两种模式 */
+        BillingPeriods: components["schemas"]["BillingPeriod"][];
         PlanInput: {
             /** @description 新建时默认关闭，编辑自动交付套餐时须显式指定是否保留自动交付 */
             autoDelivery?: boolean;
             lineCodes?: components["schemas"]["LineCodes"];
             name: string;
+            /** @description 固定套餐填 1 至 3660 天，周期套餐填 0 */
             days: number;
+            periods?: components["schemas"]["BillingPeriods"];
+            /** @description 固定套餐售价。周期套餐填最短周期总价，服务端以 periods 为准 */
             priceMinor: components["schemas"]["PriceMinor"];
             quotaBytes: components["schemas"]["QuotaBytes"];
             topupMinor: components["schemas"]["PriceMinor"];
@@ -1466,9 +1477,13 @@ export interface components {
             /** @description 再次编辑或下单时原样提交，防止价格变更后仍按旧信息操作 */
             revision: string;
             name: string;
+            /** @description 固定套餐售价或最短周期总价 */
             priceMinor: string;
             currency: string;
+            /** @description 固定套餐有效天数，周期套餐为 0 */
             days: number;
+            periods?: components["schemas"]["BillingPeriods"];
+            /** @description 固定套餐为整期额度，周期套餐为每月基础额度 */
             quotaBytes: string;
             /** @description 一份流量包新增的字节数 */
             topupBytes: string;
@@ -1676,6 +1691,9 @@ export interface components {
             nextBefore: string;
         };
         Order: {
+            months?: components["schemas"]["BillingMonths"];
+            /** @description 仅周期新购和续费提供，按下单时快照保留的每月基础额度 */
+            monthlyQuotaBytes?: string;
             /** @description 使用 3X-UI 主控交付，含管理员批准的测试交付 */
             xuiDelivery?: boolean;
             /** @description 下单时已确定为主控自动交付，仅支持正式支付或管理员赠送 */
@@ -1717,6 +1735,10 @@ export interface components {
             lines: components["schemas"]["Line"][];
         };
         Subscription: {
+            /** @description 仅周期套餐提供，每月基础额度，不含加量 */
+            monthlyQuotaBytes?: string;
+            /** @description 周期套餐下一次流量重置时间（RFC3339），无后续重置时省略 */
+            nextResetAt?: string;
             /** @description 已绑定 3X-UI 客户端，共用累计流量 */
             xuiDelivery?: boolean;
             /** @description 使用主控自动交付，续费和加购沿用原订阅绑定 */
@@ -1727,7 +1749,9 @@ export interface components {
             planId: string;
             planName: string;
             status: string;
+            /** @description 本期总额度，含本期加量 */
             totalBytes: string;
+            /** @description 本期已用流量 */
             usedBytes: string;
             /** @description 最近一次可信用量的采集时间，未采集时为空 */
             usageAt: string;
@@ -1737,6 +1761,7 @@ export interface components {
             usageReview: boolean;
             /** @description 最近一次可信用量已超过 24 小时 */
             usageStale: boolean;
+            /** @description 线路原始累计计数，不随月度额度重置 */
             usageCounters: components["schemas"]["UsageCounter"][];
             expiresAt: string;
             updatedAt: string;
@@ -1749,6 +1774,8 @@ export interface components {
             lines: components["schemas"]["Line"][];
         };
         Purchase: {
+            /** @description 周期套餐新购和续费必须选择其已配置的月数，固定套餐和加量订单省略 */
+            months?: components["schemas"]["BillingMonths"];
             planId: string;
             /** @description 提交用户确认时的套餐版本，旧版客户端可省略 */
             planRevision?: string;

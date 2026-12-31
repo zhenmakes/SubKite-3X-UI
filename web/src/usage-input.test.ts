@@ -48,6 +48,13 @@ describe('模拟采集', () => {
     expect(previewUsage(subscription, ['9223372036854775700', '10']).error).toBeTruthy()
   })
 
+  it('月度额度重置后继续使用上期累计读数计算增量，仍拒绝回退', () => {
+    const reset = {...subscription, usedBytes: '0', monthlyQuotaBytes: subscription.totalBytes}
+    expect(previewUsage(reset, ['91', '19'])).toMatchObject({delta: '10', projected: '10', regressions: []})
+    expect(previewUsage(reset, ['89', '19'])).toMatchObject({delta: '0', projected: '0', regressions: ['A']})
+    expect(previewUsage({...reset, monthlyQuotaBytes: undefined}, ['91', '19']).error).toBeTruthy()
+  })
+
   it('仅已交付且有效或流量耗尽的订阅允许采集', () => {
     expect(canReportUsage(subscription)).toBe(true)
     expect(canReportUsage({...subscription, status: 'exhausted'})).toBe(true)

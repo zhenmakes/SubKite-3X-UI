@@ -57,6 +57,33 @@ func (p Panel) Ensure(ctx context.Context, t commerce.Target) error {
 	return nil
 }
 
+// ResetQuota preserves the version and expiry. A partial or stale set of
+// local bindings must roll back together with the monthly rollover.
+func (p Panel) ResetQuota(ctx context.Context, tx *sql.Tx, targets []commerce.Target, quota int64) error {
+	if len(targets) == 0 {
+		return commerce.ErrConflict
+	}
+	var count int
+	if err := tx.QueryRowContext(ctx, "SELECT count(*) FROM demo_bindings WHERE subscriber=$1", targets[0].Subscriber).Scan(&count); err != nil {
+		return err
+	}
+	if count != len(targets) {
+		return commerce.ErrConflict
+	}
+	for _, t := range targets {
+		res, err := tx.ExecContext(ctx, `UPDATE demo_bindings SET quota_bytes=$1
+			WHERE subscriber=$2 AND line=$3 AND version=$4 AND quota_bytes=$5 AND expires_at=$6`,
+			quota, t.Subscriber, t.Line, t.Version, t.Quota, t.Expires.UTC())
+		if err != nil {
+			return err
+		}
+		if n, err := res.RowsAffected(); err != nil || n != 1 {
+			return commerce.ErrConflict
+		}
+	}
+	return nil
+}
+
 // Check reads the subscription's bindings in a single query. Unknown line
 // codes are included as mismatches so a caller can verify the exact set.
 func (p Panel) Check(ctx context.Context, targets []commerce.Target) (map[string]bool, error) {

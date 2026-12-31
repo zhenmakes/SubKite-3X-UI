@@ -24,6 +24,8 @@ import (
 // A zero expiry means a disabled, pre-provisioned line.
 type Panel interface {
 	Ensure(context.Context, Target) error
+	// ResetQuota replaces the exact local bindings in the subscription transaction.
+	ResetQuota(context.Context, *sql.Tx, []Target, int64) error
 	// Check reports every bound code for one subscription and whether
 	// its current binding matches the requested target exactly.
 	Check(context.Context, []Target) (map[string]bool, error)
@@ -195,7 +197,15 @@ func (s *Service) runDelivery(ctx context.Context, a Deliver, d delivery, items 
 			if e != nil {
 				return e
 			}
-			expiry := time.Now().UTC().AddDate(0, 0, int(d.order.Days)).Truncate(time.Microsecond)
+			start := time.Now().UTC().Truncate(time.Microsecond)
+			expiry := start.AddDate(0, 0, int(d.order.Days))
+			if d.order.Months > 0 {
+				expiry = monthBoundary(start, int(d.order.Months))
+				next := monthBoundary(start, 1)
+				if _, e = tx.ExecContext(ctx, "UPDATE subscriptions SET cycle_anchor_at=$2,next_reset_at=$3 WHERE id=$1", d.sub.ID, start, next); e != nil {
+					return e
+				}
+			}
 			d.sub.ExpiresAt = sql.NullTime{Time: expiry, Valid: true}
 			if _, e = tx.ExecContext(ctx, "UPDATE entitlements SET expires_at=$2 WHERE order_id=$1", a.Order, expiry); e != nil {
 				return e
@@ -313,7 +323,7 @@ func (s *Service) Pause(ctx context.Context, actor, id, reason string, paused bo
 			if !s.samePanel(sub.LineSnapshot, sub.AutoDelivery) {
 				return ErrDisabled
 			}
-			if e = requestSync(ctx, tx, id); e != nil {
+			if e = requestSync(ctx, tx, id, true); e != nil {
 				return e
 			}
 			sub.XuiSyncPending = true
