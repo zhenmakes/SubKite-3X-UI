@@ -2,7 +2,7 @@
 
 [项目首页](../README.md) · [Compose 配置](../compose.yaml) · [环境变量示例](../.env.example) · [开发与验证](../docs/07-本机开发与验证.md)
 
-> **已有部署请先阅读[升级说明](#升级已有部署)。** 当前版本仅供开发与评估。可选择管理员赠送或[支付宝沙箱](#支付宝沙箱)验证订单流程。仅管理员批准的[主控测试交付](#主控测试交付)会创建和修改真实客户端，请限定在获授权的隔离测试环境。
+> **已有部署请先阅读[升级说明](#升级已有部署)。** 当前版本仅供开发与评估。可选择管理员赠送、[支付宝沙箱](#支付宝沙箱)或 [Stripe 沙箱](#stripe-沙箱)验证订单流程。仅管理员批准的[主控测试交付](#主控测试交付)会创建和修改真实客户端，请限定在获授权的隔离测试环境。
 
 ## 全新安装
 
@@ -82,6 +82,35 @@ docker compose ps
 
 在售套餐使用的线路不能停用。先替换对应线路，或下架相关套餐。下架套餐可以保留原来引用的停用线路，再次上架前须重新启用、替换或移除这些线路。要移除线路，须先解除所有套餐引用，包括已下架套餐。操作原因会写入审计日志。
 
+## Stripe 沙箱
+
+[PayKoi 的 Stripe 适配器](https://github.com/zhenmakes/paykoi/blob/main/docs/stripe.md)使用托管收银台。SubKite 支持人民币订单的一次性测试付款，续费也要逐笔确认。暂不支持生产收款、自动续扣、自动退款或自定义收银台域名。无需额外容器。
+
+1. 在独立的 Stripe 沙箱中创建[受限测试密钥](https://docs.stripe.com/keys/restricted-api-keys)，授权创建和读取 Checkout Sessions。确认账户能接受人民币付款，金额符合所选支付方式的限额。请勿使用生产密钥。
+2. 确认 `WEB_URL` 与用户实际访问的站点根地址一致。进入管理端「支付渠道」→「Stripe 沙箱」，填写测试 API 密钥。只测跳转与主动查单时可以留空 Webhook 签名密钥。若要测试通知，请先完成下方配置。
+3. 打开「启用渠道」，填写操作原因并保存。密钥加密保存在当前业务库中，保存后不回显。不同环境分别配置。保存成功只代表本地设置生效，首次发起支付时才会调用 Stripe。
+4. 用普通测试账号**新建订单**，在订单详情选择 Stripe，在 `checkout.stripe.com` 托管页面使用 [Stripe 官方测试数据](https://docs.stripe.com/testing)完成付款。返回订单页后核对付款状态，必要时主动查单。同一笔订单两次查单需间隔至少 5 秒。
+5. 核对用户订阅与订单时间线。浏览器回跳仅用于触发查单，由服务端核对付款状态、订单、金额及币种。延迟付款需等到账后再交付。已取消或过期订单收到有效付款时，进入「付款核对」。沙箱流水不计入实收，仅交付本地测试样例。
+
+**有效期和重试**　[Stripe Checkout](https://docs.stripe.com/api/checkout/sessions/create#create_checkout_session-expires_at) 要求会话至少有效 30 分钟。启用后，符合条件的新订单有效期从 15 分钟延长到 60 分钟，首次创建会话需要至少剩余 31 分钟。原订单保留原期限。已有会话在有效期内可重新打开。发起支付后订单锁定渠道，不能改用支付宝或赠送。若创建会话时请求超时，请尽快用原订单重试。若仍未获得收银台地址且剩余时间已不足 31 分钟，请先核对原交易，确认未付款后再取消并重新下单。
+
+### 可选的 Stripe Webhook
+
+在 Stripe 测试环境创建[事件目标](https://docs.stripe.com/webhooks)，使用用户端的公网 HTTPS 地址加 `/api/payments/stripe/webhook`。转发时保留原始 POST 请求体和 `Stripe-Signature` 请求头。选择完整事件快照，API 版本与当前 SDK 对齐为 `2026-12-16.endive`，订阅以下事件。
+
+- `checkout.session.completed`
+- `checkout.session.async_payment_succeeded`
+- `checkout.session.async_payment_failed`
+- `checkout.session.expired`
+
+本地可通过 [Stripe CLI](https://docs.stripe.com/stripe-cli/use-cli) 转发，无需开放管理端。以下示例使用默认用户端口，请根据配置调整。
+
+```sh
+stripe listen --events checkout.session.completed,checkout.session.async_payment_succeeded,checkout.session.async_payment_failed,checkout.session.expired --forward-to http://localhost:8080/api/payments/stripe/webhook
+```
+
+将当前 CLI 输出或所选端点的签名密钥填到「Webhook 签名密钥」。两种来源的密钥不能混用。请在创建测试交易前保存设置。一次付款会绑定当时的配置版本，后来补填的签名密钥只适用于新交易。停用或更新配置后，旧交易仍按原版本验签和查单，不能再发起新支付。轮换前请处理在途订单，并保留历史配置及应用密钥。
+
 ## 支付宝沙箱
 
 人民币订单可选电脑网站支付、手机网站支付和扫码支付。三个入口共用一套 [PayKoi](https://github.com/zhenmakes/paykoi) 沙箱配置，默认关闭，无需额外容器。不同演示库各自保存配置，在一个环境启用即可开始测试。请使用隔离环境和测试账号，勿提交生产凭据。
@@ -139,7 +168,7 @@ docker compose ps
 | `ADMIN_URL` | `http://localhost:<ADMIN_PORT>` | 管理端浏览器访问的根地址，用于判断后台 Cookie 安全属性和首次安装的本机限制 |
 | `TZ` | `UTC` | 应用时区，使用 IANA 时区名称 |
 | `SETUP_TOKEN` | 空 | 管理端首次安装令牌。设置后即使本机网页安装也需填写，长度为 16 至 256 字节，不含空白字符 |
-| `APP_SECRET` | 自动生成 | 用于签名和保护 SMTP 密码、面板凭据及测试客户端身份的应用密钥。留空时随机生成并保存在业务库中，后续启动复用。手动指定时使用 64 个十六进制字符 |
+| `APP_SECRET` | 自动生成 | 用于签名和保护支付密钥、SMTP 密码、面板凭据及测试客户端身份的应用密钥。留空时随机生成并保存在业务库中，后续启动复用。手动指定时使用 64 个十六进制字符 |
 | `SUBKITE_XUI_TEST_PANEL_ID` | 空 | [主控测试交付](#主控测试交付)使用的唯一面板 UUID。由后台「复制面板 ID」取得，留空关闭 |
 | `DB_DRIVER` | `sqlite` | 数据库引擎，可选 `sqlite` 或 `postgres` |
 | `SQLITE_PATH` | `/data/subkite.db` | 容器内数据库路径，保存在 `/data` 持久卷下 |
@@ -232,6 +261,8 @@ SQLite 迁移 `00017` 和 PostgreSQL 迁移 `00018` 新增交付标记、同步�
 旧版的 `SUBKITE_DB_PASSWORD` 和 `SUBKITE_PAYMENT_KEY` 仍可使用，分别对应 `DB_PASSWORD`、`APP_SECRET`。更名时沿用原值。若旧版使用自定义站点地址，请将该地址保留为 `WEB_URL`。若通过命令行指定项目名，例如 `docker compose -p subkite-sqlite ps`，后续所有操作应使用同一项目名。
 
 ### 订单与支付记录升级
+
+Stripe 沙箱使用 PostgreSQL `00021` 或 SQLite `00020` 迁移，启动时自动执行。升级前请备份业务库和 `APP_SECRET`，同步更新应用与前端。新增表按版本保存加密的 Stripe 配置，并记录每笔支付的幂等键、会话编号与查单时间。已保存密钥或发起支付后，迁移将阻止直接降级。回滚时需恢复相应备份。
 
 支付宝沙箱功能使用 PostgreSQL `00020` 或 SQLite `00019` 迁移，启动时自动执行。升级前备份数据库和应用密钥，所有 API 和 Worker 一起升级。新表保存加密的配置版本、订单交易号和查单时间。保留历史密钥以处理旧订单，勿直接删除或覆盖。存在已保存的密钥或支付尝试时会阻止直接降级，需要恢复升级前的备份。
 

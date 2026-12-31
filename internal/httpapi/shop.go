@@ -61,7 +61,16 @@ func (a *API) respondOrder(w http.ResponseWriter, r *http.Request, o store.Order
 		return
 	}
 	attempted, err := a.q.AlipayAttempted(r.Context(), o.ID)
-	respond(w, orderDTO(o, attempted), err)
+	if err != nil {
+		fail(w, err)
+		return
+	}
+	out := orderDTO(o, attempted)
+	stripe, err := a.q.StripeAttempted(r.Context(), o.ID)
+	if stripe {
+		out.StripeAttempt = &stripe
+	}
+	respond(w, out, err)
 }
 func (a *API) ListPlans(w http.ResponseWriter, r *http.Request) {
 	plans, e := a.catalog(r.Context(), false)
@@ -83,6 +92,9 @@ func (a *API) listOrders(w http.ResponseWriter, r *http.Request, admin bool) {
 	for _, record := range records {
 		o := record.Order
 		row := orderDTO(o, record.AlipayAttempt)
+		if record.StripeAttempt {
+			row.StripeAttempt = new(true)
+		}
 		if admin && u.Role == "admin" {
 			row.OwnerID = &o.OwnerID
 			if row.Status == "pending" && o.Kind != "purchase" {

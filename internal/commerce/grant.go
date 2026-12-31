@@ -45,6 +45,9 @@ func (s *Service) Grant(ctx context.Context, actor, id, reason string, xuiDelive
 		// A signed checkout URL may still settle. Do not mix a gift and a
 		// payment on one order. Checkout also locks the order before issuing it.
 		attempted, e := q.AlipayAttempted(ctx, id)
+		if e == nil && !attempted {
+			attempted, e = q.StripeAttempted(ctx, id)
+		}
 		if e != nil {
 			return e
 		}

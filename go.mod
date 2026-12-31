@@ -14,7 +14,8 @@ require (
 	github.com/riverqueue/river/riverdriver/riverdatabasesql v0.51.3
 	github.com/riverqueue/river/riverdriver/riversqlite v0.51.3
 	github.com/stretchr/testify v1.12.1
-	github.com/zhenmakes/paykoi v0.0.0-20261231034954-5cd5d81abc2b
+	github.com/stripe/stripe-go/v87 v87.3.0
+	github.com/zhenmakes/paykoi v0.0.0-20261231082305-e4b12ba04f0c
 	go.yaml.in/yaml/v3 v3.0.6
 	golang.org/x/crypto v0.62.0
 	modernc.org/sqlite v1.62.0
@@ -34,6 +35,7 @@ require (
 	github.com/riverqueue/river/riverdriver/riverpgxv5 v0.51.3 // indirect
 	github.com/riverqueue/river/rivershared v0.51.3 // indirect
 	github.com/riverqueue/river/rivertype v0.51.3 // indirect
+	github.com/shopspring/decimal v1.6.0 // indirect
 	github.com/tidwall/gjson v1.20.0 // indirect
 	github.com/tidwall/match v1.2.0 // indirect
 	github.com/tidwall/pretty v1.2.1 // indirect

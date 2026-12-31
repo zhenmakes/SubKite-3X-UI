@@ -7,13 +7,13 @@
 import { useEffect, useRef, useState } from 'react'
 import { useMutation } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
-import { ArrowRight } from 'lucide-react'
+import { ArrowRight, ArrowUpRight, CreditCard } from 'lucide-react'
 import { CredentialFields } from './sign-in'
 import { useCredentials } from './credentials'
 import { allowedRole } from './entry'
 import { operations, PaymentCheckWait, query, refresh, setSession, useOrder, useSite, type Order, type Plan, type User } from './api/customer'
 import { dateTime, formatGB, kindText, money, orderSource } from './domain'
-import { sandboxActions, sandboxAmount, sandboxDestination, type CheckoutMethod, type ScanPayment } from './alipay'
+import { sandboxActions, sandboxName, sandboxDestination, type CheckoutMethod, type Gateway, type ScanPayment } from './checkout'
 import { PaymentOptions, ScanCheckout } from './alipay-checkout'
 import { reviewSummary } from './review-text'
 import { OrderTimeline } from './order-timeline'
@@ -24,10 +24,10 @@ export function Dialogs({user}: {user?: User | null}) {
   const current = useOverlay(s => s.overlay)
   if (!current) return null
   if (current.view === 'auth') return <Auth key={current.mode} {...current}/>
-  if (!user) return <Auth mode="login" resumeOrder={current.view === 'order' && current.fromAlipay}/>
+  if (!user) return <Auth mode="login" resumeOrder={current.view === 'order' && !!current.gateway}/>
   switch (current.view) {
     case 'confirm': return <Confirm {...current.intent}/>
-    case 'order': return <Checkout key={user.id + ':' + current.id} user={user} id={current.id} fromAlipay={current.fromAlipay}/>
+    case 'order': return <Checkout key={user.id + ':' + current.id} user={user} id={current.id} gateway={current.gateway}/>
   }
 }
 
@@ -70,7 +70,7 @@ function Confirm({kind, subscription, plan}: PurchaseIntent) {
   const {data: site} = useSite()
   const topup = kind === 'topup'
   const amount = topup ? plan.topupMinor : plan.priceMinor
-  const sandbox = site?.alipaySandbox && !subscription?.xuiDelivery && sandboxAmount(plan.currency, amount)
+  const sandbox = !subscription?.xuiDelivery && sandboxName(site, plan.currency, amount)
   const buy = useMutation({
     mutationFn: () => operations.buy({kind, requestId, planId: plan.id, planRevision: plan.revision, subscriptionId: subscription?.id}),
     onError: () => query.invalidateQueries({queryKey: ['plans']}),
@@ -84,7 +84,7 @@ function Confirm({kind, subscription, plan}: PurchaseIntent) {
     <Button className="w-full" onClick={hide}>知道了</Button>
   </Modal>
   return <Modal title="确认订单" description={sandbox
-    ? '提交后可使用支付宝沙箱测试支付。仅用于本地模拟交付，不涉及真实扣款。'
+    ? `提交后可使用${sandbox}测试支付。仅用于本地模拟交付，不涉及真实扣款。`
     : '暂未开放在线支付。提交订单不会扣款，也不会自动开通权益。'}
     busy={buy.isPending} close={hide}>
     <Details rows={[
@@ -119,10 +119,11 @@ const testHelp: Record<string, string> = {
   delivered: '测试交付已完成。可在「我的订阅」中获取真实客户端配置，仅限测试使用。',
 }
 
-function Checkout({user, id, fromAlipay}: {user: User; id: string; fromAlipay?: boolean}) {
+function Checkout({user, id, gateway}: {user: User; id: string; gateway?: Gateway}) {
   const {data: site} = useSite()
   const {data: order, error, refetch, dataUpdatedAt} = useOrder(user, id)
-  const {checkout, check, closing} = sandboxActions(order, site?.alipaySandbox, dataUpdatedAt)
+  const {checkout, stripe, check, closing, stripeClosing} = sandboxActions(order, site, dataUpdatedAt)
+  const returning = gateway === 'stripe' ? order?.stripeAttempt : gateway === 'alipay' && order?.alipayAttempt
   const [scan, setScan] = useState<ScanPayment | 'expired'>()
   const scanning = !!scan && scan !== 'expired'
   const request = useRef<AbortController | null>(null)
@@ -148,11 +149,12 @@ function Checkout({user, id, fromAlipay}: {user: User; id: string; fromAlipay?: 
       // Consume the redirect or QR here so neither enters the mutation cache.
       const result = await operations.checkout(id, operation, signal)
       const latest = query.getQueryData<Order>(orderKey)
-      if (signal.aborted || !current() || !latest || latest.status !== 'pending' || latest.reviewPending) return
+      if (signal.aborted || !current() || !latest || latest.status !== 'pending' || latest.reviewPending ||
+        latest.reviewReturned || (operation === 'stripe' ? latest.alipayAttempt : latest.stripeAttempt)) return
       const target = sandboxDestination(operation, result, latest.payBefore, Date.now())
       if (typeof target === 'string') {
         try { window.location.assign(target) }
-        catch { throw new Error('未能打开支付宝沙箱收银台，请重新尝试。') }
+        catch { throw new Error('未能打开沙箱收银台，请重新尝试。') }
       } else {
         setScan(target)
         void refetch()
@@ -172,12 +174,12 @@ function Checkout({user, id, fromAlipay}: {user: User; id: string; fromAlipay?: 
   const checked = useRef(false)
   const {mutate, isPending, variables} = action
   useEffect(() => {
-    if (fromAlipay && check && !checked.current) {
+    if (returning && check && !checked.current) {
       checked.current = true
       mutate('checkPayment')
     }
-  }, [fromAlipay, check, mutate])
-  if (scan && (error || order?.status !== 'pending' || !(check || checkout || closing))) setScan(undefined)
+  }, [returning, check, mutate])
+  if (scan && (error || order?.status !== 'pending' || order.stripeAttempt || !(check || checkout || closing))) setScan(undefined)
   if (scanning && order) return <Modal title="支付宝沙箱扫码支付"
     description="请使用支付宝沙箱客户端扫一扫，不涉及真实扣款。" close={hide}>
     <ScanCheckout order={order} payment={scan} checking={isPending} error={action.error}
@@ -188,8 +190,11 @@ function Checkout({user, id, fromAlipay}: {user: User; id: string; fromAlipay?: 
       }}/>
   </Modal>
   const pendingHelp = check && order?.status === 'pending' ? '若已付款，请先查询支付结果，避免重复支付。'
+    : stripe && checkout ? '请选择一个沙箱渠道。发起支付后，本单只能使用原渠道，不涉及真实扣款。'
+    : stripe ? '将跳转至 Stripe 托管收银台，请使用测试付款方式，不涉及真实扣款。'
     : checkout ? '请使用支付宝沙箱买家账号完成测试。沙箱不涉及真实扣款。'
-    : closing ? '距离截止不足 1 分钟，无法发起新的沙箱支付。' : ''
+    : closing ? '距离截止不足 1 分钟，无法发起新的沙箱支付。'
+    : stripeClosing ? '剩余时间不足 31 分钟，无法首次发起 Stripe 测试支付。' : ''
   return <Modal title="订单详情" description="查看订单信息与交付进度" close={hide} busy={action.isPending}>
     {error ? <Failure error={error} retry={refetch}/> : !order ? <Loader/> : <>
       <Details rows={[
@@ -204,8 +209,9 @@ function Checkout({user, id, fromAlipay}: {user: User; id: string; fromAlipay?: 
       {order.lines?.length > 0 && <LineStatus lines={order.lines}/>}
       <Notice warn={['review', 'failed'].includes(order.status)}>
         {order.legacyPayment && '此历史记录不涉及真实资金。'}
-        {order.alipayAttempt && '此沙箱订单不涉及真实资金。'}
+        {(order.alipayAttempt || order.stripeAttempt) && '此沙箱订单不涉及真实资金。'}
         {pendingHelp || (order.xuiDelivery && testHelp[order.status]) || orderHelp[order.status] || '请稍后刷新订单。'}
+        {checkout && stripeClosing && '首次使用 Stripe 至少需剩余 31 分钟。'}
         {check && '两次查单请间隔至少 5 秒。'}
       </Notice>
       {reviewSummary(order) && !['review', 'returned'].includes(order.status) &&
@@ -220,11 +226,15 @@ function Checkout({user, id, fromAlipay}: {user: User; id: string; fromAlipay?: 
         setScan(undefined)
         mutate(method)
       }}/>}
+      {stripe && <Button variant="outline" className="w-full mt-4" size="lg" disabled={isPending}
+        loading={isPending && variables === 'stripe'} onClick={() => mutate('stripe')}>
+        <CreditCard size={18} aria-hidden/>Stripe 测试支付 <ArrowUpRight size={16} aria-hidden/>
+      </Button>}
       <div className="actions mt-5">
         {order.status === 'pending' ? <>
           <Button disabled={isPending} loading={isPending && variables === 'cancel'}
             onClick={() => mutate('cancel')} variant="outline">取消订单</Button>
-          {!check && <Button className="flex-1" variant={checkout ? 'outline' : 'primary'} onClick={hide} disabled={isPending}>返回</Button>}
+          {!check && <Button className="flex-1" variant={checkout || stripe ? 'outline' : 'primary'} onClick={hide} disabled={isPending}>返回</Button>}
         </> : order.status === 'delivered' ?
           <Button asChild size="lg" className="w-full"><Link to="/subscriptions" onClick={() => { void refresh(); hide() }}>
             查看我的订阅 <ArrowRight size={17}/>

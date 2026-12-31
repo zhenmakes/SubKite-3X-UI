@@ -43,8 +43,8 @@ function ConfirmReview({item, close}: {item: PaymentReview; close: () => void}) 
       if (valid.success && !conflict && !action.isPending) action.mutate({action: next.action, reason: valid.data})
     }}>
       <Amounts item={item}/>
-      <Notice warn={returning}>{item.alipaySandbox
-        ? '支付宝沙箱测试不涉及真实资金。此操作仅更新核对记录，不会发起退款。'
+      <Notice warn={returning}>{item.alipaySandbox || item.stripeSandbox
+        ? '沙箱测试不涉及真实资金。此操作仅更新核对记录，不会发起退款。'
         : item.legacyPayment
         ? '这是历史模拟记录，不涉及实际资金。操作仅更新核对状态，不会发起退款。'
         : returning
@@ -76,6 +76,7 @@ function ReviewRow({item, choose}: {item: PaymentReview; choose: () => void}) {
       <h3>{category(item.code)}</h3><span>#{item.id}</span>
       {item.legacyPayment && <span>历史模拟记录</span>}
       {item.alipaySandbox && <span>支付宝沙箱</span>}
+      {item.stripeSandbox && <span>Stripe 沙箱</span>}
     </header>
     <p>{item.planName} <span className="mono">订单 {item.orderId}</span></p>
     <Amounts item={item}/>

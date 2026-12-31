@@ -26,7 +26,7 @@ func (a *API) CheckoutOrder(w http.ResponseWriter, r *http.Request, id contract.
 	method := contract.Desktop
 	query, err := url.ParseQuery(r.URL.RawQuery)
 	if err != nil || query.Has("method") && (len(query["method"]) != 1 || params.Method == nil || !params.Method.Valid()) {
-		problem(w, 400, "invalid_method", "请选择有效的支付宝支付方式")
+		problem(w, 400, "invalid_method", "请选择有效的支付方式")
 		return
 	}
 	if params.Method != nil {
@@ -35,7 +35,11 @@ func (a *API) CheckoutOrder(w http.ResponseWriter, r *http.Request, id contract.
 	target, err := a.orders.CheckoutWithMethod(r.Context(), id, viewer(r).ID, string(method))
 	switch {
 	case errors.Is(err, payments.ErrDisabled):
-		problem(w, 409, "checkout_disabled", "支付宝沙箱已停用，请刷新页面")
+		problem(w, 409, "checkout_disabled", "该测试渠道已停用，请刷新页面")
+	case errors.Is(err, commerce.ErrChannelBound):
+		problem(w, 409, "checkout_bound", "该订单已绑定其他支付渠道，请先核实原交易")
+	case errors.Is(err, commerce.ErrStripeWindow):
+		problem(w, 409, "stripe_expiring", "首次打开 Stripe 收银台需至少剩余 31 分钟，请先确认原订单未付款")
 	case errors.Is(err, payments.ErrConflict):
 		problem(w, 409, "checkout_changed", "渠道配置已变更，请先查询原交易，确认未付款后再重新下单")
 	case errors.Is(err, commerce.ErrCheckoutExpired):
@@ -43,7 +47,7 @@ func (a *API) CheckoutOrder(w http.ResponseWriter, r *http.Request, id contract.
 	case errors.Is(err, commerce.ErrCheckoutPermission):
 		problem(w, 409, "checkout_permission", "支付宝沙箱未授权扫码支付，请联系管理员核对当面付权限，或改用网站支付")
 	case errors.Is(err, commerce.ErrCheckoutUnavailable):
-		problem(w, 502, "checkout_unavailable", "暂时无法获取支付宝沙箱收银台，请先查询原订单，避免重复付款")
+		problem(w, 502, "checkout_unavailable", "暂时无法获取测试收银台，请先查询原订单，避免重复付款")
 	case errors.Is(err, paykoi.ErrInvalidRequest):
 		problem(w, 400, "invalid_checkout", "请检查订单金额和支付渠道配置")
 	case err != nil:
@@ -60,17 +64,17 @@ func (a *API) CheckoutOrder(w http.ResponseWriter, r *http.Request, id contract.
 }
 
 func (a *API) CheckOrderPayment(w http.ResponseWriter, r *http.Request, id contract.ResourceID) {
-	o, err := a.orders.CheckAlipay(r.Context(), id, viewer(r).ID)
+	o, err := a.orders.CheckPayment(r.Context(), id, viewer(r).ID)
 	switch {
 	case errors.Is(err, commerce.ErrUnconfirmed):
-		problem(w, 409, "unconfirmed", "支付宝沙箱尚未确认付款，请稍后再查")
+		problem(w, 409, "unconfirmed", "测试渠道尚未确认付款，请稍后再查")
 	case errors.Is(err, commerce.ErrCheckLater):
 		w.Header().Set("Retry-After", "5")
 		problem(w, 429, "check_later", "请等待 5 秒再查询")
 	case errors.Is(err, commerce.ErrPaymentQuery):
-		problem(w, 502, "query_failed", "暂时无法核实支付宝沙箱交易，请稍后查单，勿重复付款")
+		problem(w, 502, "query_failed", "暂时无法核实交易，请稍后查单，勿重复付款")
 	default:
-		respond(w, orderDTO(o, true), err)
+		a.respondOrder(w, r, o, err)
 	}
 }
 

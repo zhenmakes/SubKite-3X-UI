@@ -66,15 +66,17 @@ export const accessAllowed = (s: string) => s === 'active'
 export const canExtend = (s: string) => accessAllowed(s) || s === 'exhausted'
 export const waitingForPanel = (sub: Subscription) => !!sub.xuiDelivery && !!(sub.xuiSyncPending || sub.usageReview)
 
-export function orderSource(order: Pick<Order, 'gifted' | 'legacyPayment' | 'alipayAttempt'>) {
+export function orderSource(order: Pick<Order, 'gifted' | 'legacyPayment' | 'alipayAttempt' | 'stripeAttempt'>) {
   if (order.gifted) return '管理员赠送'
   if (order.legacyPayment) return '历史模拟订单'
+  if (order.stripeAttempt) return 'Stripe 沙箱'
   return order.alipayAttempt ? '支付宝沙箱' : ''
 }
 
-export function canGrant(order: Pick<Order, 'status' | 'ownerId' | 'gifted' | 'legacyPayment' | 'alipayAttempt' | 'reviewPending' | 'xuiDelivery' | 'xuiTestPanel'>) {
+export function canGrant(order: Pick<Order, 'status' | 'ownerId' | 'gifted' | 'legacyPayment' | 'alipayAttempt' | 'stripeAttempt' |
+  'reviewPending' | 'xuiDelivery' | 'xuiTestPanel'>) {
   return order.status === 'pending' && !!order.ownerId?.trim() && !order.gifted && !order.legacyPayment && !order.alipayAttempt &&
-    order.reviewPending === 0 && (!order.xuiDelivery || !!order.xuiTestPanel?.trim())
+    !order.stripeAttempt && order.reviewPending === 0 && (!order.xuiDelivery || !!order.xuiTestPanel?.trim())
 }
 
 export function fullLink(value: string, origin: string) {

@@ -116,6 +116,17 @@ export function useAlipaySettings(user: User) {
   })
 }
 
+export function useStripeSettings(user: User) {
+  return useQuery({
+    queryKey: ['admin', user.id, 'stripe'],
+    enabled: user.role === 'admin',
+    queryFn: ({signal}) => unwrap(api.GET('/api/admin/payments/stripe', {signal})),
+    staleTime: 0,
+    gcTime: 0,
+    refetchOnWindowFocus: false,
+  })
+}
+
 export function useAudit(user: User) {
   return useQuery({
     queryKey: ['admin', user.id, 'audit'],
@@ -136,6 +147,7 @@ export function useAuditSearch(user: User, body?: AuditSearchInput) {
 }
 
 export const operations = {
+  updateStripe: (body: Model['UpdateStripeSettings']) => unwrap(api.POST('/api/admin/payments/stripe', {body})),
   updateAlipay: (body: Model['UpdateAlipaySettings']) => unwrap(api.POST('/api/admin/payments/alipay', {body})),
   reviewPayment: (id: string, body: Model['PaymentReviewInput']) =>
     unwrap(api.POST('/api/admin/payment-reviews/{id}', {params: {path: {id}}, body})),

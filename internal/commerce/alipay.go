@@ -68,7 +68,7 @@ func (s *Service) Checkout(ctx context.Context, id, owner string) (string, error
 	return result.URL, err
 }
 
-func (s *Service) checkoutOrder(ctx context.Context, tx *sql.Tx, id, owner string) (store.Order, error) {
+func (s *Service) payableOrder(ctx context.Context, tx *sql.Tx, id, owner string) (store.Order, error) {
 	o, err := s.locked(tx).LockOrder(ctx, id)
 	if err != nil {
 		return store.Order{}, err
@@ -82,15 +82,33 @@ func (s *Service) checkoutOrder(ctx context.Context, tx *sql.Tx, id, owner strin
 	if OrderStatus(o, time.Now()) != "pending" || o.PaidAt.Valid || o.GrantedAt.Valid || o.SubscriptionID.Valid || o.ReviewPending > 0 {
 		return store.Order{}, ErrConflict
 	}
-	if !o.PayBefore.Valid || time.Until(o.PayBefore.Time) < time.Minute {
+	if !o.PayBefore.Valid {
 		return store.Order{}, ErrCheckoutExpired
 	}
 	return o, nil
 }
 
+func (s *Service) checkoutOrder(ctx context.Context, tx *sql.Tx, id, owner string) (store.Order, error) {
+	o, err := s.payableOrder(ctx, tx, id, owner)
+	if err != nil {
+		return store.Order{}, err
+	}
+	if time.Until(o.PayBefore.Time) < time.Minute {
+		return store.Order{}, ErrCheckoutExpired
+	}
+	used, err := s.locked(tx).StripeAttempted(ctx, id)
+	if used {
+		return store.Order{}, ErrChannelBound
+	}
+	return o, err
+}
+
 // CheckoutWithMethod binds all payment methods to the same trade and keys.
 // The order lock serializes this binding with cancellation and grants.
 func (s *Service) CheckoutWithMethod(ctx context.Context, id, owner, method string) (CheckoutResult, error) {
+	if method == "stripe" {
+		return s.checkoutStripe(ctx, id, owner)
+	}
 	if method != "desktop" && method != "wap" && method != "qr" {
 		return CheckoutResult{}, ErrInvalid
 	}

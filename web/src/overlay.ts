@@ -6,6 +6,7 @@
 
 import { create } from 'zustand'
 import type { Plan, Subscription } from './api/client'
+import type { Gateway } from './checkout'
 
 export type PurchaseIntent = {
   plan: Plan
@@ -16,7 +17,7 @@ export type PurchaseIntent = {
 type Overlay =
   | { view: 'auth'; mode: 'login' | 'register'; plan?: Plan }
   | { view: 'confirm'; intent: PurchaseIntent }
-  | { view: 'order'; id: string; fromAlipay?: boolean }
+  | { view: 'order'; id: string; gateway?: Gateway }
 
 export const useOverlay = create<{ overlay: Overlay | null }>(() => ({ overlay: null }))
 export const show = (overlay: Overlay) => useOverlay.setState({ overlay })

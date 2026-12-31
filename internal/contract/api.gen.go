@@ -17,6 +17,7 @@ import (
 const (
 	Desktop CheckoutMethod = "desktop"
 	Qr      CheckoutMethod = "qr"
+	Stripe  CheckoutMethod = "stripe"
 	Wap     CheckoutMethod = "wap"
 )
 
@@ -26,6 +27,8 @@ func (e CheckoutMethod) Valid() bool {
 	case Desktop:
 		return true
 	case Qr:
+		return true
+	case Stripe:
 		return true
 	case Wap:
 		return true
@@ -251,6 +254,9 @@ type AdminSettings struct {
 	Revision            int          `json:"revision"`
 	SiteName            string       `json:"siteName"`
 	SMTP                SMTPSettings `json:"smtp"`
+
+	// StripeSandbox 当前允许 Stripe 测试付款
+	StripeSandbox *bool `json:"stripeSandbox,omitempty"`
 }
 
 // AdminUser defines model for AdminUser.
@@ -347,17 +353,17 @@ type Checkout struct {
 	// ExpiresAt 本次收银台最晚有效时间
 	ExpiresAt *time.Time `json:"expiresAt,omitempty"`
 
-	// Method desktop 为电脑网站，wap 为手机网站，qr 为顾客扫码
+	// Method desktop、wap 和 qr 为支付宝沙箱入口，stripe 为 Stripe 托管收银台
 	Method CheckoutMethod `json:"method"`
 
 	// QRCode 仅扫码支付返回，原样在本地编码为二维码
 	QRCode *string `json:"qrCode,omitempty"`
 
-	// URL 仅网站支付返回，可跳转至支付宝沙箱
+	// URL 网站支付或 Stripe 收银台跳转地址
 	URL *string `json:"url,omitempty"`
 }
 
-// CheckoutMethod desktop 为电脑网站，wap 为手机网站，qr 为顾客扫码
+// CheckoutMethod desktop、wap 和 qr 为支付宝沙箱入口，stripe 为 Stripe 托管收银台
 type CheckoutMethod string
 
 // Credentials defines model for Credentials.
@@ -492,6 +498,9 @@ type Order struct {
 	// Status pending、paid、processing、partial、failed、delivered、cancelled、expired、review 或 returned
 	Status string `json:"status"`
 
+	// StripeAttempt 已在 Stripe 测试环境发起支付，不计入实收
+	StripeAttempt *bool `json:"stripeAttempt,omitempty"`
+
 	// SubscriptionID 订单尚未关联订阅时为空字符串，管理员列表的待处理续费和加购显示目标订阅编号
 	SubscriptionID string `json:"subscriptionId"`
 
@@ -506,7 +515,7 @@ type Order struct {
 type OrderEvent struct {
 	CreatedAt string `json:"createdAt"`
 
-	// Kind order.created、order.cancelled、order.granted、payment.alipay_checkout、payment.applied、payment.review、payment.checking、payment.returned、delivery.partial、delivery.failed、delivery.retry 或 delivery.delivered
+	// Kind order.created、order.cancelled、order.granted、payment.alipay_checkout、payment.stripe_checkout、payment.applied、payment.review、payment.checking、payment.returned、delivery.partial、delivery.failed、delivery.retry 或 delivery.delivered
 	Kind string `json:"kind"`
 }
 
@@ -659,8 +668,11 @@ type PaymentReview struct {
 	Revision         int    `json:"revision"`
 
 	// State open、checking 或 returned
-	State     string `json:"state"`
-	UpdatedAt string `json:"updatedAt"`
+	State string `json:"state"`
+
+	// StripeSandbox Stripe 测试回执，不计入实收
+	StripeSandbox *bool  `json:"stripeSandbox,omitempty"`
+	UpdatedAt     string `json:"updatedAt"`
 }
 
 // PaymentReviewInput defines model for PaymentReviewInput.
@@ -863,6 +875,19 @@ type SiteSettings struct {
 	OrderingPaused      bool   `json:"orderingPaused"`
 	RegistrationEnabled bool   `json:"registrationEnabled"`
 	SiteName            string `json:"siteName"`
+
+	// StripeSandbox 当前允许 Stripe 测试付款
+	StripeSandbox *bool `json:"stripeSandbox,omitempty"`
+}
+
+// StripeSettings defines model for StripeSettings.
+type StripeSettings struct {
+	Enabled          bool   `json:"enabled"`
+	HasKey           bool   `json:"hasKey"`
+	HasWebhookSecret bool   `json:"hasWebhookSecret"`
+	ReturnURL        string `json:"returnUrl"`
+	Revision         int    `json:"revision"`
+	WebhookURL       string `json:"webhookUrl"`
 }
 
 // Subscription defines model for Subscription.
@@ -1028,6 +1053,18 @@ type UpdateSettingsRequest struct {
 	SMTP SMTPUpdate `json:"smtp"`
 }
 
+// UpdateStripeSettings defines model for UpdateStripeSettings.
+type UpdateStripeSettings struct {
+	// APIKey 只接受测试密钥，省略保留
+	APIKey   *string `json:"apiKey,omitempty"`
+	Enabled  bool    `json:"enabled"`
+	Reason   string  `json:"reason"`
+	Revision int     `json:"revision"`
+
+	// WebhookSecret 测试端点签名密钥，省略保留，空字符串清除
+	WebhookSecret *string `json:"webhookSecret,omitempty"`
+}
+
 // UsageCounter defines model for UsageCounter.
 type UsageCounter struct {
 	// Bytes 该线路自开始模拟采集的累计字节数
@@ -1126,7 +1163,7 @@ type ListNotificationsParams struct {
 
 // CheckoutOrderParams defines parameters for CheckoutOrder.
 type CheckoutOrderParams struct {
-	// Method 省略使用电脑网站支付。同一订单的不同入口共用商户单号。
+	// Method 省略使用支付宝电脑网站支付。首次发起后绑定对应支付渠道。
 	Method *CheckoutMethod `form:"method,omitempty" json:"method,omitempty"`
 }
 
@@ -1182,6 +1219,9 @@ type ReviewPaymentJSONRequestBody = PaymentReviewInput
 
 // UpdateAlipaySettingsJSONRequestBody defines body for UpdateAlipaySettings for application/json ContentType.
 type UpdateAlipaySettingsJSONRequestBody = UpdateAlipaySettings
+
+// UpdateStripeSettingsJSONRequestBody defines body for UpdateStripeSettings for application/json ContentType.
+type UpdateStripeSettingsJSONRequestBody = UpdateStripeSettings
 
 // CreatePlanJSONRequestBody defines body for CreatePlan for application/json ContentType.
 type CreatePlanJSONRequestBody = PlanInput
@@ -1311,6 +1351,12 @@ type ServerInterface interface {
 	// UpdateAlipaySettings 保存支付宝沙箱配置，停用后保留已有交易的查单和回调能力
 	// (POST /api/admin/payments/alipay)
 	UpdateAlipaySettings(w http.ResponseWriter, r *http.Request)
+	// GetStripeSettings 查看Stripe 测试配置和回调地址，不返回密钥
+	// (GET /api/admin/payments/stripe)
+	GetStripeSettings(w http.ResponseWriter, r *http.Request)
+	// UpdateStripeSettings 保存Stripe 测试配置，停用后保留已有交易的查单和回调能力
+	// (POST /api/admin/payments/stripe)
+	UpdateStripeSettings(w http.ResponseWriter, r *http.Request)
 	// AdminPlans 查询全部套餐，含已下架套餐
 	// (GET /api/admin/plans)
 	AdminPlans(w http.ResponseWriter, r *http.Request)
@@ -1410,10 +1456,10 @@ type ServerInterface interface {
 	// CancelOrder 取消本人未支付的订单
 	// (POST /api/orders/{id}/cancel)
 	CancelOrder(w http.ResponseWriter, r *http.Request, id string)
-	// CheckOrderPayment 向支付宝查询本人已发起的交易，验签后核对入账
+	// CheckOrderPayment 按订单绑定的渠道核实已发起的测试付款
 	// (POST /api/orders/{id}/check-payment)
 	CheckOrderPayment(w http.ResponseWriter, r *http.Request, id ResourceID)
-	// CheckoutOrder 按本人订单的价格快照发起支付宝沙箱网站支付或当面付扫码
+	// CheckoutOrder 按本人订单的价格快照发起支付宝沙箱或 Stripe 测试付款
 	// (POST /api/orders/{id}/checkout)
 	CheckoutOrder(w http.ResponseWriter, r *http.Request, id ResourceID, params CheckoutOrderParams)
 	// ListOrderEvents 用户按记录倒序查看本人订单的进度，每页最多 30 条
@@ -1586,6 +1632,18 @@ func (_ Unimplemented) GetAlipaySettings(w http.ResponseWriter, r *http.Request)
 // UpdateAlipaySettings 保存支付宝沙箱配置，停用后保留已有交易的查单和回调能力
 // (POST /api/admin/payments/alipay)
 func (_ Unimplemented) UpdateAlipaySettings(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// GetStripeSettings 查看Stripe 测试配置和回调地址，不返回密钥
+// (GET /api/admin/payments/stripe)
+func (_ Unimplemented) GetStripeSettings(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// UpdateStripeSettings 保存Stripe 测试配置，停用后保留已有交易的查单和回调能力
+// (POST /api/admin/payments/stripe)
+func (_ Unimplemented) UpdateStripeSettings(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -1787,13 +1845,13 @@ func (_ Unimplemented) CancelOrder(w http.ResponseWriter, r *http.Request, id st
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
-// CheckOrderPayment 向支付宝查询本人已发起的交易，验签后核对入账
+// CheckOrderPayment 按订单绑定的渠道核实已发起的测试付款
 // (POST /api/orders/{id}/check-payment)
 func (_ Unimplemented) CheckOrderPayment(w http.ResponseWriter, r *http.Request, id ResourceID) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
-// CheckoutOrder 按本人订单的价格快照发起支付宝沙箱网站支付或当面付扫码
+// CheckoutOrder 按本人订单的价格快照发起支付宝沙箱或 Stripe 测试付款
 // (POST /api/orders/{id}/checkout)
 func (_ Unimplemented) CheckoutOrder(w http.ResponseWriter, r *http.Request, id ResourceID, params CheckoutOrderParams) {
 	w.WriteHeader(http.StatusNotImplemented)
@@ -2372,6 +2430,34 @@ func (siw *ServerInterfaceWrapper) UpdateAlipaySettings(w http.ResponseWriter, r
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.UpdateAlipaySettings(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetStripeSettings operation middleware
+func (siw *ServerInterfaceWrapper) GetStripeSettings(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetStripeSettings(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// UpdateStripeSettings operation middleware
+func (siw *ServerInterfaceWrapper) UpdateStripeSettings(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.UpdateStripeSettings(w, r)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -3547,6 +3633,12 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 	})
 	r.Group(func(r chi.Router) {
 		r.Post(options.BaseURL+"/api/admin/payments/alipay", wrapper.UpdateAlipaySettings)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/api/admin/payments/stripe", wrapper.GetStripeSettings)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/api/admin/payments/stripe", wrapper.UpdateStripeSettings)
 	})
 	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/api/admin/settings", wrapper.GetAdminSettings)

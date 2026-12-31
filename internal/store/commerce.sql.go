@@ -322,7 +322,8 @@ func (q *Queries) FindSubscription(ctx context.Context, id string) (Subscription
 }
 
 const listOrders = `-- name: ListOrders :many
-SELECT orders.id, orders.owner_id, orders.request_id, orders.kind, orders.plan_id, orders.plan_name, orders.amount_minor, orders.currency, orders.days, orders.quota_bytes, orders.target_id, orders.subscription_id, orders.status, orders.jp, orders.us, orders.created_at, orders.pay_before, orders.paid_at, orders.line_snapshot, orders.review_pending, orders.review_returned, orders.xui_delivery, orders.legacy_payment, orders.granted_at, EXISTS (SELECT 1 FROM alipay_attempts a WHERE a.order_id=orders.id) AS alipay_attempt
+SELECT orders.id, orders.owner_id, orders.request_id, orders.kind, orders.plan_id, orders.plan_name, orders.amount_minor, orders.currency, orders.days, orders.quota_bytes, orders.target_id, orders.subscription_id, orders.status, orders.jp, orders.us, orders.created_at, orders.pay_before, orders.paid_at, orders.line_snapshot, orders.review_pending, orders.review_returned, orders.xui_delivery, orders.legacy_payment, orders.granted_at, EXISTS (SELECT 1 FROM alipay_attempts a WHERE a.order_id=orders.id) AS alipay_attempt,
+       EXISTS (SELECT 1 FROM stripe_attempts s WHERE s.order_id=orders.id) AS stripe_attempt
 FROM orders WHERE CAST($1 AS boolean) OR owner_id=$2
 ORDER BY created_at DESC
 `
@@ -335,6 +336,7 @@ type ListOrdersParams struct {
 type ListOrdersRow struct {
 	Order         Order
 	AlipayAttempt bool
+	StripeAttempt bool
 }
 
 func (q *Queries) ListOrders(ctx context.Context, arg ListOrdersParams) ([]ListOrdersRow, error) {
@@ -372,6 +374,7 @@ func (q *Queries) ListOrders(ctx context.Context, arg ListOrdersParams) ([]ListO
 			&i.Order.LegacyPayment,
 			&i.Order.GrantedAt,
 			&i.AlipayAttempt,
+			&i.StripeAttempt,
 		); err != nil {
 			return nil, err
 		}
@@ -614,6 +617,17 @@ func (q *Queries) PreviousRequest(ctx context.Context, arg PreviousRequestParams
 		&i.GrantedAt,
 	)
 	return i, err
+}
+
+const stripeAttempted = `-- name: StripeAttempted :one
+SELECT EXISTS (SELECT 1 FROM stripe_attempts WHERE order_id=$1)
+`
+
+func (q *Queries) StripeAttempted(ctx context.Context, orderID string) (bool, error) {
+	row := q.db.QueryRowContext(ctx, stripeAttempted, orderID)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
 }
 
 const subscriptionByLink = `-- name: SubscriptionByLink :one

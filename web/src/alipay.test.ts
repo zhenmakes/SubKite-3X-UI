@@ -6,7 +6,7 @@
 
 import { describe, expect, it } from 'vitest'
 import { alipayDefaults, alipayInput } from './alipay-input'
-import { alipayReturn, sandboxActions, sandboxDestination, sandboxURL } from './alipay'
+import { checkoutReturn, sandboxActions, sandboxDestination, sandboxURL } from './checkout'
 
 describe('支付宝沙箱配置', () => {
   const saved = {revision: 3, enabled: true, appId: '123', sellerId: '456', hasKeys: true, notifyUrl: '', returnUrl: ''}
@@ -30,25 +30,26 @@ describe('支付宝沙箱配置', () => {
 })
 
 describe('支付宝沙箱订单', () => {
+  const site = {alipaySandbox: true}
   const now = Date.parse('2030-01-01T00:00:00Z')
   const order = {status: 'pending', payBefore: '2030-01-01T00:01:00Z', amountMinor: '1', currency: 'CNY',
     reviewPending: 0, reviewReturned: 0}
   it('默认关闭，过期前最后一分钟和渠道停用后仅可查询已有交易', () => {
-    expect(sandboxActions(order, false, now)).toMatchObject({checkout: false, check: false})
-    expect(sandboxActions(order, true, now)).toMatchObject({checkout: true, check: false})
+    expect(sandboxActions(order, undefined, now)).toMatchObject({checkout: false, check: false})
+    expect(sandboxActions(order, site, now)).toMatchObject({checkout: true, check: false})
     const attempted = {...order, alipayAttempt: true}
-    expect(sandboxActions(attempted, false, now)).toMatchObject({checkout: false, check: true})
-    expect(sandboxActions(attempted, true, now + 1)).toMatchObject({checkout: false, check: true})
-    expect(sandboxActions(attempted, true, now + 60_000)).toMatchObject({checkout: false, check: true})
+    expect(sandboxActions(attempted, {}, now)).toMatchObject({checkout: false, check: true})
+    expect(sandboxActions(attempted, site, now + 1)).toMatchObject({checkout: false, check: true})
+    expect(sandboxActions(attempted, site, now + 60_000)).toMatchObject({checkout: false, check: true})
     for (const status of ['expired', 'cancelled']) {
-      expect(sandboxActions({...attempted, status}, false, now)).toEqual({check: true})
-      expect(sandboxActions({...order, status}, true, now)).toEqual({check: false})
+      expect(sandboxActions({...attempted, status}, {}, now)).toEqual({check: true})
+      expect(sandboxActions({...order, status}, site, now)).toEqual({check: false})
     }
   })
   it('跳过不符合条件的订单', () => {
     for (const patch of [{status: 'paid'}, {status: 'delivered'}, {reviewReturned: 1}, {currency: 'USD'}, {amountMinor: '0'},
       {amountMinor: '-1'}, {amountMinor: '10000000001'}, {xuiDelivery: true}, {legacyPayment: true}, {gifted: true}, {reviewPending: 1}]) {
-      expect(sandboxActions({...order, ...patch, alipayAttempt: true}, true, now)).toEqual({})
+      expect(sandboxActions({...order, ...patch, alipayAttempt: true}, site, now)).toEqual({})
     }
   })
   it('仅允许固定 HTTPS 沙箱网关，不转发到正式环境或任意域名', () => {
@@ -87,10 +88,11 @@ describe('支付宝沙箱订单', () => {
     }
   })
   it('只从回跳地址提取唯一订单编号，忽略支付状态和交易金额', () => {
-    expect(alipayReturn(new URLSearchParams('alipay=return&order=test-1&trade_status=TRADE_SUCCESS'))).toBe('test-1')
+    expect(checkoutReturn(new URLSearchParams('alipay=return&order=test-1&trade_status=TRADE_SUCCESS')))
+      .toEqual({gateway: 'alipay', id: 'test-1'})
     for (const search of ['order=test-1', 'alipay=return&order=../other', 'alipay=return&order=a&order=b',
       'alipay=return&order=1&alipay=return', 'alipay=return&out_trade_no=test-1']) {
-      expect(alipayReturn(new URLSearchParams(search))).toBeUndefined()
+      expect(checkoutReturn(new URLSearchParams(search))).toBeUndefined()
     }
   })
 })

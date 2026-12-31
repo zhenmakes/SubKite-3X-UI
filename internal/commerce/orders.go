@@ -21,6 +21,7 @@ import (
 
 	"subkite.local/subscriptions/db"
 	"subkite.local/subscriptions/internal/lines"
+	"subkite.local/subscriptions/internal/payments"
 	"subkite.local/subscriptions/internal/store"
 )
 
@@ -202,6 +203,20 @@ func (s *Service) Create(ctx context.Context, p Purchase) (order store.Order, er
 		}
 		if e != nil {
 			return e
+		}
+		// A Stripe Checkout Session needs at least 30 minutes. Only new
+		// eligible orders get a longer window. Retries keep their snapshot.
+		if !real && stripeAmount(order) {
+			enabled, err := payments.StripeEnabled(ctx, tx)
+			if err != nil {
+				return err
+			}
+			if enabled {
+				order.PayBefore.Time = order.CreatedAt.Time.UTC().Add(time.Hour)
+				if _, err := tx.ExecContext(ctx, "UPDATE orders SET pay_before=$1 WHERE id=$2", order.PayBefore.Time, order.ID); err != nil {
+					return err
+				}
+			}
 		}
 		return audit(ctx, tx, p.Owner, order.ID, "order.created", p.Kind)
 	})

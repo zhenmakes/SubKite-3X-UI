@@ -34,6 +34,14 @@ func (a *API) GetSite(w http.ResponseWriter, r *http.Request) {
 	if enabled {
 		out.AlipaySandbox = &enabled
 	}
+	stripe, err := payments.StripeEnabled(r.Context(), a.pool)
+	if err != nil {
+		fail(w, err)
+		return
+	}
+	if stripe {
+		out.StripeSandbox = &stripe
+	}
 	ready, err := a.auth.Initialized(r.Context())
 	if !ready {
 		out.Initialized = &ready

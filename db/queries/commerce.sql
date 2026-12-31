@@ -3,11 +3,14 @@ SELECT * FROM plans WHERE id=$1 AND active FOR SHARE;
 -- name: AvailablePlan :one
 SELECT * FROM plans WHERE id=$1 AND active;
 -- name: ListOrders :many
-SELECT sqlc.embed(orders), EXISTS (SELECT 1 FROM alipay_attempts a WHERE a.order_id=orders.id) AS alipay_attempt
+SELECT sqlc.embed(orders), EXISTS (SELECT 1 FROM alipay_attempts a WHERE a.order_id=orders.id) AS alipay_attempt,
+       EXISTS (SELECT 1 FROM stripe_attempts s WHERE s.order_id=orders.id) AS stripe_attempt
 FROM orders WHERE CAST(sqlc.arg(is_admin) AS boolean) OR owner_id=sqlc.arg(owner_id)
 ORDER BY created_at DESC;
 -- name: AlipayAttempted :one
 SELECT EXISTS (SELECT 1 FROM alipay_attempts WHERE order_id=$1);
+-- name: StripeAttempted :one
+SELECT EXISTS (SELECT 1 FROM stripe_attempts WHERE order_id=$1);
 -- name: OwnedOrder :one
 SELECT * FROM orders WHERE id=$1 AND owner_id=$2;
 -- name: LockOrder :one

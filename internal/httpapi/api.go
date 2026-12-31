@@ -76,6 +76,7 @@ func newRouter(pool *db.DB, accounts *auth.Service, orders *commerce.Service, ap
 		r.Get("/sub/{token}", a.download)
 		// Provider authentication uses the signed POST form, never a cookie.
 		r.Post(commerce.AlipayNotifyPath, a.alipayNotify)
+		r.Post(commerce.StripeWebhookPath, a.stripeWebhook)
 	}
 	r.NotFound(func(w http.ResponseWriter, _ *http.Request) { problem(w, 404, "not_found", "未找到该地址") })
 
@@ -129,7 +130,11 @@ func responsePolicy(next http.Handler) http.Handler {
 		w.Header().Set("Cache-Control", "private, no-store")
 		w.Header().Set("X-Content-Type-Options", "nosniff")
 		w.Header().Set("Referrer-Policy", "no-referrer")
-		r.Body = http.MaxBytesReader(w, r.Body, 32<<10)
+		limit := int64(32 << 10)
+		if r.URL.Path == commerce.StripeWebhookPath {
+			limit = 1 << 20
+		}
+		r.Body = http.MaxBytesReader(w, r.Body, limit)
 		next.ServeHTTP(w, r)
 	})
 }

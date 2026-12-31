@@ -17,6 +17,7 @@ const labels: Record<string, string> = {
   'order.xui_approved': '管理员已批准测试交付',
   'order.granted': '管理员已赠送权益',
   'payment.alipay_checkout': '已发起支付宝沙箱支付',
+  'payment.stripe_checkout': '已发起 Stripe 测试支付',
   'payment.applied': '付款已入账',
   'payment.review': '异常款项待核对',
   'payment.checking': '已开始核对异常款项',
@@ -60,8 +61,8 @@ export function OrderTimeline({user, order}: {user: User; order: Order}) {
           {items.map(({kind, createdAt}, index) => <li data-tone={eventTone(kind)} key={index} tabIndex={-1}>
             <span>{order.legacyPayment && kind === 'payment.applied' ? '历史模拟入账'
               : order.legacyPayment && kind === 'payment.returned' ? '历史模拟退回'
-              : order.alipayAttempt && kind === 'payment.applied' ? '支付宝沙箱付款已入账'
-              : order.alipayAttempt && kind === 'payment.returned' ? '沙箱款项已登记退回'
+              : (order.alipayAttempt || order.stripeAttempt) && kind === 'payment.applied' ? orderSource(order) + '付款已入账'
+              : (order.alipayAttempt || order.stripeAttempt) && kind === 'payment.returned' ? '沙箱款项已登记退回'
               : order.xuiDelivery && kind === 'delivery.delivered' ? '测试交付已完成'
               : Object.hasOwn(labels, kind) ? labels[kind] : '订单状态已更新'}</span>
             <time dateTime={createdAt}>{dateTime(createdAt, true)}</time>

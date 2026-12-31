@@ -10,12 +10,24 @@ import { zodResolver } from '@hookform/resolvers/zod'
 import { Check, CreditCard, KeyRound, RefreshCw } from 'lucide-react'
 import { operations, query, SettingsConflict, useAlipaySettings, type Model, type User } from './api/admin'
 import { alipayDefaults, alipayInput, type AlipayForm } from './alipay-input'
+import { StripeSettings } from './stripe-settings'
 import { Button, Failure, Loader, Notice } from './ui'
 import './settings.css'
 
 type Saved = Model['AlipaySettings']
 
 export function Payments({user}: {user: User}) {
+  const [stripe, setStripe] = useState(false)
+  return <>
+    <div className="inbox-switch w-fit mb-4 text-sm" role="group" aria-label="选择支付渠道">
+      <button type="button" aria-pressed={!stripe} onClick={() => setStripe(false)}>支付宝沙箱</button>
+      <button type="button" aria-pressed={stripe} onClick={() => setStripe(true)}>Stripe 沙箱</button>
+    </div>
+    {stripe ? <StripeSettings key={user.id} user={user}/> : <AlipaySettings key={user.id} user={user}/>}
+  </>
+}
+
+function AlipaySettings({user}: {user: User}) {
   const {data, error, refetch, isFetching} = useAlipaySettings(user)
   if (!data) return error ? <Failure error={error} retry={refetch}/> : <Loader/>
   return <>
