@@ -49,8 +49,12 @@ func (a *API) CheckoutOrder(w http.ResponseWriter, r *http.Request, id contract.
 		problem(w, 409, "checkout_changed", "渠道配置已变更，请先查询原交易，确认未付款后再重新下单")
 	case errors.Is(err, commerce.ErrCheckoutExpired):
 		problem(w, 409, "checkout_expiring", "订单剩余时间不足一分钟，无法发起支付")
+	case errors.Is(err, commerce.ErrEpusdtExpired):
+		problem(w, 409, "epusdt_expired", "EPUSDT 收银台已过期，请先核实原交易，勿重复付款")
 	case errors.Is(err, commerce.ErrCheckoutPermission):
 		problem(w, 409, "checkout_permission", "支付宝未授权扫码支付，请联系管理员核对当面付权限，或改用网站支付")
+	case errors.Is(err, commerce.ErrCheckoutUnavailable) && method == contract.Epusdt:
+		problem(w, 502, "checkout_unavailable", "未取得 EPUSDT 收银台地址，请联系管理员核对原单，勿重复付款")
 	case errors.Is(err, commerce.ErrCheckoutUnavailable):
 		problem(w, 502, "checkout_unavailable", "暂时无法获取收银台，请先查询原订单，避免重复付款")
 	case errors.Is(err, paykoi.ErrInvalidRequest):
@@ -76,6 +80,12 @@ func (a *API) CheckOrderPayment(w http.ResponseWriter, r *http.Request, id contr
 	switch {
 	case errors.Is(err, commerce.ErrUnconfirmed):
 		problem(w, 409, "unconfirmed", "支付渠道尚未确认付款，请稍后再查")
+	case errors.Is(err, commerce.ErrEpusdtConfirming):
+		problem(w, 409, "unconfirmed", "正在等待 EPUSDT 确认到账，请勿重复付款")
+	case errors.Is(err, commerce.ErrEpusdtExpired):
+		problem(w, 409, "epusdt_expired", "EPUSDT 收银台已过期，已转账请联系管理员核对")
+	case errors.Is(err, commerce.ErrEpusdtReview):
+		problem(w, 409, "epusdt_review", "EPUSDT 交易需要人工核对，请联系管理员，勿重复付款")
 	case errors.Is(err, commerce.ErrCheckLater):
 		w.Header().Set("Retry-After", "5")
 		problem(w, 429, "check_later", "请等待 5 秒再查询")

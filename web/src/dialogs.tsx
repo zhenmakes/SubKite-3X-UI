@@ -7,13 +7,14 @@
 import { useEffect, useRef, useState } from 'react'
 import { useMutation } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
-import { ArrowRight, ArrowUpRight, CreditCard } from 'lucide-react'
+import { ArrowRight, ArrowUpRight, CreditCard, Wallet } from 'lucide-react'
 import { CredentialFields } from './sign-in'
 import { useCredentials } from './credentials'
 import { allowedRole } from './entry'
 import { operations, PaymentCheckWait, query, refresh, setSession, useOrder, useSite, type Order, type Plan, type User } from './api/customer'
 import { dateTime, formatGB, kindText, money, orderSource } from './domain'
-import { checkoutActions, channelName, hasLiveChannel, checkoutDestination, type CheckoutMethod, type Gateway, type ScanPayment } from './checkout'
+import { checkoutActions, channelName, hasLiveChannel, checkoutDestination, paymentAttempts,
+  type CheckoutMethod, type Gateway, type ScanPayment } from './checkout'
 import { PaymentOptions, ScanCheckout } from './alipay-checkout'
 import { reviewSummary } from './review-text'
 import { OrderTimeline } from './order-timeline'
@@ -123,14 +124,15 @@ const testHelp: Record<string, string> = {
 function Checkout({user, id, gateway}: {user: User; id: string; gateway?: Gateway}) {
   const {data: site} = useSite()
   const {data: order, error, refetch, dataUpdatedAt} = useOrder(user, id)
-  const {checkout, stripe, check, closing, stripeClosing} = checkoutActions(order, site, dataUpdatedAt)
-  const returning = gateway === 'stripe' ? order?.stripeAttempt : gateway === 'alipay' && order?.alipayAttempt
+  const {checkout, stripe, epusdt, check, closing, stripeClosing} = checkoutActions(order, site, dataUpdatedAt)
+  const returning = gateway && order?.[`${gateway}Attempt`]
   const [scan, setScan] = useState<ScanPayment | 'expired'>()
   const scanning = !!scan && scan !== 'expired'
   const [confirm, setConfirm] = useState<CheckoutMethod>()
   const liveAlipay = !!checkout && !!site?.alipayLive
   const liveStripe = !!stripe && !!site?.stripeLive
-  const realPayment = liveAlipay || liveStripe
+  const realPayment = liveAlipay || liveStripe || !!epusdt
+  const isLive = (method: CheckoutMethod) => method === 'epusdt' ? !!epusdt : method === 'stripe' ? liveStripe : liveAlipay
   const request = useRef<AbortController | null>(null)
   // Discard in-flight lookups when the QR view ends, including settlement
   // detected by the independent order refresh or a change of account.
@@ -156,9 +158,10 @@ function Checkout({user, id, gateway}: {user: User; id: string; gateway?: Gatewa
       // Consume the redirect or QR here so neither enters the mutation cache.
       const result = await operations.checkout(id, operation, signal, live)
       const latest = query.getQueryData<Order>(orderKey)
+      const channel = operation === 'stripe' || operation === 'epusdt' ? operation : 'alipay'
       if (signal.aborted || !current() || !latest || latest.status !== 'pending' || latest.reviewPending ||
-        latest.reviewReturned || (operation === 'stripe' ? latest.alipayAttempt : latest.stripeAttempt)) return
-      const target = checkoutDestination(operation, result, latest.payBefore, Date.now(), live)
+        latest.reviewReturned || paymentAttempts(latest).some(attempt => attempt !== channel)) return
+      const target = checkoutDestination(operation, result, latest.payBefore, Date.now(), live, site?.epusdtOrigin)
       if (typeof target === 'string') {
         try { window.location.assign(target) }
         catch { throw new Error('未能打开收银台，请重新尝试。') }
@@ -183,7 +186,7 @@ function Checkout({user, id, gateway}: {user: User; id: string; gateway?: Gatewa
   const variables = typeof action.variables === 'object' ? action.variables.live : action.variables
   function selectPayment(method: CheckoutMethod) {
     setScan(undefined)
-    if (method === 'stripe' ? liveStripe : liveAlipay) setConfirm(method)
+    if (isLive(method)) setConfirm(method)
     else mutate(method)
   }
   useEffect(() => {
@@ -192,16 +195,17 @@ function Checkout({user, id, gateway}: {user: User; id: string; gateway?: Gatewa
       mutate('checkPayment')
     }
   }, [returning, check, mutate])
-  if (scan && (error || order?.status !== 'pending' || order.stripeAttempt || !(check || checkout || closing))) setScan(undefined)
-  if (confirm && (error || !(confirm === 'stripe' ? liveStripe : liveAlipay))) setConfirm(undefined)
-  if (confirm && order && !error && (confirm === 'stripe' ? liveStripe : liveAlipay)) {
+  if (scan && (error || order?.status !== 'pending' || order.stripeAttempt || order.epusdtAttempt || !(check || checkout || closing))) setScan(undefined)
+  if (confirm && (error || !isLive(confirm))) setConfirm(undefined)
+  if (confirm && order && !error && isLive(confirm)) {
     const back = () => setConfirm(undefined)
     return <Modal title="确认正式支付" close={back} description="完成付款会真实扣款。当前系统仅交付本地直连样例，不会开通真实线路。">
       <Details rows={[
-        ['支付渠道', confirm === 'stripe' ? 'Stripe' : '支付宝'],
+        ['支付渠道', confirm === 'epusdt' ? 'EPUSDT · USDT (TRC20)' : confirm === 'stripe' ? 'Stripe' : '支付宝'],
         ['套餐', order.planName],
-        ['应付金额', money(order.amountMinor, order.currency)],
+        [confirm === 'epusdt' ? '订单金额' : '应付金额', money(order.amountMinor, order.currency)],
       ]}/>
+      {confirm === 'epusdt' && <Notice warn>仅支持 TRC20 网络。请按收银台显示的 USDT 金额和地址转账，链上转账无法撤销。</Notice>}
       <div className="actions mt-5">
         <Button variant="outline" onClick={back}>返回订单</Button>
         <Button onClick={() => { back(); mutate({live: confirm}) }}>继续正式支付</Button>
@@ -217,7 +221,8 @@ function Checkout({user, id, gateway}: {user: User; id: string; gateway?: Gatewa
         setScan(expired ? 'expired' : undefined)
       }}/>
   </Modal>
-  const pendingHelp = check && order?.status === 'pending' ? '若已付款，请先查询支付结果，避免重复支付。'
+  const pendingHelp = check && order?.epusdtAttempt && order.status === 'pending' ? '正在等待 EPUSDT 通知。若已转账，请勿重复付款。'
+    : check && order?.status === 'pending' ? '若已付款，请先查询支付结果，避免重复支付。'
     : realPayment ? '正式支付会真实扣款，仅交付本地直连样例。请核对支付渠道和金额。'
     : order?.status === 'pending' && order.targetLive !== undefined && !checkout && !stripe && !closing && !stripeClosing
       ? '续费或加量须沿用原订阅的支付环境，目前没有可用的同环境渠道。'
@@ -238,11 +243,12 @@ function Checkout({user, id, gateway}: {user: User; id: string; gateway?: Gatewa
         ...(reviewSummary(order) ? [['异常款项', reviewSummary(order)] as [string, string]] : []),
       ]}/>
       {order.lines?.length > 0 && <LineStatus lines={order.lines}/>}
-      <Notice warn={realPayment || ['review', 'failed'].includes(order.status)}>
+      <Notice warn={realPayment || !!order.epusdtAttempt || ['review', 'failed'].includes(order.status)}>
         {order.legacyPayment && '此历史记录不涉及真实资金。'}
-        {(order.alipayAttempt || order.stripeAttempt) && (order.paymentLive ? '本单使用正式支付。' : '此沙箱订单不涉及真实资金。')}
+        {(order.alipayAttempt || order.stripeAttempt || order.epusdtAttempt) &&
+          (order.paymentLive || order.epusdtAttempt ? '本单使用正式支付。' : '此沙箱订单不涉及真实资金。')}
         {pendingHelp || (order.xuiDelivery && testHelp[order.status]) || orderHelp[order.status] || '请稍后刷新订单。'}
-        {checkout && stripeClosing && '首次使用 Stripe 至少需剩余 31 分钟。'}
+        {(checkout || epusdt) && stripeClosing && '首次使用 Stripe 至少需剩余 31 分钟。'}
         {check && '两次查单请间隔至少 5 秒。'}
       </Notice>
       {reviewSummary(order) && !['review', 'returned'].includes(order.status) &&
@@ -258,18 +264,23 @@ function Checkout({user, id, gateway}: {user: User; id: string; gateway?: Gatewa
         loading={isPending && variables === 'stripe'} onClick={() => selectPayment('stripe')}>
         <CreditCard size={18} aria-hidden/>{liveStripe ? 'Stripe 正式支付' : 'Stripe 测试支付'} <ArrowUpRight size={16} aria-hidden/>
       </Button>}
+      {epusdt && <Button variant="outline" className="w-full mt-4" size="lg" disabled={isPending}
+        loading={isPending && variables === 'epusdt'} onClick={() => selectPayment('epusdt')}>
+        <Wallet size={18} aria-hidden/>EPUSDT · USDT (TRC20) <ArrowUpRight size={16} aria-hidden/>
+      </Button>}
       <div className="actions mt-5">
         {order.status === 'pending' ? <>
           <Button disabled={isPending} loading={isPending && variables === 'cancel'}
             onClick={() => mutate('cancel')} variant="outline">取消订单</Button>
-          {!check && <Button className="flex-1" variant={checkout || stripe ? 'outline' : 'primary'} onClick={hide} disabled={isPending}>返回</Button>}
+          {!check && <Button className="flex-1" variant={checkout || stripe || epusdt ? 'outline' : 'primary'} onClick={hide} disabled={isPending}>返回</Button>}
         </> : order.status === 'delivered' ?
           <Button asChild size="lg" className="w-full"><Link to="/subscriptions" onClick={() => { void refresh(); hide() }}>
             查看我的订阅 <ArrowRight size={17}/>
           </Link></Button> :
           !check && <Button className="w-full" variant="outline" onClick={hide}>返回</Button>}
         {check && <Button className="flex-1" variant="outline" disabled={isPending} loading={isPending && variables === 'checkPayment'}
-          onClick={() => mutate('checkPayment')}>{isPending && variables === 'checkPayment' ? '正在查单' : '查询支付结果'}</Button>}
+          onClick={() => mutate('checkPayment')}>{isPending && variables === 'checkPayment' ? '正在查单'
+            : order.epusdtAttempt ? '刷新支付状态' : '查询支付结果'}</Button>}
       </div>
       <OrderTimeline user={user} order={order}/>
     </>}

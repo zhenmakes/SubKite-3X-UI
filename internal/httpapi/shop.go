@@ -55,6 +55,8 @@ func orderDTO(o store.Order, provider string, live bool, target string) contract
 		out.AlipayAttempt = new(true)
 	case "stripe":
 		out.StripeAttempt = new(true)
+	case "epusdt":
+		out.EpusdtAttempt = new(true)
 	}
 	if live {
 		out.PaymentLive = new(true)

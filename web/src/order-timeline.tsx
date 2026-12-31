@@ -18,6 +18,7 @@ const labels: Record<string, string> = {
   'order.granted': '管理员已赠送权益',
   'payment.alipay_checkout': '已发起支付宝沙箱支付',
   'payment.stripe_checkout': '已发起 Stripe 测试支付',
+  'payment.epusdt_checkout': '已发起 EPUSDT 正式支付',
   'payment.applied': '付款已入账',
   'payment.review': '异常款项待核对',
   'payment.checking': '已开始核对异常款项',
@@ -64,7 +65,7 @@ export function OrderTimeline({user, order}: {user: User; order: Order}) {
               : order.paymentLive && kind === 'payment.alipay_checkout' ? '已发起支付宝正式支付'
               : order.paymentLive && kind === 'payment.stripe_checkout' ? '已发起 Stripe 正式支付'
               : order.paymentLive && kind === 'payment.returned' ? '已登记退回，请核对原支付账户'
-              : (order.alipayAttempt || order.stripeAttempt) && kind === 'payment.applied' ? orderSource(order) + '付款已入账'
+              : (order.alipayAttempt || order.stripeAttempt || order.epusdtAttempt) && kind === 'payment.applied' ? orderSource(order) + '付款已入账'
               : (order.alipayAttempt || order.stripeAttempt) && kind === 'payment.returned' ? '沙箱款项已登记退回'
               : order.xuiDelivery && kind === 'delivery.delivered' ? '测试交付已完成'
               : Object.hasOwn(labels, kind) ? labels[kind] : '订单状态已更新'}</span>

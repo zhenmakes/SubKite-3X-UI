@@ -16,6 +16,7 @@ import (
 // Defines values for CheckoutMethod.
 const (
 	Desktop CheckoutMethod = "desktop"
+	Epusdt  CheckoutMethod = "epusdt"
 	Qr      CheckoutMethod = "qr"
 	Stripe  CheckoutMethod = "stripe"
 	Wap     CheckoutMethod = "wap"
@@ -25,6 +26,8 @@ const (
 func (e CheckoutMethod) Valid() bool {
 	switch e {
 	case Desktop:
+		return true
+	case Epusdt:
 		return true
 	case Qr:
 		return true
@@ -245,6 +248,12 @@ type AdminSettings struct {
 	// AlipaySandbox 当前允许支付宝沙箱付款，仅供测试
 	AlipaySandbox *bool `json:"alipaySandbox,omitempty"`
 
+	// EpusdtLive 当前允许 EPUSDT 正式付款
+	EpusdtLive *bool `json:"epusdtLive,omitempty"`
+
+	// EpusdtOrigin EPUSDT 收银台允许跳转的 HTTPS 源地址
+	EpusdtOrigin *string `json:"epusdtOrigin,omitempty"`
+
 	// Initialized 站点尚未初始化时返回 false，已完成安装时省略
 	Initialized *bool `json:"initialized,omitempty"`
 
@@ -373,17 +382,17 @@ type Checkout struct {
 	// Live true 表示正式收银台，须与请求一致
 	Live *bool `json:"live,omitempty"`
 
-	// Method desktop、wap 和 qr 为支付宝入口，stripe 为 Stripe 托管收银台
+	// Method desktop、wap 和 qr 为支付宝入口，stripe 和 epusdt 为各自的托管收银台，epusdt 仅支持正式付款
 	Method CheckoutMethod `json:"method"`
 
 	// QRCode 仅扫码支付返回，原样在本地编码为二维码
 	QRCode *string `json:"qrCode,omitempty"`
 
-	// URL 网站支付或 Stripe 收银台跳转地址
+	// URL 网站支付、Stripe 或 EPUSDT 收银台跳转地址
 	URL *string `json:"url,omitempty"`
 }
 
-// CheckoutMethod desktop、wap 和 qr 为支付宝入口，stripe 为 Stripe 托管收银台
+// CheckoutMethod desktop、wap 和 qr 为支付宝入口，stripe 和 epusdt 为各自的托管收银台，epusdt 仅支持正式付款
 type CheckoutMethod string
 
 // Credentials defines model for Credentials.
@@ -399,6 +408,21 @@ type Credentials struct {
 type DownloadLink struct {
 	// URL 仅本次显示的完整下载地址，请勿写入日志或缓存
 	URL string `json:"url"`
+}
+
+// EpusdtSettings defines model for EpusdtSettings.
+type EpusdtSettings struct {
+	Enabled bool `json:"enabled"`
+
+	// GatewayURL EPUSDT 网关的 HTTPS 源地址
+	GatewayURL string `json:"gatewayUrl"`
+	HasSecret  bool   `json:"hasSecret"`
+	NotifyURL  string `json:"notifyUrl"`
+
+	// PID 商户编号
+	PID       string `json:"pid"`
+	ReturnURL string `json:"returnUrl"`
+	Revision  int    `json:"revision"`
 }
 
 // Error defines model for Error.
@@ -493,6 +517,9 @@ type Order struct {
 	CreatedAt     string `json:"createdAt"`
 	Currency      string `json:"currency"`
 
+	// EpusdtAttempt 已通过 EPUSDT 发起支付
+	EpusdtAttempt *bool `json:"epusdtAttempt,omitempty"`
+
 	// Gifted 由管理员赠送，amountMinor 是原价，实收为零
 	Gifted *bool  `json:"gifted,omitempty"`
 	ID     string `json:"id"`
@@ -541,7 +568,7 @@ type Order struct {
 type OrderEvent struct {
 	CreatedAt string `json:"createdAt"`
 
-	// Kind order.created、order.cancelled、order.granted、payment.alipay_checkout、payment.stripe_checkout、payment.applied、payment.review、payment.checking、payment.returned、delivery.partial、delivery.failed、delivery.retry 或 delivery.delivered
+	// Kind order.created、order.cancelled、order.granted、payment.alipay_checkout、payment.stripe_checkout、payment.epusdt_checkout、payment.applied、payment.review、payment.checking、payment.returned、delivery.partial、delivery.failed、delivery.retry 或 delivery.delivered
 	Kind string `json:"kind"`
 }
 
@@ -682,8 +709,11 @@ type PaymentReview struct {
 	AlipaySandbox *bool `json:"alipaySandbox,omitempty"`
 
 	// Code duplicate、cancelled、expired、amount、currency、target 或 legacy
-	Code             string `json:"code"`
-	CreatedAt        string `json:"createdAt"`
+	Code      string `json:"code"`
+	CreatedAt string `json:"createdAt"`
+
+	// EpusdtLive EPUSDT 正式回执
+	EpusdtLive       *bool  `json:"epusdtLive,omitempty"`
 	ExpectedCurrency string `json:"expectedCurrency"`
 	ExpectedMinor    string `json:"expectedMinor"`
 	ID               string `json:"id"`
@@ -900,6 +930,12 @@ type SiteSettings struct {
 	// AlipaySandbox 当前允许支付宝沙箱付款，仅供测试
 	AlipaySandbox *bool `json:"alipaySandbox,omitempty"`
 
+	// EpusdtLive 当前允许 EPUSDT 正式付款
+	EpusdtLive *bool `json:"epusdtLive,omitempty"`
+
+	// EpusdtOrigin EPUSDT 收银台允许跳转的 HTTPS 源地址
+	EpusdtOrigin *string `json:"epusdtOrigin,omitempty"`
+
 	// Initialized 站点尚未初始化时返回 false，已完成安装时省略
 	Initialized *bool `json:"initialized,omitempty"`
 
@@ -1090,6 +1126,24 @@ type UpdateAlipaySettings struct {
 	// Sandbox 使用沙箱。旧客户端省略时仅允许继续使用沙箱。
 	Sandbox  *bool  `json:"sandbox,omitempty"`
 	SellerID string `json:"sellerId"`
+}
+
+// UpdateEpusdtSettings defines model for UpdateEpusdtSettings.
+type UpdateEpusdtSettings struct {
+	// ConfirmLive 启用正式收款时须显式确认为 true
+	ConfirmLive *bool `json:"confirmLive,omitempty"`
+	Enabled     bool  `json:"enabled"`
+
+	// GatewayURL EPUSDT 网关的 HTTPS 源地址，不含路径、查询参数和凭据
+	GatewayURL string `json:"gatewayUrl"`
+
+	// PID 商户编号
+	PID      string `json:"pid"`
+	Reason   string `json:"reason"`
+	Revision int    `json:"revision"`
+
+	// SecretKey 首次配置或更换网关、商户编号时须填写，否则省略时保留。禁止使用公开示例密钥。
+	SecretKey *string `json:"secretKey,omitempty"`
 }
 
 // UpdateSettingsRequest defines model for UpdateSettingsRequest.
@@ -1283,6 +1337,9 @@ type ReviewPaymentJSONRequestBody = PaymentReviewInput
 // UpdateAlipaySettingsJSONRequestBody defines body for UpdateAlipaySettings for application/json ContentType.
 type UpdateAlipaySettingsJSONRequestBody = UpdateAlipaySettings
 
+// UpdateEpusdtSettingsJSONRequestBody defines body for UpdateEpusdtSettings for application/json ContentType.
+type UpdateEpusdtSettingsJSONRequestBody = UpdateEpusdtSettings
+
 // UpdateStripeSettingsJSONRequestBody defines body for UpdateStripeSettings for application/json ContentType.
 type UpdateStripeSettingsJSONRequestBody = UpdateStripeSettings
 
@@ -1414,6 +1471,12 @@ type ServerInterface interface {
 	// UpdateAlipaySettings 保存支付宝渠道配置，停用后保留已有交易的查单和回调能力
 	// (POST /api/admin/payments/alipay)
 	UpdateAlipaySettings(w http.ResponseWriter, r *http.Request)
+	// GetEpusdtSettings 查看 EPUSDT 渠道配置和回调地址，不返回密钥
+	// (GET /api/admin/payments/epusdt)
+	GetEpusdtSettings(w http.ResponseWriter, r *http.Request)
+	// UpdateEpusdtSettings 保存 EPUSDT 正式收款配置，停用后保留已有交易的回调能力
+	// (POST /api/admin/payments/epusdt)
+	UpdateEpusdtSettings(w http.ResponseWriter, r *http.Request)
 	// GetStripeSettings 查看 Stripe 渠道配置和回调地址，不返回密钥
 	// (GET /api/admin/payments/stripe)
 	GetStripeSettings(w http.ResponseWriter, r *http.Request)
@@ -1522,7 +1585,7 @@ type ServerInterface interface {
 	// CheckOrderPayment 按订单绑定的渠道核实已发起的付款
 	// (POST /api/orders/{id}/check-payment)
 	CheckOrderPayment(w http.ResponseWriter, r *http.Request, id ResourceID)
-	// CheckoutOrder 按本人订单的价格快照发起支付宝或 Stripe 付款
+	// CheckoutOrder 按本人订单的价格快照发起支付宝、Stripe 或 EPUSDT 付款
 	// (POST /api/orders/{id}/checkout)
 	CheckoutOrder(w http.ResponseWriter, r *http.Request, id ResourceID, params CheckoutOrderParams)
 	// ListOrderEvents 用户按记录倒序查看本人订单的进度，每页最多 30 条
@@ -1695,6 +1758,18 @@ func (_ Unimplemented) GetAlipaySettings(w http.ResponseWriter, r *http.Request)
 // UpdateAlipaySettings 保存支付宝渠道配置，停用后保留已有交易的查单和回调能力
 // (POST /api/admin/payments/alipay)
 func (_ Unimplemented) UpdateAlipaySettings(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// GetEpusdtSettings 查看 EPUSDT 渠道配置和回调地址，不返回密钥
+// (GET /api/admin/payments/epusdt)
+func (_ Unimplemented) GetEpusdtSettings(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// UpdateEpusdtSettings 保存 EPUSDT 正式收款配置，停用后保留已有交易的回调能力
+// (POST /api/admin/payments/epusdt)
+func (_ Unimplemented) UpdateEpusdtSettings(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -1914,7 +1989,7 @@ func (_ Unimplemented) CheckOrderPayment(w http.ResponseWriter, r *http.Request,
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
-// CheckoutOrder 按本人订单的价格快照发起支付宝或 Stripe 付款
+// CheckoutOrder 按本人订单的价格快照发起支付宝、Stripe 或 EPUSDT 付款
 // (POST /api/orders/{id}/checkout)
 func (_ Unimplemented) CheckoutOrder(w http.ResponseWriter, r *http.Request, id ResourceID, params CheckoutOrderParams) {
 	w.WriteHeader(http.StatusNotImplemented)
@@ -2493,6 +2568,34 @@ func (siw *ServerInterfaceWrapper) UpdateAlipaySettings(w http.ResponseWriter, r
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.UpdateAlipaySettings(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetEpusdtSettings operation middleware
+func (siw *ServerInterfaceWrapper) GetEpusdtSettings(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetEpusdtSettings(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// UpdateEpusdtSettings operation middleware
+func (siw *ServerInterfaceWrapper) UpdateEpusdtSettings(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.UpdateEpusdtSettings(w, r)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -3715,6 +3818,12 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 	})
 	r.Group(func(r chi.Router) {
 		r.Post(options.BaseURL+"/api/admin/payments/stripe", wrapper.UpdateStripeSettings)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/api/admin/payments/epusdt", wrapper.GetEpusdtSettings)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/api/admin/payments/epusdt", wrapper.UpdateEpusdtSettings)
 	})
 	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/api/admin/settings", wrapper.GetAdminSettings)

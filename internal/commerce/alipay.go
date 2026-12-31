@@ -26,7 +26,7 @@ const AlipayNotifyPath = "/api/payments/alipay/notify"
 
 var (
 	ErrCheckoutExpired     = errors.New("too little time to start checkout")
-	ErrCheckoutUnavailable = errors.New("alipay checkout unavailable")
+	ErrCheckoutUnavailable = errors.New("checkout unavailable")
 	ErrCheckoutPermission  = errors.New("alipay QR checkout permission denied")
 	ErrCheckLater          = errors.New("payment query throttled")
 	ErrUnconfirmed         = errors.New("payment not confirmed")
@@ -69,7 +69,7 @@ func (s *Service) Checkout(ctx context.Context, id, owner string) (string, error
 	return result.URL, err
 }
 
-func (s *Service) payableOrder(ctx context.Context, tx *sql.Tx, id, owner string) (store.Order, error) {
+func (s *Service) payableOrder(ctx context.Context, tx *sql.Tx, id, owner, provider string) (store.Order, error) {
 	o, err := s.locked(tx).LockOrder(ctx, id)
 	if err != nil {
 		return store.Order{}, err
@@ -86,22 +86,25 @@ func (s *Service) payableOrder(ctx context.Context, tx *sql.Tx, id, owner string
 	if !o.PayBefore.Valid {
 		return store.Order{}, ErrCheckoutExpired
 	}
+	p, err := s.locked(tx).OrderPayment(ctx, id)
+	if err != nil {
+		return store.Order{}, err
+	}
+	if p.Provider != "" && p.Provider != provider {
+		return store.Order{}, ErrChannelBound
+	}
 	return o, nil
 }
 
 func (s *Service) checkoutOrder(ctx context.Context, tx *sql.Tx, id, owner string) (store.Order, error) {
-	o, err := s.payableOrder(ctx, tx, id, owner)
+	o, err := s.payableOrder(ctx, tx, id, owner, "alipay")
 	if err != nil {
 		return store.Order{}, err
 	}
 	if time.Until(o.PayBefore.Time) < time.Minute {
 		return store.Order{}, ErrCheckoutExpired
 	}
-	used, err := s.locked(tx).StripeAttempted(ctx, id)
-	if used {
-		return store.Order{}, ErrChannelBound
-	}
-	return o, err
+	return o, nil
 }
 
 // CheckoutWithMethod is the sandbox-only entry point for older clients.
@@ -131,6 +134,9 @@ func (s *Service) checkEnvironment(ctx context.Context, tx *sql.Tx, o store.Orde
 // CheckoutInEnvironment binds each payment to the active merchant revision.
 // The order lock serializes this binding with cancellation and grants.
 func (s *Service) CheckoutInEnvironment(ctx context.Context, id, owner, method string, live bool) (CheckoutResult, error) {
+	if method == "epusdt" {
+		return s.checkoutEpusdt(ctx, id, owner, live)
+	}
 	if method == "stripe" {
 		return s.checkoutStripe(ctx, id, owner, live)
 	}

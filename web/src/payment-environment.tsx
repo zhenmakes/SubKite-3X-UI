@@ -9,7 +9,7 @@ import type { UseFormRegisterReturn } from 'react-hook-form'
 type Props = {
   saved: {sandbox?: boolean; enabled: boolean}
   sandbox: boolean
-  onSwitch: (sandbox: boolean) => void
+  onSwitch?: (sandbox: boolean) => void
   enable: UseFormRegisterReturn<'enabled'>
   confirm: UseFormRegisterReturn<'confirmLive'>
   needsConfirmation: boolean
@@ -18,7 +18,7 @@ type Props = {
 }
 
 export function PaymentEnvironment({saved, sandbox, onSwitch, enable, confirm, needsConfirmation, error, disabled}: Props) {
-  const savedSandbox = saved.sandbox ?? true
+  const savedSandbox = onSwitch ? saved.sandbox ?? true : false
   return <fieldset className="surface payment-environment" disabled={disabled} aria-label="渠道与环境">
     <div className="payment-controls">
       <div className="flex items-center gap-2">
@@ -30,15 +30,15 @@ export function PaymentEnvironment({saved, sandbox, onSwitch, enable, confirm, n
       <label className="settings-switch">启用渠道
         <input role="switch" type="checkbox" {...enable}/>
       </label>
-      <label className="settings-switch">使用沙箱
+      {onSwitch && <label className="settings-switch">使用沙箱
         <input role="switch" type="checkbox" checked={sandbox} aria-describedby="payment-mode-help"
           onChange={e => onSwitch(e.target.checked)}/>
-      </label>
+      </label>}
     </div>
     <p id="payment-mode-help" aria-live="polite">
       {sandbox ? '正在编辑沙箱配置。沙箱付款仅用于测试，请勿上传生产密钥。'
         : <><strong>正在编辑生产配置。</strong>启用后将真实收款，需公网 HTTPS。仅交付本地样例，主控不会自动创建客户端。</>}
-      切换会清空未保存的输入，保存后生效。
+      {onSwitch ? '切换会清空未保存的输入，保存后生效。' : '此渠道仅支持正式支付。'}
     </p>
     {needsConfirmation && <div className="field">
       <label className="clear-password">

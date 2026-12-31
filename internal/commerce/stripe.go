@@ -62,22 +62,15 @@ func (s *Service) checkoutStripe(ctx context.Context, id, owner string, live boo
 	var a stripeAttempt
 	var client *stripe.Client
 	var order paykoi.CreateRequest
-	// The same order lock protects Alipay, Stripe and grants. Commit the
+	// The same order lock protects all channels and grants. Commit the
 	// original account revision and idempotency key before contacting Stripe.
 	err := s.pool.InTx(ctx, func(tx *sql.Tx) error {
-		o, err := s.payableOrder(ctx, tx, id, owner)
+		o, err := s.payableOrder(ctx, tx, id, owner, "stripe")
 		if err != nil {
 			return err
 		}
 		if !stripeAmount(o) {
 			return ErrInvalid
-		}
-		used, err := s.locked(tx).AlipayAttempted(ctx, id)
-		if err != nil {
-			return err
-		}
-		if used {
-			return ErrChannelBound
 		}
 		cfg, err := payments.StripeLatest(ctx, tx)
 		if err != nil {
@@ -190,10 +183,20 @@ func (s *Service) CheckPayment(ctx context.Context, id, owner string) (store.Ord
 	if err != nil {
 		return store.Order{}, err
 	}
-	a, err := readStripeAttempt(ctx, s.pool, id)
-	if errors.Is(err, sql.ErrNoRows) {
-		return s.CheckAlipay(ctx, id, owner)
+	p, err := store.New(s.pool).OrderPayment(ctx, id)
+	if err != nil {
+		return store.Order{}, err
 	}
+	switch p.Provider {
+	case "epusdt":
+		return s.checkEpusdt(ctx, o)
+	case "alipay":
+		return s.CheckAlipay(ctx, id, owner)
+	case "stripe":
+	default:
+		return store.Order{}, sql.ErrNoRows
+	}
+	a, err := readStripeAttempt(ctx, s.pool, id)
 	if err != nil {
 		return store.Order{}, err
 	}

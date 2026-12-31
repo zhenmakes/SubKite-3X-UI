@@ -67,6 +67,8 @@ func scanReview(row reviewScanner, pending *int) (contract.PaymentReview, error)
 		item.LegacyPayment = &legacy.Bool
 	}
 	switch provider.String {
+	case "epusdt":
+		item.EpusdtLive = new(true)
 	case "alipay":
 		if sandbox.Bool {
 			item.AlipaySandbox = new(true)

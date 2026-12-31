@@ -21,10 +21,6 @@ LEFT JOIN payment_sources p ON p.order_id=orders.id
 LEFT JOIN entitlements e ON e.subscription_id=orders.target_id AND e.version=1
 LEFT JOIN payment_sources t ON t.order_id=e.order_id
 WHERE orders.id=$1;
--- name: AlipayAttempted :one
-SELECT EXISTS (SELECT 1 FROM alipay_attempts WHERE order_id=$1);
--- name: StripeAttempted :one
-SELECT EXISTS (SELECT 1 FROM stripe_attempts WHERE order_id=$1);
 -- name: OwnedOrder :one
 SELECT * FROM orders WHERE id=$1 AND owner_id=$2;
 -- name: LockOrder :one

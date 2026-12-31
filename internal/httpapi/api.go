@@ -74,9 +74,10 @@ func newRouter(pool *db.DB, accounts *auth.Service, orders *commerce.Service, ap
 	})
 	if !staff {
 		r.Get("/sub/{token}", a.download)
-		// Provider authentication uses the signed POST form, never a cookie.
+		// Provider authentication uses the signed POST body, never a cookie.
 		r.Post(commerce.AlipayNotifyPath, a.alipayNotify)
 		r.Post(commerce.StripeWebhookPath, a.stripeWebhook)
+		r.Post(commerce.EpusdtNotifyPath, a.epusdtNotify)
 	}
 	r.NotFound(func(w http.ResponseWriter, _ *http.Request) { problem(w, 404, "not_found", "未找到该地址") })
 

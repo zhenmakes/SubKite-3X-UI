@@ -38,6 +38,7 @@ func TestPortalRouteSets(t *testing.T) {
 			want["GET /sub/{token}"] = true
 			want["POST /api/payments/alipay/notify"] = true
 			want["POST /api/payments/stripe/webhook"] = true
+			want["POST /api/payments/epusdt/notify"] = true
 		}
 		for path, entry := range spec.Paths {
 			scope := entry["x-portal"]

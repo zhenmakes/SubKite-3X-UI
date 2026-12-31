@@ -4,7 +4,7 @@
 
 SubKite 是一套自托管的订阅管理系统。用户可以选购套餐、查看订单、续费和管理订阅。运营人员可以管理用户与套餐，跟踪订单交付进度，并通过审计日志核对变更。
 
-> **项目状态**　当前版本用于开发与评估。可通过 [PayKoi](https://github.com/zhenmakes/paykoi) 接入支付宝与 Stripe。两者默认停用，分别提供[沙箱和正式支付](deploy/README.md#支付环境)。**正式支付会真实扣款，当前付款订单仅交付本地直连样例。** 尚未完成真实商户联调。管理员也可以单独赠送权益。[主控测试交付](deploy/README.md#主控测试交付)需管理员逐单批准，仅限获授权的隔离环境。
+> **项目状态**　当前版本用于开发与评估。通过 [PayKoi](https://github.com/zhenmakes/paykoi) 接入支付，各渠道默认停用。支付宝和 Stripe 提供[沙箱和正式支付](deploy/README.md#支付环境)，[EPUSDT](deploy/README.md#epusdt) 仅支持正式收款。**正式支付会真实扣款，当前付款订单仅交付本地直连样例。** 尚未完成真实商户联调。管理员也可以单独赠送权益。[主控测试交付](deploy/README.md#主控测试交付)需管理员逐单批准，仅限获授权的隔离环境。
 
 ## 选择入口
 
@@ -26,7 +26,7 @@ SubKite 是一套自托管的订阅管理系统。用户可以选购套餐、查
 | 工单中心 | 提交问题、关联本人订单或订阅，查看回复和结单记录。客服与管理员可筛选、回复、关闭工单并查看关联业务进度 |
 | 模拟用量 | 按线路核对累计计数，显示共享额度、可信采集时间和异常提示。额度用尽时停止订阅下载 |
 | 付款核对 | 按订单和状态筛选异常回执，逐笔核对并登记退回结果，保留原有订阅权益 |
-| 支付渠道 | 支付宝支持电脑网站、手机网站和扫码支付。Stripe 支持托管收银台一次性付款。两者分别保存沙箱与正式凭据，按交易原环境查单和验证通知。沙箱流水不计入实收 |
+| 支付渠道 | 支付宝支持电脑网站、手机网站和扫码支付，Stripe 支持托管收银台一次性付款。EPUSDT 支持人民币计价、TRON 网络 USDT 付款，仅通过验签并匹配原单的通知入账。沙箱流水不计入实收 |
 | 运营后台 | 运营总览、客服授权、用户禁用与恢复、套餐编辑与上下架、订阅暂停与恢复、按操作类型和日期查询审计历史 |
 | 系统设置 | 站点名称与 Logo、自助注册开关、暂停与恢复下单、SMTP 配置校验与保存（暂不发送邮件） |
 | 面板管理 | 登记多个 3X-UI 主控，手动测试连接、同步远程节点和入站，查看本地快照 |
@@ -91,7 +91,7 @@ SubKite 采用源码可用许可 [AGPLNC-1.0](LICENSE)（PerryLink 版，2026-12
 
 SubKite is a self-hosted subscription management system. Customers can compare plans side by side, track order timelines, renew subscriptions, and manage access. Operators can manage accounts and plans, track fulfillment, and review changes in the audit log.
 
-> **Project status**　For development and evaluation. [PayKoi](https://github.com/zhenmakes/paykoi) supports Alipay and Stripe with independent [sandbox and live settings](deploy/README.md#支付环境). Both channels default to disabled with sandbox selected. **Live payments move real money. Paid orders currently deliver local direct-connection samples only.** Live merchant verification is pending. Administrators can also grant benefits at no charge. [Test fulfillment](deploy/README.md#主控测试交付) requires explicit approval per order in an authorized, isolated environment.
+> **Project status**　For development and evaluation. [PayKoi](https://github.com/zhenmakes/paykoi) supports Alipay and Stripe with independent [sandbox and live settings](deploy/README.md#支付环境) and [EPUSDT](deploy/README.md#epusdt) for live payments only. All channels default to disabled. **Live payments move real money. Paid orders currently deliver local direct-connection samples only.** Live merchant verification is pending. Administrators can also grant benefits at no charge. [Test fulfillment](deploy/README.md#主控测试交付) requires explicit approval per order in an authorized, isolated environment.
 
 ### Choose a portal
 
@@ -113,7 +113,7 @@ Each portal requires its own sign-in. Support staff can use the same account in 
 | Support tickets | Open a ticket about an order or subscription, follow replies and review the resolution. Support staff and administrators can review linked service status, filter, reply to and close tickets |
 | Simulated usage | Check cumulative per-line readings against the shared allowance, show the last trusted sample and flag anomalies. Exhausted subscriptions cannot download a configuration |
 | Payment review | Review unusual receipts and record completed returns without transferring funds or changing existing entitlements |
-| Payment channels | Use Alipay desktop, mobile web or QR payments, or Stripe-hosted Checkout for one-time payments. Status queries and signed notifications use the original credentials and environment. Revenue excludes sandbox transactions |
+| Payment channels | Use Alipay desktop, mobile web or QR payments, Stripe-hosted Checkout, or EPUSDT for CNY orders paid in USDT on TRON. EPUSDT requires a verified callback matching the original quote. Revenue excludes sandbox transactions |
 | Administration | Dashboard, support access controls, account suspension and reactivation, plan editing and publication, subscription controls, searchable audit history by action and date |
 | System settings | Site name and logo, self-registration controls, pause or resume new orders, SMTP configuration and validation (email delivery is not yet available) |
 | Panel management | Register multiple 3X-UI panels, test connections, manually sync remote nodes and inbounds, and view local snapshots |

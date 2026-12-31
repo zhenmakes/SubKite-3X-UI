@@ -127,6 +127,17 @@ export function useStripeSettings(user: User) {
   })
 }
 
+export function useEpusdtSettings(user: User) {
+  return useQuery({
+    queryKey: ['admin', user.id, 'epusdt'],
+    enabled: user.role === 'admin',
+    queryFn: ({signal}) => unwrap(api.GET('/api/admin/payments/epusdt', {signal})),
+    staleTime: 0,
+    gcTime: 0,
+    refetchOnWindowFocus: false,
+  })
+}
+
 export function useAudit(user: User) {
   return useQuery({
     queryKey: ['admin', user.id, 'audit'],
@@ -147,6 +158,7 @@ export function useAuditSearch(user: User, body?: AuditSearchInput) {
 }
 
 export const operations = {
+  updateEpusdt: (body: Model['UpdateEpusdtSettings']) => unwrap(api.POST('/api/admin/payments/epusdt', {body})),
   updateStripe: (body: Model['UpdateStripeSettings']) => unwrap(api.POST('/api/admin/payments/stripe', {body})),
   updateAlipay: (body: Model['UpdateAlipaySettings']) => unwrap(api.POST('/api/admin/payments/alipay', {body})),
   reviewPayment: (id: string, body: Model['PaymentReviewInput']) =>

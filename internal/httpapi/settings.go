@@ -51,6 +51,15 @@ func (a *API) GetSite(w http.ResponseWriter, r *http.Request) {
 			out.StripeLive = new(true)
 		}
 	}
+	epusdt, err := payments.EpusdtLatest(r.Context(), a.pool)
+	if err != nil {
+		fail(w, err)
+		return
+	}
+	if epusdt.Enabled && payments.ValidLiveURL(notify) {
+		out.EpusdtLive = new(true)
+		out.EpusdtOrigin = &epusdt.GatewayURL
+	}
 	ready, err := a.auth.Initialized(r.Context())
 	if !ready {
 		out.Initialized = &ready

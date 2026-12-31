@@ -14,10 +14,10 @@ export function alipayAccount(saved: Saved, sandbox: boolean) {
   return sandbox === (saved.sandbox ?? true) ? saved : saved.alternate ?? {appId: '', sellerId: '', hasKeys: false}
 }
 
-// Password inputs strip pasted line breaks. Normalize a full PEM block to
-// the same Base64 format accepted by the server for single-line keys.
+// Preserve the pasted text while editing. Submit one Base64 line for
+// both PEM blocks and wrapped Base64, regardless of clipboard line endings.
 const key = z.string().trim().transform(value =>
-  value.replace(/^-----BEGIN ((?:RSA )?(?:PRIVATE|PUBLIC) KEY)-----([\s\S]+)-----END \1-----$/, '$2').trim())
+  value.replace(/^-----BEGIN ((?:RSA )?(?:PRIVATE|PUBLIC) KEY)-----([\s\S]+)-----END \1-----$/, '$2').replace(/\s+/g, ''))
 
 export function alipayInput(saved: Saved) {
   return z.object({

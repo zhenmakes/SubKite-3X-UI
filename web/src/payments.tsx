@@ -7,24 +7,27 @@
 import { useState } from 'react'
 import { useForm, useWatch } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
-import { Check, CreditCard, KeyRound, RefreshCw } from 'lucide-react'
+import { Check, CreditCard, Eye, EyeOff, KeyRound, RefreshCw } from 'lucide-react'
 import { operations, query, SettingsConflict, useAlipaySettings, type Model, type User } from './api/admin'
 import { alipayAccount, alipayDefaults, alipayInput, type AlipayForm } from './alipay-input'
 import { PaymentEnvironment } from './payment-environment'
 import { StripeSettings } from './stripe-settings'
+import { EpusdtSettings } from './epusdt-settings'
 import { Button, Failure, Loader, Notice } from './ui'
 import './settings.css'
 
 type Saved = Model['AlipaySettings']
+const maskedKeys = {privateKey: false, alipayPublicKey: false}
 
 export function Payments({user}: {user: User}) {
-  const [stripe, setStripe] = useState(false)
+  const [channel, setChannel] = useState('支付宝')
+  const Settings = channel === 'Stripe' ? StripeSettings : channel === 'EPUSDT' ? EpusdtSettings : AlipaySettings
   return <>
     <div className="inbox-switch w-fit mb-4 text-sm" role="group" aria-label="选择支付渠道">
-      <button type="button" aria-pressed={!stripe} onClick={() => setStripe(false)}>支付宝</button>
-      <button type="button" aria-pressed={stripe} onClick={() => setStripe(true)}>Stripe</button>
+      {['支付宝', 'Stripe', 'EPUSDT'].map(name =>
+        <button key={name} type="button" aria-pressed={channel === name} onClick={() => setChannel(name)}>{name}</button>)}
     </div>
-    {stripe ? <StripeSettings key={user.id} user={user}/> : <AlipaySettings key={user.id} user={user}/>}
+    <Settings key={user.id} user={user}/>
   </>
 }
 
@@ -41,6 +44,7 @@ function AlipayEditor({user, current, loading, reload}: {
   user: User; current: Saved; loading: boolean; reload: () => Promise<Saved | undefined>
 }) {
   const [saved, setSaved] = useState(current)
+  const [visible, setVisible] = useState(maskedKeys)
   const [success, setSuccess] = useState(false)
   const [conflict, setConflict] = useState(false)
   const {control, register, reset, resetField, setError, handleSubmit, formState: {errors, dirtyFields, isSubmitting}} =
@@ -53,6 +57,7 @@ function AlipayEditor({user, current, loading, reload}: {
   const stale = conflict || current.revision !== saved.revision
   const changed = Object.keys(dirtyFields).some(key => key !== 'reason' && key !== 'confirmLive')
   const restore = (next: Saved) => {
+    setVisible(maskedKeys)
     setSaved(next)
     reset(alipayDefaults(next))
     setConflict(false)
@@ -60,6 +65,7 @@ function AlipayEditor({user, current, loading, reload}: {
   }
   const submit = handleSubmit(async body => {
     if (stale || !changed || query.getQueryData<User>(['me'])?.id !== user.id) return
+    setVisible(maskedKeys)
     resetField('confirmLive')
     try {
       // Keep keys out of the query and mutation caches.
@@ -81,7 +87,10 @@ function AlipayEditor({user, current, loading, reload}: {
   return <form aria-label="支付宝配置" className="settings" onSubmit={submit} noValidate autoComplete="off"
     aria-busy={isSubmitting} onChange={() => setSuccess(false)}>
     <PaymentEnvironment saved={saved} sandbox={sandbox} disabled={isSubmitting}
-      onSwitch={mode => reset({...alipayDefaults(saved, mode), enabled}, {keepDefaultValues: true})}
+      onSwitch={mode => {
+        setVisible(maskedKeys)
+        reset({...alipayDefaults(saved, mode), enabled}, {keepDefaultValues: true})
+      }}
       enable={register('enabled', {onChange: () => resetField('confirmLive')})}
       confirm={register('confirmLive')} needsConfirmation={!sandbox && enabled && changed} error={errors.confirmLive?.message}/>
     <fieldset disabled={isSubmitting} className="settings-grid">
@@ -104,14 +113,27 @@ function AlipayEditor({user, current, loading, reload}: {
         </header>
         <div className="settings-body">
           <p>使用 RSA2，支持 PEM 或 Base64 格式，密钥长度至少 2048 位。请使用支付宝提供的公钥，勿填应用公钥。</p>
-          {([['privateKey', '应用私钥'], ['alipayPublicKey', '支付宝公钥']] as const).map(([field, label]) =>
-            <div key={field} className="field">
-              <label htmlFor={field}>{label}</label>
-              <input id={field} {...register(field)} type="password" autoComplete="new-password" spellCheck={false}
-                placeholder={account.hasKeys ? '已设置，留空保留' : sandbox ? '粘贴沙箱密钥' : '粘贴生产密钥'} aria-invalid={!!errors[field]}/>
-              {errors[field] && <small role="alert">{errors[field].message}</small>}
-            </div>)}
-          <p>保存后不回显密钥。更换密钥、应用或卖家时，需同时填写两项密钥。</p>
+          {([['privateKey', '应用私钥'], ['alipayPublicKey', '支付宝公钥']] as const).map(([field, label]) => {
+            const shown = visible[field]
+            const action = shown ? '隐藏' : '显示'
+            return <div key={field} className="field payment-key">
+              <div className="flex items-center justify-between gap-2">
+                <label htmlFor={field}>{label}</label>
+                <button type="button" className="help-link" aria-label={action + label} aria-controls={field}
+                  onClick={() => setVisible(previous => ({...previous, [field]: !previous[field]}))}>
+                  {shown ? <EyeOff size={15} aria-hidden/> : <Eye size={15} aria-hidden/>}{action}
+                </button>
+              </div>
+              <textarea id={field} {...register(field)} rows={3} className={shown ? 'mono' : 'mono key-masked'}
+                autoComplete="off" spellCheck={false} autoCapitalize="none" autoCorrect="off" translate="no"
+                onCopy={e => { if (!shown) e.preventDefault() }} onCut={e => { if (!shown) e.preventDefault() }}
+                onDragStart={e => { if (!shown) e.preventDefault() }}
+                placeholder={account.hasKeys ? '已设置，留空保留' : sandbox ? '粘贴沙箱密钥' : '粘贴生产密钥'}
+                aria-invalid={!!errors[field]} aria-describedby={errors[field] ? field + '-error' : undefined}/>
+              {errors[field] && <small id={field + '-error'} role="alert">{errors[field].message}</small>}
+            </div>
+          })}
+          <p>仅可查看本次输入的内容。保存后不回显密钥。更换密钥、应用或卖家时，需同时填写两项密钥。</p>
         </div>
       </section>
     </fieldset>

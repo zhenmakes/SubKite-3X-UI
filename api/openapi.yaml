@@ -151,6 +151,42 @@ paths:
                 $ref: '#/components/schemas/StripeSettings'
         default:
           $ref: '#/components/responses/ApiError'
+  /api/admin/payments/epusdt:
+    x-portal: staff
+    get:
+      operationId: GetEpusdtSettings
+      security:
+        - adminSession: []
+      summary: 查看 EPUSDT 渠道配置和回调地址，不返回密钥
+      responses:
+        '200':
+          description: 当前渠道配置
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EpusdtSettings'
+        default:
+          $ref: '#/components/responses/ApiError'
+    post:
+      operationId: UpdateEpusdtSettings
+      security:
+        - adminSession: []
+      summary: 保存 EPUSDT 正式收款配置，停用后保留已有交易的回调能力
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateEpusdtSettings'
+      responses:
+        '200':
+          description: 已保存的渠道配置
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EpusdtSettings'
+        default:
+          $ref: '#/components/responses/ApiError'
   /api/admin/settings:
     x-portal: staff
     get:
@@ -731,7 +767,7 @@ paths:
     x-portal: user
     post:
       operationId: CheckoutOrder
-      summary: 按本人订单的价格快照发起支付宝或 Stripe 付款
+      summary: 按本人订单的价格快照发起支付宝、Stripe 或 EPUSDT 付款
       parameters:
         - $ref: '#/components/parameters/ResourceID'
         - name: method
@@ -1634,15 +1670,15 @@ components:
         reason: {type: string, minLength: 2, maxLength: 300}
     CheckoutMethod:
       type: string
-      description: desktop、wap 和 qr 为支付宝入口，stripe 为 Stripe 托管收银台
-      enum: [desktop, wap, qr, stripe]
+      description: desktop、wap 和 qr 为支付宝入口，stripe 和 epusdt 为各自的托管收银台，epusdt 仅支持正式付款
+      enum: [desktop, wap, qr, stripe, epusdt]
     Checkout:
       type: object
       required: [method]
       properties:
         method: {$ref: '#/components/schemas/CheckoutMethod'}
         live: {type: boolean, description: true 表示正式收银台，须与请求一致}
-        url: {type: string, description: 网站支付或 Stripe 收银台跳转地址}
+        url: {type: string, description: 网站支付、Stripe 或 EPUSDT 收银台跳转地址}
         qrCode: {type: string, x-go-name: QRCode, description: 仅扫码支付返回，原样在本地编码为二维码}
         expiresAt: {type: string, format: date-time, description: 本次收银台最晚有效时间}
     AlipayCredentialSummary:
@@ -1709,6 +1745,29 @@ components:
         apiKey: {type: string, writeOnly: true, maxLength: 512, description: 须与所选环境匹配，省略时保留该环境已有密钥}
         webhookSecret: {type: string, writeOnly: true, maxLength: 512, description: 当前环境的端点签名密钥，省略保留，空字符串清除}
         reason: {type: string, minLength: 2, maxLength: 300}
+    EpusdtSettings:
+      type: object
+      required: [revision, enabled, gatewayUrl, pid, hasSecret, notifyUrl, returnUrl]
+      properties:
+        revision: {type: integer, minimum: 1}
+        enabled: {type: boolean}
+        gatewayUrl: {type: string, description: EPUSDT 网关的 HTTPS 源地址}
+        pid: {type: string, x-go-name: PID, description: 商户编号}
+        hasSecret: {type: boolean}
+        notifyUrl: {type: string}
+        returnUrl: {type: string}
+    UpdateEpusdtSettings:
+      type: object
+      required: [revision, enabled, gatewayUrl, pid, reason]
+      additionalProperties: false
+      properties:
+        revision: {type: integer, minimum: 1}
+        enabled: {type: boolean}
+        confirmLive: {type: boolean, description: 启用正式收款时须显式确认为 true}
+        gatewayUrl: {type: string, maxLength: 1024, description: EPUSDT 网关的 HTTPS 源地址，不含路径、查询参数和凭据}
+        pid: {type: string, x-go-name: PID, maxLength: 128, pattern: '^[A-Za-z0-9_-]*$', description: 商户编号}
+        secretKey: {type: string, writeOnly: true, minLength: 16, maxLength: 512, pattern: '^[!-~]+$', description: 首次配置或更换网关、商户编号时须填写，否则省略时保留。禁止使用公开示例密钥。}
+        reason: {type: string, minLength: 2, maxLength: 300}
     SiteSettings:
       type: object
       required: [siteName, logoUrl, registrationEnabled, orderingPaused]
@@ -1716,6 +1775,8 @@ components:
         siteName: {type: string, minLength: 1, maxLength: 48}
         alipayLive: {type: boolean, description: 当前允许支付宝正式付款}
         stripeLive: {type: boolean, description: 当前允许 Stripe 正式付款}
+        epusdtLive: {type: boolean, description: 当前允许 EPUSDT 正式付款}
+        epusdtOrigin: {type: string, description: EPUSDT 收银台允许跳转的 HTTPS 源地址}
         alipaySandbox: {type: boolean, description: 当前允许支付宝沙箱付款，仅供测试}
         stripeSandbox: {type: boolean, description: 当前允许 Stripe 测试付款}
         logoUrl: {type: string, maxLength: 1024, description: 'HTTPS 地址或以 / 开头的站内路径，留空使用默认图标'}
@@ -2160,6 +2221,7 @@ components:
         legacyPayment: {type: boolean, description: 旧版模拟回执，不涉及真实资金}
         alipayLive: {type: boolean, description: 支付宝正式回执}
         stripeLive: {type: boolean, description: Stripe 正式回执}
+        epusdtLive: {type: boolean, description: EPUSDT 正式回执}
         alipaySandbox: {type: boolean, description: 支付宝沙箱回执，不计入实收}
         stripeSandbox: {type: boolean, description: Stripe 测试回执，不计入实收}
         planName: {type: string}
@@ -2196,7 +2258,7 @@ components:
       properties:
         kind:
           type: string
-          description: 'order.created、order.cancelled、order.granted、payment.alipay_checkout、payment.stripe_checkout、payment.applied、payment.review、payment.checking、payment.returned、delivery.partial、delivery.failed、delivery.retry 或 delivery.delivered'
+          description: 'order.created、order.cancelled、order.granted、payment.alipay_checkout、payment.stripe_checkout、payment.epusdt_checkout、payment.applied、payment.review、payment.checking、payment.returned、delivery.partial、delivery.failed、delivery.retry 或 delivery.delivered'
         createdAt: {type: string}
     OrderEventPage:
       type: object
@@ -2236,6 +2298,7 @@ components:
         legacyPayment: {type: boolean, description: 旧版模拟支付记录，不计收入}
         alipayAttempt: {type: boolean, description: 已通过支付宝发起支付}
         stripeAttempt: {type: boolean, description: 已通过 Stripe 发起支付}
+        epusdtAttempt: {type: boolean, description: 已通过 EPUSDT 发起支付}
         paymentLive: {type: boolean, description: 已绑定正式支付，历史尝试省略表示沙箱}
         targetLive: {type: boolean, description: 续费或加量时沿用原订阅购买环境，省略表示未限定}
         xuiTestPanel: {type: string, description: 仅管理员订单列表提示符合测试交付条件的面板显示名}

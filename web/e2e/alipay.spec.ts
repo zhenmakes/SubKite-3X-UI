@@ -10,6 +10,8 @@ import { adminURL, userURL } from './portals'
 import { goToAdminView } from './admin-nav'
 
 test('管理员可配置和停用沙箱，保存后清空密钥，版本冲突时重新载入', async ({page}) => {
+  const privateSample = 'ZXhh\nbXBsZS0x'
+  const publicSample = 'ZXhhbXBs\nZS0y'
   let saved: Model['AlipaySettings'] = {
     enabled: false, hasKeys: false, revision: 1, appId: '', sellerId: '',
     notifyUrl: 'https://example.test/api/payments/alipay/notify', returnUrl: 'https://example.test/orders?alipay=return',
@@ -30,7 +32,8 @@ test('管理员可配置和停用沙箱，保存后清空密钥，版本冲突�
       expect(body.revision).toBe(saved.revision)
       expect(body.reason).toBe('验收沙箱配置')
       if (++posts === 1) {
-        expect(body.privateKey === 'example-one' && body.alipayPublicKey === 'example-two').toBe(true)
+        expect(body.privateKey).toBe(privateSample.replace('\n', ''))
+        expect(body.alipayPublicKey).toBe(publicSample.replace('\n', ''))
       } else {
         expect(body).not.toHaveProperty('privateKey')
         expect(body).not.toHaveProperty('alipayPublicKey')
@@ -53,23 +56,51 @@ test('管理员可配置和停用沙箱，保存后清空密钥，版本冲突�
   await input('启用渠道').press('Space')
   await input('APP ID').fill('123')
   await input('卖家 UID').fill('456')
-  await input('应用私钥').fill('example-one')
+  const privateKey = input('应用私钥')
+  const publicKey = input('支付宝公钥')
+  const toggle = (name: string) => page.getByRole('button', {name, exact: true})
+  for (const key of [privateKey, publicKey]) {
+    await expect(key).toHaveJSProperty('tagName', 'TEXTAREA')
+    await expect(key).toHaveCSS('resize', 'vertical')
+    await key.scrollIntoViewIfNeeded()
+    const {x, y, width, height} = (await key.boundingBox())!
+    await page.mouse.move(x + width - 5, y + height - 5)
+    await page.mouse.down()
+    await page.mouse.move(x + width + 24, y + height + 40, {steps: 5})
+    await page.mouse.up()
+    await expect.poll(async () => (await key.boundingBox())!.height).toBeGreaterThan(height)
+    expect((await key.boundingBox())!.width).toBe(width)
+  }
+  await privateKey.fill(privateSample)
   await input('操作原因').fill('验收沙箱配置')
   await save.click()
   await expect(page.getByText('请填写支付宝公钥')).toBeVisible()
   expect(posts).toBe(0)
-  await input('支付宝公钥').fill('example-two')
+  await publicKey.fill(publicSample)
+  for (const key of [privateKey, publicKey]) await expect(key).toHaveCSS('-webkit-text-security', 'disc')
+  await toggle('显示应用私钥').press('Enter')
+  await expect(privateKey).toHaveCSS('-webkit-text-security', 'none')
+  await expect(publicKey).toHaveCSS('-webkit-text-security', 'disc')
+  await toggle('显示支付宝公钥').click()
+  await toggle('隐藏应用私钥').press('Space')
+  await expect(privateKey).toHaveCSS('-webkit-text-security', 'disc')
+  await expect(publicKey).toHaveCSS('-webkit-text-security', 'none')
+  await expect(privateKey).toHaveValue(privateSample)
+  await expect(publicKey).toHaveValue(publicSample)
   await save.click()
   await expect(page.getByText('支付配置已保存')).toBeVisible()
   await expect(input('应用私钥')).toHaveValue('')
   await expect(input('支付宝公钥')).toHaveValue('')
   await expect(input('操作原因')).toHaveValue('')
+  await expect(toggle('显示支付宝公钥')).toBeVisible()
   await input('应用私钥').fill('unsaved-sandbox-key')
+  await toggle('显示应用私钥').click()
   await input('操作原因').fill('未保存的内容')
   await input('使用沙箱').press('Space')
   await expect(input('启用渠道')).toBeChecked()
   await expect(page.getByText(/启用后将真实收款/)).toBeVisible()
   await expect(input('应用私钥')).toHaveValue('')
+  await expect(toggle('显示应用私钥')).toBeVisible()
   await expect(input('操作原因')).toHaveValue('')
   await expect(input('APP ID')).toHaveValue('')
   await expect(input('卖家 UID')).toHaveValue('')

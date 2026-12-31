@@ -51,5 +51,18 @@ func TestPaymentEnvironmentUpgrade(t *testing.T) {
 		var count int
 		require.NoError(t, pool.QueryRowContext(ctx, "SELECT count(*) FROM payment_sources WHERE sandbox").Scan(&count))
 		require.Equal(t, 2, count)
+		_, err = p.UpTo(ctx, version+1)
+		require.NoError(t, err)
+		require.NoError(t, pool.QueryRowContext(ctx, "SELECT count(*) FROM payment_sources WHERE sandbox").Scan(&count))
+		require.Equal(t, 2, count)
+		require.NoError(t, pool.QueryRowContext(ctx, "SELECT count(*) FROM epusdt_settings WHERE enabled").Scan(&count))
+		require.Zero(t, count)
+		_, err = p.Down(ctx)
+		require.NoError(t, err)
+		_, err = p.UpTo(ctx, version+1)
+		require.NoError(t, err)
+		exec("INSERT INTO epusdt_settings(revision) VALUES (2)")
+		_, err = p.Down(ctx)
+		require.ErrorContains(t, err, "restore_pre_epusdt_backup")
 	})
 }

@@ -13,6 +13,7 @@ export const actionNames: Record<string, string> = {
   'payment.checking': '开始付款核对', 'payment.returned': '登记异常款项已退回',
   'payment.alipay_settings': '修改支付宝渠道配置', 'payment.alipay_checkout': '发起支付宝支付',
   'payment.stripe_settings': '修改 Stripe 渠道配置', 'payment.stripe_checkout': '发起 Stripe 支付',
+  'payment.epusdt_settings': '修改 EPUSDT 渠道配置', 'payment.epusdt_checkout': '发起 EPUSDT 支付',
   'usage.accepted': '计入模拟用量', 'usage.regression': '用量计数回退',
   'ticket.created': '新建工单', 'ticket.replied': '回复工单', 'ticket.closed': '关闭工单',
   'account.password': '修改登录密码', 'session.revoke': '退出指定会话', 'session.revoke_others': '退出其他会话',
@@ -37,6 +38,7 @@ export function auditAction(entry: AuditEntry) {
 export function auditDetail(entry: AuditEntry) {
   if (entry.action === 'payment.alipay_checkout') return entry.detail === 'live' ? '支付宝正式支付' : '支付宝沙箱支付'
   if (entry.action === 'payment.stripe_checkout') return entry.detail === 'live' ? 'Stripe 正式支付' : 'Stripe 托管收银台 · 沙箱测试'
+  if (entry.action === 'payment.epusdt_checkout') return 'EPUSDT 正式支付 · USDT (TRC20)'
   if (entry.action === 'usage.regression' && !entry.actor && entry.detail === 'xui') return '测试主控汇总用量低于上次可信读数'
   if (entry.action === 'panel.synced') return syncResult(entry.detail)
   if (entry.action === 'admin.created' && entry.detail === 'web') return '网页安装向导'

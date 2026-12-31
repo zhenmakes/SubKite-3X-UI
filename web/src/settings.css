@@ -44,6 +44,25 @@ Anthropic, PBC or any other Excluded Party.  There is NO WARRANTY.
   .payment-controls > div { margin-right: auto }
   .payment-environment .clear-password { color: var(--text) }
   .payment-environment .clear-password input { flex-shrink: 0 }
+  .payment-key { grid-template-columns: minmax(0, 1fr) }
+  .payment-key .help-link { min-height: 26px }
+  .payment-key textarea {
+    grid-area: 2 / 1; min-width: 0; min-height: 68px; line-height: 1.5;
+    resize: vertical; overflow: auto; overflow-wrap: anywhere;
+  }
+  .payment-key textarea[aria-invalid=true] { border-color: var(--error) }
+  .payment-key .key-masked:not(:placeholder-shown) { -webkit-text-security: disc }
+  /* Browsers without text masking still need to conceal the key, including selections. */
+  @supports not (-webkit-text-security: disc) {
+    .payment-key .key-masked:not(:placeholder-shown) {
+      color: transparent; caret-color: var(--text); transition: none; forced-color-adjust: none;
+    }
+    .payment-key .key-masked::selection { color: transparent }
+    .payment-key:has(.key-masked:not(:placeholder-shown))::after {
+      content: '••••••••'; grid-area: 2 / 1; align-self: start; padding: 10px 12px;
+      pointer-events: none; user-select: none; letter-spacing: 2px;
+    }
+  }
   @container account (max-width: 560px) {
     .payment-controls { display: grid; grid-template-columns: minmax(0, 1fr) }
   }

@@ -19,12 +19,12 @@ import { hide, show, useOverlay } from './overlay'
 import { ThemePicker } from './theme'
 import { SessionControls } from './session-controls'
 import { allowedRole } from './entry'
-import { checkoutReturn } from './checkout'
+import { checkoutReturn, gateways } from './checkout'
 
 // Remove gateway parameters before the router or any API request uses this URL.
 if (location.pathname === '/orders' && location.search) {
   const params = new URLSearchParams(location.search)
-  if (params.has('alipay') || params.has('stripe')) {
+  if (gateways.some(gateway => params.has(gateway))) {
     history.replaceState(history.state, '', '/orders')
     const returned = checkoutReturn(params)
     if (returned) show({view: 'order', ...returned})

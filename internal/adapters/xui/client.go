@@ -93,8 +93,19 @@ type panel struct {
 	token  string
 }
 
-// Each request performs its own DNS check and TLS handshake. The transport never
-// consults proxy environment variables or follows redirects.
+// PublicTransport verifies every DNS answer before connecting to a public
+// address. It ignores proxy settings. Callers must disable redirects.
+func (c Client) PublicTransport() http.RoundTripper {
+	return &http.Transport{
+		DialContext:            c.dialPublic,
+		TLSClientConfig:        &tls.Config{MinVersion: tls.VersionTLS12, RootCAs: c.roots},
+		TLSHandshakeTimeout:    5 * time.Second,
+		DisableKeepAlives:      true,
+		DisableCompression:     true,
+		MaxResponseHeaderBytes: 32 << 10,
+	}
+}
+
 func (c Client) panel(baseURL, token string) (*panel, error) {
 	origin, path, err := NormalizeBase(baseURL)
 	if err != nil {
@@ -104,14 +115,7 @@ func (c Client) panel(baseURL, token string) (*panel, error) {
 		return nil, invalid
 	}
 	client := http.Client{
-		Transport: &http.Transport{
-			DialContext:            c.dialPublic,
-			TLSClientConfig:        &tls.Config{MinVersion: tls.VersionTLS12, RootCAs: c.roots},
-			TLSHandshakeTimeout:    5 * time.Second,
-			DisableKeepAlives:      true,
-			DisableCompression:     true,
-			MaxResponseHeaderBytes: 32 << 10,
-		},
+		Transport:     c.PublicTransport(),
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 	}
 	return &panel{client: client, origin: origin, path: path, token: token}, nil

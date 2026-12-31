@@ -12,6 +12,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"net/http"
 	"strconv"
 	"strings"
 	"time"
@@ -36,12 +37,13 @@ var (
 )
 
 type Service struct {
-	pool          *db.DB
-	jobs          *river.Client[*sql.Tx]
-	panel         Panel
-	key           []byte
-	test          *testDelivery
-	paymentOrigin string
+	pool            *db.DB
+	jobs            *river.Client[*sql.Tx]
+	panel           Panel
+	key             []byte
+	test            *testDelivery
+	paymentOrigin   string
+	epusdtTransport http.RoundTripper
 }
 
 // New creates either a producer-only client or a producer plus workers.

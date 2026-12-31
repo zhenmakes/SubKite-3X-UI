@@ -15,7 +15,7 @@ require (
 	github.com/riverqueue/river/riverdriver/riversqlite v0.51.3
 	github.com/stretchr/testify v1.12.1
 	github.com/stripe/stripe-go/v87 v87.3.0
-	github.com/zhenmakes/paykoi v0.0.0-20261231093513-446a67e704b7
+	github.com/zhenmakes/paykoi v0.0.0-20261231164127-493f4fdcc3eb
 	go.yaml.in/yaml/v3 v3.0.6
 	golang.org/x/crypto v0.62.0
 	modernc.org/sqlite v1.62.0

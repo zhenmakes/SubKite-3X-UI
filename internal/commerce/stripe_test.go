@@ -24,9 +24,9 @@ import (
 	"subkite.local/subscriptions/internal/testdb"
 )
 
-type stripeTransport func(*http.Request) (*http.Response, error)
+type checkoutTransport func(*http.Request) (*http.Response, error)
 
-func (fn stripeTransport) RoundTrip(r *http.Request) (*http.Response, error) { return fn(r) }
+func (fn checkoutTransport) RoundTrip(r *http.Request) (*http.Response, error) { return fn(r) }
 
 func TestStripeDisabledDuringCheckout(t *testing.T) {
 	testdb.Each(t, func(t *testing.T, pool *db.DB) {
@@ -37,7 +37,7 @@ func TestStripeDisabledDuringCheckout(t *testing.T) {
 		original := http.DefaultTransport
 		t.Cleanup(func() { http.DefaultTransport = original })
 		session := "cs_test_" + rand.Text()
-		http.DefaultTransport = stripeTransport(func(r *http.Request) (*http.Response, error) {
+		http.DefaultTransport = checkoutTransport(func(r *http.Request) (*http.Response, error) {
 			defer r.Body.Close()
 			require.Equal(t, http.MethodPost, r.Method)
 			require.NoError(t, pool.InTx(ctx, func(tx *sql.Tx) error {

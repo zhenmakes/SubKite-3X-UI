@@ -17,6 +17,7 @@ describe('权益与成交显示', () => {
     expect(canGrant({...order, legacyPayment: true})).toBe(false)
     expect(canGrant({...order, alipayAttempt: true})).toBe(false)
     expect(canGrant({...order, stripeAttempt: true})).toBe(false)
+    expect(canGrant({...order, epusdtAttempt: true})).toBe(false)
     expect(canGrant({...order, reviewPending: 1})).toBe(false)
     expect(canGrant({...order, xuiDelivery: true})).toBe(false)
     expect(canGrant({...order, xuiDelivery: true, xuiTestPanel: ' '})).toBe(false)
@@ -30,6 +31,7 @@ describe('权益与成交显示', () => {
     expect(orderSource({legacyPayment: true})).toBe('历史模拟订单')
     expect(orderSource({alipayAttempt: true})).toBe('支付宝沙箱')
     expect(orderSource({stripeAttempt: true})).toBe('Stripe 沙箱')
+    expect(orderSource({epusdtAttempt: true, paymentLive: true})).toBe('EPUSDT 正式支付')
     expect(orderSource({})).toBe('')
   })
   it('订单进度精确到秒，其余时间保持原有分钟精度', () => {

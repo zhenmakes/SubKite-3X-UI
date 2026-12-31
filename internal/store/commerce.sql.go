@@ -49,17 +49,6 @@ func (q *Queries) ActivateSubscription(ctx context.Context, arg ActivateSubscrip
 	return i, err
 }
 
-const alipayAttempted = `-- name: AlipayAttempted :one
-SELECT EXISTS (SELECT 1 FROM alipay_attempts WHERE order_id=$1)
-`
-
-func (q *Queries) AlipayAttempted(ctx context.Context, orderID string) (bool, error) {
-	row := q.db.QueryRowContext(ctx, alipayAttempted, orderID)
-	var exists bool
-	err := row.Scan(&exists)
-	return exists, err
-}
-
 const applyIncrease = `-- name: ApplyIncrease :one
 UPDATE subscriptions SET quota_bytes=quota_bytes + CAST($1 AS bigint),
     expires_at=$2, line_snapshot=$3,
@@ -648,17 +637,6 @@ func (q *Queries) PreviousRequest(ctx context.Context, arg PreviousRequestParams
 		&i.GrantedAt,
 	)
 	return i, err
-}
-
-const stripeAttempted = `-- name: StripeAttempted :one
-SELECT EXISTS (SELECT 1 FROM stripe_attempts WHERE order_id=$1)
-`
-
-func (q *Queries) StripeAttempted(ctx context.Context, orderID string) (bool, error) {
-	row := q.db.QueryRowContext(ctx, stripeAttempted, orderID)
-	var exists bool
-	err := row.Scan(&exists)
-	return exists, err
 }
 
 const subscriptionByLink = `-- name: SubscriptionByLink :one

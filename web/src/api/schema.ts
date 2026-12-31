@@ -75,6 +75,24 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/admin/payments/epusdt": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 查看 EPUSDT 渠道配置和回调地址，不返回密钥 */
+        get: operations["GetEpusdtSettings"];
+        put?: never;
+        /** 保存 EPUSDT 正式收款配置，停用后保留已有交易的回调能力 */
+        post: operations["UpdateEpusdtSettings"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/admin/settings": {
         parameters: {
             query?: never;
@@ -563,7 +581,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** 按本人订单的价格快照发起支付宝或 Stripe 付款 */
+        /** 按本人订单的价格快照发起支付宝、Stripe 或 EPUSDT 付款 */
         post: operations["CheckoutOrder"];
         delete?: never;
         options?: never;
@@ -1188,15 +1206,15 @@ export interface components {
             reason: string;
         };
         /**
-         * @description desktop、wap 和 qr 为支付宝入口，stripe 为 Stripe 托管收银台
+         * @description desktop、wap 和 qr 为支付宝入口，stripe 和 epusdt 为各自的托管收银台，epusdt 仅支持正式付款
          * @enum {string}
          */
-        CheckoutMethod: "desktop" | "wap" | "qr" | "stripe";
+        CheckoutMethod: "desktop" | "wap" | "qr" | "stripe" | "epusdt";
         Checkout: {
             method: components["schemas"]["CheckoutMethod"];
             /** @description true 表示正式收银台，须与请求一致 */
             live?: boolean;
-            /** @description 网站支付或 Stripe 收银台跳转地址 */
+            /** @description 网站支付、Stripe 或 EPUSDT 收银台跳转地址 */
             url?: string;
             /** @description 仅扫码支付返回，原样在本地编码为二维码 */
             qrCode?: string;
@@ -1266,12 +1284,40 @@ export interface components {
             webhookSecret?: string;
             reason: string;
         };
+        EpusdtSettings: {
+            revision: number;
+            enabled: boolean;
+            /** @description EPUSDT 网关的 HTTPS 源地址 */
+            gatewayUrl: string;
+            /** @description 商户编号 */
+            pid: string;
+            hasSecret: boolean;
+            notifyUrl: string;
+            returnUrl: string;
+        };
+        UpdateEpusdtSettings: {
+            revision: number;
+            enabled: boolean;
+            /** @description 启用正式收款时须显式确认为 true */
+            confirmLive?: boolean;
+            /** @description EPUSDT 网关的 HTTPS 源地址，不含路径、查询参数和凭据 */
+            gatewayUrl: string;
+            /** @description 商户编号 */
+            pid: string;
+            /** @description 首次配置或更换网关、商户编号时须填写，否则省略时保留。禁止使用公开示例密钥。 */
+            secretKey?: string;
+            reason: string;
+        };
         SiteSettings: {
             siteName: string;
             /** @description 当前允许支付宝正式付款 */
             alipayLive?: boolean;
             /** @description 当前允许 Stripe 正式付款 */
             stripeLive?: boolean;
+            /** @description 当前允许 EPUSDT 正式付款 */
+            epusdtLive?: boolean;
+            /** @description EPUSDT 收银台允许跳转的 HTTPS 源地址 */
+            epusdtOrigin?: string;
             /** @description 当前允许支付宝沙箱付款，仅供测试 */
             alipaySandbox?: boolean;
             /** @description 当前允许 Stripe 测试付款 */
@@ -1561,6 +1607,8 @@ export interface components {
             alipayLive?: boolean;
             /** @description Stripe 正式回执 */
             stripeLive?: boolean;
+            /** @description EPUSDT 正式回执 */
+            epusdtLive?: boolean;
             /** @description 支付宝沙箱回执，不计入实收 */
             alipaySandbox?: boolean;
             /** @description Stripe 测试回执，不计入实收 */
@@ -1591,7 +1639,7 @@ export interface components {
             revision: number;
         };
         OrderEvent: {
-            /** @description order.created、order.cancelled、order.granted、payment.alipay_checkout、payment.stripe_checkout、payment.applied、payment.review、payment.checking、payment.returned、delivery.partial、delivery.failed、delivery.retry 或 delivery.delivered */
+            /** @description order.created、order.cancelled、order.granted、payment.alipay_checkout、payment.stripe_checkout、payment.epusdt_checkout、payment.applied、payment.review、payment.checking、payment.returned、delivery.partial、delivery.failed、delivery.retry 或 delivery.delivered */
             kind: string;
             createdAt: string;
         };
@@ -1632,6 +1680,8 @@ export interface components {
             alipayAttempt?: boolean;
             /** @description 已通过 Stripe 发起支付 */
             stripeAttempt?: boolean;
+            /** @description 已通过 EPUSDT 发起支付 */
+            epusdtAttempt?: boolean;
             /** @description 已绑定正式支付，历史尝试省略表示沙箱 */
             paymentLive?: boolean;
             /** @description 续费或加量时沿用原订阅购买环境，省略表示未限定 */
@@ -1990,6 +2040,52 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["StripeSettings"];
+                };
+            };
+            default: components["responses"]["ApiError"];
+        };
+    };
+    GetEpusdtSettings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 当前渠道配置 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EpusdtSettings"];
+                };
+            };
+            default: components["responses"]["ApiError"];
+        };
+    };
+    UpdateEpusdtSettings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateEpusdtSettings"];
+            };
+        };
+        responses: {
+            /** @description 已保存的渠道配置 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EpusdtSettings"];
                 };
             };
             default: components["responses"]["ApiError"];

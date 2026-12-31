@@ -18,6 +18,13 @@ describe('支付宝渠道配置', () => {
       sandbox: true, revision: 3})
     expect(config.safeParse({...defaults, reason: ' '}).success).toBe(false)
   })
+  it('保留编辑时的多行输入，提交时统一处理 PEM 与换行的 Base64', () => {
+    const privateKey = ['-----BEGIN RSA PRIVATE KEY-----', '  YWJj', 'ZA==', '-----END RSA PRIVATE KEY-----'].join('\r\n')
+    const alipayPublicKey = 'ZGVm\n  Zw==\n'
+    const input = {...defaults, privateKey, alipayPublicKey}
+    expect(config.parse(input)).toMatchObject({privateKey: 'YWJjZA==', alipayPublicKey: 'ZGVmZw=='})
+    expect(input).toMatchObject({privateKey, alipayPublicKey})
+  })
   it('切换时不沿用其他环境的编号或密钥，重新启用生产收款也要明确确认', () => {
     const first = alipayDefaults(saved, false)
     expect(first).toMatchObject({sandbox: false, appId: '', sellerId: '', privateKey: '', alipayPublicKey: '', confirmLive: false})
