@@ -25,10 +25,12 @@ import (
 const AlipayNotifyPath = "/api/payments/alipay/notify"
 
 var (
-	ErrCheckoutExpired = errors.New("too little time to start checkout")
-	ErrCheckLater      = errors.New("payment query throttled")
-	ErrUnconfirmed     = errors.New("payment not confirmed")
-	ErrPaymentQuery    = errors.New("payment query unavailable")
+	ErrCheckoutExpired     = errors.New("too little time to start checkout")
+	ErrCheckoutUnavailable = errors.New("alipay checkout unavailable")
+	ErrCheckoutPermission  = errors.New("alipay QR checkout permission denied")
+	ErrCheckLater          = errors.New("payment query throttled")
+	ErrUnconfirmed         = errors.New("payment not confirmed")
+	ErrPaymentQuery        = errors.New("payment query unavailable")
 )
 
 // SetPaymentOrigin runs at startup with the validated customer origin, never
@@ -49,43 +51,73 @@ type alipayAttempt struct {
 	revision      int
 }
 
-// Locking the order serializes checkout, cancellation and grants. Repeated
-// clicks reuse the merchant trade number. Signing is local; no network I/O
-// takes place inside the transaction.
+func findAttempt(ctx context.Context, db store.DBTX, id string) (alipayAttempt, error) {
+	a := alipayAttempt{order: id}
+	err := db.QueryRowContext(ctx, "SELECT out_trade_no,revision FROM alipay_attempts WHERE order_id=$1", id).Scan(&a.number, &a.revision)
+	return a, err
+}
+
+type CheckoutResult struct {
+	Method, URL, QRCode string
+	ExpiresAt           *time.Time
+}
+
+// Checkout keeps the desktop redirect for existing clients.
 func (s *Service) Checkout(ctx context.Context, id, owner string) (string, error) {
+	result, err := s.CheckoutWithMethod(ctx, id, owner, "desktop")
+	return result.URL, err
+}
+
+func (s *Service) checkoutOrder(ctx context.Context, tx *sql.Tx, id, owner string) (store.Order, error) {
+	o, err := s.locked(tx).LockOrder(ctx, id)
+	if err != nil {
+		return store.Order{}, err
+	}
+	if o.OwnerID != owner {
+		return store.Order{}, sql.ErrNoRows
+	}
+	if o.LegacyPayment || o.XuiDelivery || o.Currency != paykoi.CNY || o.AmountMinor <= 0 {
+		return store.Order{}, ErrDisabled
+	}
+	if OrderStatus(o, time.Now()) != "pending" || o.PaidAt.Valid || o.GrantedAt.Valid || o.SubscriptionID.Valid || o.ReviewPending > 0 {
+		return store.Order{}, ErrConflict
+	}
+	if !o.PayBefore.Valid || time.Until(o.PayBefore.Time) < time.Minute {
+		return store.Order{}, ErrCheckoutExpired
+	}
+	return o, nil
+}
+
+// CheckoutWithMethod binds all payment methods to the same trade and keys.
+// The order lock serializes this binding with cancellation and grants.
+func (s *Service) CheckoutWithMethod(ctx context.Context, id, owner, method string) (CheckoutResult, error) {
+	if method != "desktop" && method != "wap" && method != "qr" {
+		return CheckoutResult{}, ErrInvalid
+	}
 	notify, back := s.PaymentURLs()
 	if notify == "" {
-		return "", ErrDisabled
+		return CheckoutResult{}, ErrDisabled
 	}
-	var redirect string
+	var client *alipay.Client
+	var attempt alipayAttempt
+	var req paykoi.StartRequest
+	var session paykoi.CheckoutSession
 	err := s.pool.InTx(ctx, func(tx *sql.Tx) error {
-		o, err := s.locked(tx).LockOrder(ctx, id)
+		o, err := s.checkoutOrder(ctx, tx, id, owner)
 		if err != nil {
 			return err
 		}
-		if o.OwnerID != owner {
-			return sql.ErrNoRows
-		}
-		if o.LegacyPayment || o.XuiDelivery || o.Currency != paykoi.CNY || o.AmountMinor <= 0 {
-			return ErrDisabled
-		}
-		if OrderStatus(o, time.Now()) != "pending" || o.PaidAt.Valid || o.GrantedAt.Valid || o.SubscriptionID.Valid || o.ReviewPending > 0 {
-			return ErrConflict
-		}
-		if !o.PayBefore.Valid || time.Until(o.PayBefore.Time) < time.Minute {
-			return ErrCheckoutExpired
-		}
-		rev, client, err := payments.Current(ctx, tx, s.key)
+		var rev int
+		rev, client, err = payments.Current(ctx, tx, s.key)
 		if err != nil {
 			return err
 		}
-		var number string
-		var previous int
-		err = tx.QueryRowContext(ctx, "SELECT out_trade_no,revision FROM alipay_attempts WHERE order_id=$1", id).Scan(&number, &previous)
+		attempt, err = findAttempt(ctx, tx, id)
 		switch {
 		case errors.Is(err, sql.ErrNoRows):
-			number = strings.ReplaceAll(uuid.NewString(), "-", "")
-			if _, err = tx.ExecContext(ctx, "INSERT INTO alipay_attempts(order_id,out_trade_no,revision) VALUES ($1,$2,$3)", id, number, rev); err != nil {
+			attempt.number = strings.ReplaceAll(uuid.NewString(), "-", "")
+			attempt.revision = rev
+			if _, err = tx.ExecContext(ctx, "INSERT INTO alipay_attempts(order_id,out_trade_no,revision) VALUES ($1,$2,$3)", id, attempt.number, rev); err != nil {
 				return err
 			}
 			if err = audit(ctx, tx, owner, id, "payment.alipay_checkout", "sandbox"); err != nil {
@@ -93,26 +125,94 @@ func (s *Service) Checkout(ctx context.Context, id, owner string) (string, error
 			}
 		case err != nil:
 			return err
-		case previous != rev:
+		case attempt.revision != rev:
 			// Never send a second merchant the same order or start a fresh
 			// payment with credentials that the operator has superseded.
 			return payments.ErrConflict
 		}
-		result, err := client.Create(ctx, paykoi.CreateRequest{
-			OrderID: number, Subject: "SubKite 沙箱订单 " + number,
+		req.Order = paykoi.CreateRequest{
+			OrderID: attempt.number, Subject: "SubKite 沙箱订单 " + attempt.number,
 			Amount:    paykoi.Amount{Minor: o.AmountMinor, Currency: o.Currency},
-			NotifyURL: notify, ReturnURL: back + "&order=" + url.QueryEscape(id), ExpiresAt: o.PayBefore.Time,
-		})
+			NotifyURL: notify, ExpiresAt: o.PayBefore.Time,
+		}
+		if method == "qr" {
+			// Commit before any network I/O. A notification may arrive before
+			// the QR response, or the request may time out after submission.
+			return nil
+		}
+		req.Order.ReturnURL = back + "&order=" + url.QueryEscape(id)
+		if method == "wap" {
+			session, err = client.StartWAP(ctx, req)
+		} else {
+			session, err = client.Start(ctx, req)
+		}
+		return err
+	})
+	if err != nil {
+		return CheckoutResult{}, err
+	}
+	if method == "qr" {
+		return s.checkoutQR(ctx, owner, attempt, client, req)
+	}
+	redirect, ok := session.Next.(paykoi.Redirect)
+	if !ok || redirect.URL == "" {
+		return CheckoutResult{}, ErrCheckoutUnavailable
+	}
+	return CheckoutResult{Method: method, URL: redirect.URL, ExpiresAt: session.ExpiresAt}, nil
+}
+
+func (s *Service) checkoutQR(ctx context.Context, owner string, a alipayAttempt, client *alipay.Client, req paykoi.StartRequest) (CheckoutResult, error) {
+	session, err := client.StartQR(ctx, req)
+	if err != nil {
+		var api *alipay.APIError
+		if errors.As(err, &api) && (api.SubCode == "ACQ.ACCESS_FORBIDDEN" || api.SubCode == "isv.insufficient-isv-permissions") {
+			return CheckoutResult{}, ErrCheckoutPermission
+		}
+		if errors.Is(err, paykoi.ErrInvalidRequest) {
+			return CheckoutResult{}, paykoi.ErrInvalidRequest
+		}
+		return CheckoutResult{}, ErrCheckoutUnavailable
+	}
+	qr, ok := session.Next.(paykoi.QRCode)
+	if !ok || qr.Content == "" || session.ExpiresAt == nil || session.Ref.OrderID != req.Order.OrderID {
+		return CheckoutResult{}, ErrCheckoutUnavailable
+	}
+	// A delayed precreate response is never proof that this order can still
+	// be paid. Recheck both the order and the active merchant before display.
+	err = s.pool.InTx(ctx, func(tx *sql.Tx) error {
+		o, err := s.checkoutOrder(ctx, tx, a.order, owner)
 		if err != nil {
 			return err
 		}
-		redirect = result.RedirectURL
+		if o.AmountMinor != req.Order.Amount.Minor || !o.PayBefore.Time.Equal(req.Order.ExpiresAt) {
+			return ErrConflict
+		}
+		bound, err := findAttempt(ctx, tx, a.order)
+		if err != nil {
+			return err
+		}
+		if bound != a {
+			return ErrConflict
+		}
+		settings, err := payments.Latest(ctx, tx)
+		if err != nil {
+			return err
+		}
+		if !settings.Enabled {
+			return payments.ErrDisabled
+		}
+		if settings.Revision != a.revision {
+			return payments.ErrConflict
+		}
 		return nil
 	})
 	if err != nil {
-		return "", err
+		return CheckoutResult{}, err
 	}
-	return redirect, nil
+	if !time.Now().Before(*session.ExpiresAt) {
+		return CheckoutResult{}, ErrCheckoutExpired
+	}
+	return CheckoutResult{Method: "qr", QRCode: qr.Content, ExpiresAt: session.ExpiresAt}, nil
 }
 
 // ReceiveAlipay uses the untrusted reference only to look up the original
@@ -149,8 +249,8 @@ func (s *Service) CheckAlipay(ctx context.Context, id, owner string) (store.Orde
 	if err != nil {
 		return store.Order{}, err
 	}
-	a := alipayAttempt{order: id}
-	if err = s.pool.QueryRowContext(ctx, "SELECT out_trade_no,revision FROM alipay_attempts WHERE order_id=$1", id).Scan(&a.number, &a.revision); err != nil {
+	a, err := findAttempt(ctx, s.pool, id)
+	if err != nil {
 		return store.Order{}, err
 	}
 	if o.PaidAt.Valid {

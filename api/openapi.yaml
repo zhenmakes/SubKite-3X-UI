@@ -695,12 +695,17 @@ paths:
     x-portal: user
     post:
       operationId: CheckoutOrder
-      summary: 按本人订单的价格快照发起支付宝沙箱电脑网站支付
+      summary: 按本人订单的价格快照发起支付宝沙箱网站支付或当面付扫码
       parameters:
         - $ref: '#/components/parameters/ResourceID'
+        - name: method
+          in: query
+          description: 省略使用电脑网站支付。同一订单的不同入口共用商户单号。
+          schema:
+            $ref: '#/components/schemas/CheckoutMethod'
       responses:
         '200':
-          description: 仅用于跳转到沙箱收银台，不代表已经支付
+          description: 网站支付返回 url，扫码支付返回 qrCode 和 expiresAt。仅供当前收银台使用，需另行核对到账。
           content:
             application/json:
               schema:
@@ -1587,11 +1592,18 @@ components:
       properties:
         revision: {type: integer, minimum: 1}
         reason: {type: string, minLength: 2, maxLength: 300}
+    CheckoutMethod:
+      type: string
+      description: desktop 为电脑网站，wap 为手机网站，qr 为顾客扫码
+      enum: [desktop, wap, qr]
     Checkout:
       type: object
-      required: [url]
+      required: [method]
       properties:
-        url: {type: string, description: 支付宝电脑网站支付沙箱跳转地址}
+        method: {$ref: '#/components/schemas/CheckoutMethod'}
+        url: {type: string, description: 仅网站支付返回，可跳转至支付宝沙箱}
+        qrCode: {type: string, x-go-name: QRCode, description: 仅扫码支付返回，原样在本地编码为二维码}
+        expiresAt: {type: string, format: date-time, description: 本次收银台最晚有效时间}
     AlipaySettings:
       type: object
       required: [revision, enabled, appId, sellerId, hasKeys, notifyUrl, returnUrl]

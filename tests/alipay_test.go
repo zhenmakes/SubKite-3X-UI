@@ -56,28 +56,65 @@ type alipayTrade struct {
 	Amount string `json:"total_amount"`
 }
 
-func checkout(t *testing.T, f shopFixture, o contract.Order) alipayTrade {
+// Exercise QR only where the request must stop before contacting Alipay.
+func checkoutConflict(t *testing.T, f shopFixture, o contract.Order) {
 	t.Helper()
-	target := fetch[contract.Checkout](t, f.owner, "POST", "/api/orders/"+o.ID+"/checkout", nil)
+	for _, suffix := range []string{"", "?method=desktop", "?method=wap", "?method=qr"} {
+		f.owner.request(t, "POST", "/api/orders/"+o.ID+"/checkout"+suffix, nil, 409)
+	}
+}
+
+func checkout(t *testing.T, f shopFixture, o contract.Order, method string) alipayTrade {
+	t.Helper()
+	path := "/api/orders/" + o.ID + "/checkout"
+	if method == "" {
+		method = "desktop"
+	} else {
+		path += "?method=" + method
+	}
+	// Keep reading url as a string, as clients of the original API do.
+	target := fetch[struct {
+		Method    string     `json:"method"`
+		URL       string     `json:"url"`
+		QRCode    *string    `json:"qrCode"`
+		ExpiresAt *time.Time `json:"expiresAt"`
+	}](t, f.owner, "POST", path, nil)
+	require.Equal(t, method, target.Method)
+	require.Nil(t, target.QRCode)
+	deadline, err := time.Parse(time.RFC3339, o.PayBefore)
+	require.NoError(t, err)
+	if target.ExpiresAt != nil {
+		require.Equal(t, deadline.Unix(), target.ExpiresAt.Unix())
+	}
 	// Inspect the redirect locally. Never follow it.
 	u, err := url.Parse(target.URL)
 	require.True(t, err == nil)
 	query := u.Query()
 	u.RawQuery = ""
 	require.Equal(t, "https://openapi-sandbox.dl.alipaydev.com/gateway.do", u.String())
-	require.Equal(t, "alipay.trade.page.pay", query.Get("method"))
+	api, product := "alipay.trade.page.pay", "FAST_INSTANT_TRADE_PAY"
+	if method == "wap" {
+		api, product = "alipay.trade.wap.pay", "QUICK_WAP_WAY"
+	}
+	require.Equal(t, api, query.Get("method"))
 	require.Equal(t, "123", query.Get("app_id"))
 	require.Equal(t, "RSA2", query.Get("sign_type"))
 	require.NotEmpty(t, query.Get("sign"))
 	require.Equal(t, shopOrigin+alipayNotifyPath, query.Get("notify_url"))
 	require.Equal(t, shopOrigin+"/orders?alipay=return&order="+o.ID, query.Get("return_url"))
-	var trade alipayTrade
+	var trade struct {
+		alipayTrade
+		Product string `json:"product_code"`
+		Expires string `json:"time_expire"`
+	}
 	require.NoError(t, json.Unmarshal([]byte(query.Get("biz_content")), &trade))
+	require.Equal(t, product, trade.Product)
+	require.Equal(t, deadline.In(time.FixedZone("UTC+8", 8*60*60)).Format(time.DateTime), trade.Expires)
 	require.Len(t, trade.Number, 32)
 	fen, err := strconv.ParseInt(o.AmountMinor, 10, 64)
 	require.NoError(t, err)
 	require.Equal(t, fmt.Sprintf("%d.%02d", fen/100, fen%100), trade.Amount)
-	return trade
+	return trade.alipayTrade
 }
 
 func (trade alipayTrade) signed(t *testing.T, key *rsa.PrivateKey, status string) url.Values {
@@ -120,18 +157,31 @@ func TestAlipayCheckoutAndDelivery(t *testing.T) {
 		f.orders.SetPaymentOrigin(shopOrigin)
 		o := f.purchase(t)
 		path := "/api/orders/" + o.ID
-		f.owner.request(t, "POST", path+"/checkout", nil, 409)
+		checkoutConflict(t, f, o)
 		f.owner.request(t, "POST", path+"/check-payment", nil, 404)
 		key := enableAlipay(t, f, 1)
 		require.Equal(t, new(true), fetch[contract.SiteSettings](t, f.guest, "GET", "/api/site", nil).AlipaySandbox)
 		other := newBrowser(t, f.owner.origin)
 		register(t, other)
-		for _, action := range []string{"/checkout", "/check-payment"} {
+		for _, action := range []string{
+			"/checkout", "/checkout?method=desktop", "/checkout?method=wap", "/checkout?method=qr", "/check-payment",
+		} {
 			f.guest.request(t, "POST", path+action, nil, 401)
 			other.request(t, "POST", path+action, nil, 404)
 		}
-		trade := checkout(t, f, o)
-		require.Equal(t, trade, checkout(t, f, o))
+		for _, query := range []string{
+			"method", "method=", "method=app", "method=WAP", "method=wap&method=wap", "method=desktop&method=wap",
+		} {
+			f.owner.request(t, "POST", path+"/checkout?"+query, nil, 400)
+		}
+		require.Equal(t, o, fetch[contract.Order](t, f.owner, "GET", path, nil))
+
+		// Switching between mobile, legacy and explicit desktop checkout
+		// must preserve the payment attempt that notifications settle.
+		trade := checkout(t, f, o, "wap")
+		for _, method := range []string{"", "desktop", "wap"} {
+			require.Equal(t, trade, checkout(t, f, o, method))
+		}
 		// The cooldown must be enforced before sending a request to the provider.
 		_, err := pool.ExecContext(t.Context(), "UPDATE alipay_attempts SET last_query_at=$1 WHERE order_id=$2", time.Now().Unix(), o.ID)
 		require.NoError(t, err)
@@ -140,7 +190,7 @@ func TestAlipayCheckoutAndDelivery(t *testing.T) {
 
 		// An in-flight order remains bound to the original provider key.
 		replacement := enableAlipay(t, f, 2)
-		f.owner.request(t, "POST", path+"/checkout", nil, 409)
+		checkoutConflict(t, f, o)
 		notifyAlipay(t, f.guest, "", trade.signed(t, replacement, "TRADE_SUCCESS"), 400)
 		f.admin.request(t, "POST", alipaySettingsPath, contract.UpdateAlipaySettings{
 			Revision: 3, Enabled: false, AppID: "123", SellerID: "456", Reason: "停用测试沙箱",
@@ -204,13 +254,13 @@ func TestAlipayExpiryAndReview(t *testing.T) {
 		for _, ttl := range []time.Duration{30 * time.Second, -time.Hour} {
 			_, err := pool.ExecContext(t.Context(), "UPDATE orders SET pay_before=$1 WHERE id=$2", time.Now().UTC().Add(ttl), expiring.ID)
 			require.NoError(t, err)
-			f.owner.request(t, "POST", "/api/orders/"+expiring.ID+"/checkout", nil, 409)
+			checkoutConflict(t, f, expiring)
 		}
 
 		for _, code := range []string{"cancelled", "amount"} {
 			o := f.purchase(t)
 			path := "/api/orders/" + o.ID
-			trade := checkout(t, f, o)
+			trade := checkout(t, f, o, "")
 			if code == "cancelled" {
 				f.owner.request(t, "POST", path+"/cancel", nil, 200)
 			} else {
@@ -224,7 +274,7 @@ func TestAlipayExpiryAndReview(t *testing.T) {
 			require.Equal(t, "review", got.Status)
 			require.Equal(t, 1, got.ReviewPending)
 			require.Empty(t, got.SubscriptionID)
-			f.owner.request(t, "POST", path+"/checkout", nil, 409)
+			checkoutConflict(t, f, o)
 			page := fetch[contract.PaymentReviewPage](t, f.admin, "GET", reviewsPath+"?orderId="+o.ID, nil)
 			require.Len(t, page.Items, 1)
 			require.Equal(t, code, page.Items[0].Code)

@@ -64,7 +64,7 @@ function AlipayEditor({user, current, loading, reload}: {
 
   return <form aria-label="支付宝沙箱配置" className="settings" onSubmit={submit} noValidate autoComplete="off"
     aria-busy={isSubmitting} onChange={() => setSuccess(false)}>
-    <Notice warn>支付宝电脑网站支付仅用于沙箱测试，不涉及真实资金。请勿上传生产密钥。</Notice>
+    <Notice warn>电脑网站支付、手机网站支付和扫码支付均仅用于支付宝沙箱测试，不涉及真实资金。请勿上传生产密钥。</Notice>
     <fieldset disabled={isSubmitting} className="settings-grid">
       <section className="surface">
         <header><CreditCard size={17} aria-hidden/><h2>支付宝沙箱</h2>
@@ -106,7 +106,7 @@ function AlipayEditor({user, current, loading, reload}: {
         <label key={label} className="field">{label}
           <input className="mono" readOnly value={url} placeholder="未配置用户站点地址" onFocus={e => e.currentTarget.select()}/>
         </label>)}
-      <p>请确认支付宝沙箱能从公网访问异步通知地址。浏览器返回后，系统会向服务端查询订单状态。</p>
+      <p>本机测试可在订单详情查单，无需公开管理端。扫码支付会自动查单。要接收异步通知，请确保支付宝沙箱能从公网访问通知地址。</p>
     </section>
     {stale && <Notice warn>支付配置已被其他管理员更新。重新载入将放弃当前修改。
       <button type="button" className="text-link ml-1" disabled={loading} onClick={async () => {

@@ -7,13 +7,14 @@
 import { useEffect, useRef, useState } from 'react'
 import { useMutation } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
-import { ArrowRight, ArrowUpRight } from 'lucide-react'
+import { ArrowRight } from 'lucide-react'
 import { CredentialFields } from './sign-in'
 import { useCredentials } from './credentials'
 import { allowedRole } from './entry'
-import { operations, query, refresh, setSession, useOrder, useSite, type Plan, type User } from './api/customer'
+import { operations, PaymentCheckWait, query, refresh, setSession, useOrder, useSite, type Order, type Plan, type User } from './api/customer'
 import { dateTime, formatGB, kindText, money, orderSource } from './domain'
-import { sandboxActions, sandboxAmount, sandboxURL } from './alipay'
+import { sandboxActions, sandboxAmount, sandboxDestination, type CheckoutMethod, type ScanPayment } from './alipay'
+import { PaymentOptions, ScanCheckout } from './alipay-checkout'
 import { reviewSummary } from './review-text'
 import { OrderTimeline } from './order-timeline'
 import { hide, show, useOverlay, type PurchaseIntent } from './overlay'
@@ -26,7 +27,7 @@ export function Dialogs({user}: {user?: User | null}) {
   if (!user) return <Auth mode="login" resumeOrder={current.view === 'order' && current.fromAlipay}/>
   switch (current.view) {
     case 'confirm': return <Confirm {...current.intent}/>
-    case 'order': return <Checkout key={user.id + current.id} user={user} id={current.id} fromAlipay={current.fromAlipay}/>
+    case 'order': return <Checkout key={user.id + ':' + current.id} user={user} id={current.id} fromAlipay={current.fromAlipay}/>
   }
 }
 
@@ -122,21 +123,50 @@ function Checkout({user, id, fromAlipay}: {user: User; id: string; fromAlipay?: 
   const {data: site} = useSite()
   const {data: order, error, refetch, dataUpdatedAt} = useOrder(user, id)
   const {checkout, check, closing} = sandboxActions(order, site?.alipaySandbox, dataUpdatedAt)
+  const [scan, setScan] = useState<ScanPayment | 'expired'>()
+  const scanning = !!scan && scan !== 'expired'
+  const request = useRef<AbortController | null>(null)
+  // Discard in-flight lookups when the QR view ends, including settlement
+  // detected by the independent order refresh or a change of account.
+  useEffect(() => () => request.current?.abort(), [scanning])
+  const current = () => query.getQueryData<User>(['me'])?.id === user.id
+  const orderKey = ['order', user.id, id]
   const action = useMutation({
     networkMode: 'always',
-    async mutationFn(operation: 'cancel' | 'checkout' | 'checkPayment') {
-      if (operation !== 'checkout') return operations[operation](id)
-      const {url} = await operations.checkout(id)
-      if (query.getQueryData<User>(['me'])?.id === user.id) window.location.assign(sandboxURL(url))
+    async mutationFn(operation: 'cancel' | CheckoutMethod | 'checkPayment') {
+      if (!current()) return
+      if (operation === 'cancel') return operations.cancel(id)
+      const controller = new AbortController()
+      request.current = controller
+      const {signal} = controller
+      if (operation === 'checkPayment') {
+        const updated = await operations.checkPayment(id, signal).catch(reason => {
+          if (!signal.aborted) throw reason
+        })
+        return signal.aborted ? undefined : updated
+      }
+      // Consume the redirect or QR here so neither enters the mutation cache.
+      const result = await operations.checkout(id, operation, signal)
+      const latest = query.getQueryData<Order>(orderKey)
+      if (signal.aborted || !current() || !latest || latest.status !== 'pending' || latest.reviewPending) return
+      const target = sandboxDestination(operation, result, latest.payBefore, Date.now())
+      if (typeof target === 'string') {
+        try { window.location.assign(target) }
+        catch { throw new Error('未能打开支付宝沙箱收银台，请重新尝试。') }
+      } else {
+        setScan(target)
+        void refetch()
+      }
     },
     onSuccess(order) {
-      if (!order || query.getQueryData<User>(['me'])?.id !== user.id) return
-      query.setQueryData(['order', user.id, id], order)
+      if (!order || !current() || order.id !== id) return
+      query.setQueryData(orderKey, order)
       void refresh()
     },
-    onError: (_, operation) => {
-      if (operation === 'checkout') void query.invalidateQueries({queryKey: ['site']})
-      if (query.getQueryData<User>(['me'])?.id === user.id) void refetch()
+    onError: (reason, operation) => {
+      if (!current() || reason instanceof PaymentCheckWait || (operation !== 'cancel' && request.current?.signal.aborted)) return
+      if (operation !== 'checkPayment' && operation !== 'cancel') void query.invalidateQueries({queryKey: ['site']})
+      void refetch()
     },
   })
   const checked = useRef(false)
@@ -147,6 +177,16 @@ function Checkout({user, id, fromAlipay}: {user: User; id: string; fromAlipay?: 
       mutate('checkPayment')
     }
   }, [fromAlipay, check, mutate])
+  if (scan && (error || order?.status !== 'pending' || !(check || checkout || closing))) setScan(undefined)
+  if (scanning && order) return <Modal title="支付宝沙箱扫码支付"
+    description="请使用支付宝沙箱客户端扫一扫，不涉及真实扣款。" close={hide}>
+    <ScanCheckout order={order} payment={scan} checking={isPending} error={action.error}
+      check={() => mutate('checkPayment')} close={expired => {
+        request.current?.abort()
+        action.reset()
+        setScan(expired ? 'expired' : undefined)
+      }}/>
+  </Modal>
   const pendingHelp = check && order?.status === 'pending' ? '若已付款，请先查询支付结果，避免重复支付。'
     : checkout ? '请使用支付宝沙箱买家账号完成测试。沙箱不涉及真实扣款。'
     : closing ? '距离截止不足 1 分钟，无法发起新的沙箱支付。' : ''
@@ -173,11 +213,15 @@ function Checkout({user, id, fromAlipay}: {user: User; id: string; fromAlipay?: 
       {!action.isPending && <Link to="/tickets" hash={'order-' + order.id} className="text-link mt-3" onClick={hide}>
         就此订单新建工单 <ArrowRight size={14}/>
       </Link>}
-      {action.error && (order.status === 'pending' || check) && <Failure error={action.error}/>}
+      {scan === 'expired' && <Notice>二维码已过期。若已付款，请先查询支付结果。</Notice>}
+      {action.error && (order.status === 'pending' || check) && (action.error instanceof PaymentCheckWait
+        ? <Notice>{action.error.message}</Notice> : <Failure error={action.error}/>)}
+      {checkout && <PaymentOptions pending={isPending ? variables : undefined} select={method => {
+        setScan(undefined)
+        mutate(method)
+      }}/>}
       <div className="actions mt-5">
         {order.status === 'pending' ? <>
-          {checkout && <Button className="w-full" size="lg" disabled={isPending} loading={isPending && variables === 'checkout'}
-            onClick={() => mutate('checkout')}>支付宝沙箱支付 <ArrowUpRight size={16} aria-hidden/></Button>}
           <Button disabled={isPending} loading={isPending && variables === 'cancel'}
             onClick={() => mutate('cancel')} variant="outline">取消订单</Button>
           {!check && <Button className="flex-1" variant={checkout ? 'outline' : 'primary'} onClick={hide} disabled={isPending}>返回</Button>}

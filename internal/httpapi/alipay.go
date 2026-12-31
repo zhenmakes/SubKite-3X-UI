@@ -12,6 +12,7 @@ import (
 	"io"
 	"mime"
 	"net/http"
+	"net/url"
 
 	"github.com/zhenmakes/paykoi"
 
@@ -20,8 +21,18 @@ import (
 	"subkite.local/subscriptions/internal/payments"
 )
 
-func (a *API) CheckoutOrder(w http.ResponseWriter, r *http.Request, id contract.ResourceID) {
-	target, err := a.orders.Checkout(r.Context(), id, viewer(r).ID)
+func (a *API) CheckoutOrder(w http.ResponseWriter, r *http.Request, id contract.ResourceID, params contract.CheckoutOrderParams) {
+	// A malformed or ambiguous choice must never silently select desktop.
+	method := contract.Desktop
+	query, err := url.ParseQuery(r.URL.RawQuery)
+	if err != nil || query.Has("method") && (len(query["method"]) != 1 || params.Method == nil || !params.Method.Valid()) {
+		problem(w, 400, "invalid_method", "请选择有效的支付宝支付方式")
+		return
+	}
+	if params.Method != nil {
+		method = *params.Method
+	}
+	target, err := a.orders.CheckoutWithMethod(r.Context(), id, viewer(r).ID, string(method))
 	switch {
 	case errors.Is(err, payments.ErrDisabled):
 		problem(w, 409, "checkout_disabled", "支付宝沙箱已停用，请刷新页面")
@@ -29,10 +40,22 @@ func (a *API) CheckoutOrder(w http.ResponseWriter, r *http.Request, id contract.
 		problem(w, 409, "checkout_changed", "渠道配置已变更，请先查询原交易，确认未付款后再重新下单")
 	case errors.Is(err, commerce.ErrCheckoutExpired):
 		problem(w, 409, "checkout_expiring", "订单剩余时间不足一分钟，无法发起支付")
+	case errors.Is(err, commerce.ErrCheckoutPermission):
+		problem(w, 409, "checkout_permission", "支付宝沙箱未授权扫码支付，请联系管理员核对当面付权限，或改用网站支付")
+	case errors.Is(err, commerce.ErrCheckoutUnavailable):
+		problem(w, 502, "checkout_unavailable", "暂时无法获取支付宝沙箱收银台，请先查询原订单，避免重复付款")
 	case errors.Is(err, paykoi.ErrInvalidRequest):
 		problem(w, 400, "invalid_checkout", "请检查订单金额和支付渠道配置")
+	case err != nil:
+		fail(w, err)
 	default:
-		respond(w, contract.Checkout{URL: target}, err)
+		result := contract.Checkout{Method: method, ExpiresAt: target.ExpiresAt}
+		if method == contract.Qr {
+			result.QRCode = &target.QRCode
+		} else {
+			result.URL = &target.URL
+		}
+		respond(w, result, nil)
 	}
 }
 

@@ -106,8 +106,9 @@ test('沙箱收银台跳转后仅按服务端状态展示，停用后可查单�
     if (path.endsWith('/events')) return json({items: [], nextBefore: ''})
     if (path.endsWith('/checkout')) {
       expect(request.method()).toBe('POST')
+      expect(new URL(request.url()).searchParams.get('method')).toBe('desktop')
       order.alipayAttempt = true
-      return json({url: gateway})
+      return json({method: 'desktop', url: gateway})
     }
     if (path.endsWith('/check-payment')) {
       expect(request.method()).toBe('POST')
@@ -125,7 +126,7 @@ test('沙箱收银台跳转后仅按服务端状态展示，停用后可查单�
   await button('立即订阅').click()
   await expect(dialog).toContainText('不涉及真实扣款')
   await button('提交订单').click()
-  await button('支付宝沙箱支付').click()
+  await button('电脑网站支付').click()
   await expect(page).toHaveURL(gateway)
   await page.setViewportSize({width: 320, height: 680})
   await page.goto(userURL + returning)
@@ -133,7 +134,7 @@ test('沙箱收银台跳转后仅按服务端状态展示，停用后可查单�
   await expect(dialog).toContainText('沙箱暂未确认付款')
   await expect(dialog).toContainText('¥12.50')
   await expect(dialog).toContainText('待处理')
-  await expect(button('支付宝沙箱支付')).toHaveCount(0)
+  await expect(dialog.getByRole('button', {name: /网站支付|扫码支付/})).toHaveCount(0)
   expect(await dialog.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true)
   expect(checks).toBe(1)
   await button('查询支付结果').click()
@@ -148,6 +149,91 @@ test('沙箱收银台跳转后仅按服务端状态展示，停用后可查单�
     await button('详情').click()
     await expect(button('查询支付结果')).toBeVisible()
     await expect(dialog).toContainText('两次查单请间隔至少 5 秒')
-    await expect(button('支付宝沙箱支付')).toHaveCount(0)
+    await expect(dialog.getByRole('button', {name: /网站支付|扫码支付/})).toHaveCount(0)
   }
 })
+
+for (const mode of ['wap', 'qr'] as const) {
+  test(mode === 'wap' ? '关闭二维码后可切换手机网站支付，过期码不可继续展示' : '扫码支付仅在本地展示，手动查单后可自动确认到账', async ({page}) => {
+    const order: Order = {
+      id: 'scan-order', kind: 'purchase', planName: '测试套餐', amountMinor: '1250', currency: 'CNY',
+      createdAt: '2026-01-01T00:00:00Z', payBefore: '2099-01-01T00:00:00Z', status: 'pending',
+      subscriptionId: '', reviewPending: 0, reviewReturned: 0, lines: [],
+    }
+    const gateway = 'https://openapi-sandbox.dl.alipaydev.com/gateway.do?example=wap'
+    const payload = 'https://example.test/qr/private-checkout'
+    const choices: string[] = []
+    let checks = 0
+    let leaked = false
+    page.on('request', req => { if (req.url().includes('example.test/qr')) leaked = true })
+    await page.route(gateway, route => route.fulfill({body: 'sandbox'}))
+    await page.route(userURL + '/api/**', route => {
+      const request = route.request()
+      const url = new URL(request.url())
+      const path = url.pathname
+      const json = (data: unknown, status = 200) => route.fulfill({json: data, status})
+      if (path === '/api/site') return json({siteName: 'SubKite', alipaySandbox: true})
+      if (path === '/api/me') return json({id: 'member', role: 'user', email: 'buyer@example.test'})
+      if (path === '/api/orders') return json([order])
+      if (path === '/api/orders/' + order.id) return json(order)
+      if (path.endsWith('/events')) return json({items: [], nextBefore: ''})
+      if (path.endsWith('/checkout')) {
+        expect(request.method()).toBe('POST')
+        const method = url.searchParams.get('method')
+        choices.push(method || '')
+        order.alipayAttempt = true
+        if (method === 'wap') return json({method, url: gateway})
+        expect(method).toBe('qr')
+        return json({method, qrCode: payload, expiresAt: new Date(Date.now() + 120_000).toISOString()})
+      }
+      if (path.endsWith('/check-payment')) {
+        expect(request.method()).toBe('POST')
+        if (++checks === 1) return json({code: 'unconfirmed', message: '尚未确认付款'}, 409)
+        order.status = 'delivered'
+        return json(order)
+      }
+      return json({unreadCount: 0})
+    })
+    const mobile = mode === 'wap'
+    if (mobile) await page.clock.install()
+    await page.addInitScript(theme => localStorage.setItem('subkite.theme', theme), mobile ? 'light' : 'dark')
+    await page.setViewportSize(mobile ? {width: 320, height: 720} : {width: 1280, height: 900})
+    await page.goto('/orders')
+    await page.getByRole('button', {name: '详情', exact: true}).click()
+    const dialog = page.getByRole('dialog')
+    const button = (name: string) => dialog.getByRole('button', {name, exact: true})
+    const code = dialog.getByRole('img', {name: '支付宝沙箱支付二维码'})
+    await expect(button('电脑网站支付')).toBeVisible()
+    await expect(button('手机网站支付')).toBeVisible()
+    expect(await dialog.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true)
+    await button('扫码支付').press('Enter')
+    await expect(code).toBeVisible()
+    await expect(dialog).toContainText('¥12.50')
+    expect(await dialog.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true)
+    expect(await dialog.innerHTML()).not.toContain(payload)
+    expect(await page.evaluate(() => JSON.stringify([localStorage, sessionStorage]))).not.toContain(payload)
+    expect(leaked).toBe(false)
+    if (mobile) {
+      await button('关闭二维码').click()
+      await expect(code).toHaveCount(0)
+      await button('扫码支付').click()
+      await expect(code).toBeVisible()
+      await page.clock.fastForward(121_000)
+      await expect(dialog).toContainText('二维码已过期')
+      await expect(code).toHaveCount(0)
+      await button('手机网站支付').click()
+      await expect(page).toHaveURL(gateway)
+      expect(choices).toEqual(['qr', 'qr', 'wap'])
+      expect(checks).toBe(0)
+    } else {
+      await button('查询支付结果').click()
+      await expect(dialog).toContainText('尚未确认付款')
+      await expect(button('查询支付结果')).toBeDisabled()
+      await expect(dialog).toContainText('已交付')
+      await expect(code).toHaveCount(0)
+      await expect(button('扫码支付')).toHaveCount(0)
+      expect(choices).toEqual(['qr'])
+      expect(checks).toBe(2)
+    }
+  })
+}

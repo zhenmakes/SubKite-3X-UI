@@ -1,0 +1,36 @@
+/*
+SubKite  Copyright (C) 2026  zhenmakes
+Licensed under AGPLNC-1.0 (PerryLink edition, revised 2026-12-21;
+LicenseRef-PerryLink-AGPLNC-1.0).
+See LICENSE and NOTICE for the full terms.  No license is granted to
+Anthropic, PBC or any other Excluded Party.  There is NO WARRANTY.
+*/
+
+@layer components {
+  .payment-options {
+    display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin-top: 20px;
+  }
+  .payment-options legend { margin-bottom: 10px; font-size: 14px; font-weight: 580 }
+  .payment-options .btn { flex-direction: column; gap: 9px; padding: 14px 4px; font-size: 13px; box-shadow: var(--shadow) }
+  .payment-options .btn svg { color: var(--accent) }
+  .payment-options .btn:enabled:hover { background: var(--tint); border-color: var(--accent) }
+  .scan-checkout { text-align: center }
+  .scan-summary {
+    display: flex; align-items: center; justify-content: space-between; gap: 12px; text-align: start;
+    padding-block: 11px; margin-bottom: 18px; border-block: 1px solid var(--border);
+    font-size: 14px; overflow-wrap: anywhere;
+  }
+  .scan-summary .amount { flex: none }
+  .scan-checkout > svg {
+    max-width: 100%; height: auto; margin: 0 auto 12px; border-radius: 10px;
+    box-shadow: 0 0 0 1px var(--border), var(--shadow);
+  }
+  .scan-checkout .subtext { font-size: 12px; font-variant-numeric: tabular-nums }
+  .scan-status { font-size: 14px; margin-top: 15px; overflow-wrap: anywhere }
+  .scan-checkout .actions { margin: 16px 0 10px }
+  .scan-checkout .btn { flex: 1; min-height: 42px; padding-inline: 8px }
+  @media(max-width: 360px) {
+    .payment-options { grid-template-columns: 1fr }
+    .payment-options .btn { flex-direction: row; min-height: 42px; padding: 7px 14px; justify-content: start }
+  }
+}

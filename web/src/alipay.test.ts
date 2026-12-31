@@ -6,7 +6,7 @@
 
 import { describe, expect, it } from 'vitest'
 import { alipayDefaults, alipayInput } from './alipay-input'
-import { alipayReturn, sandboxActions, sandboxURL } from './alipay'
+import { alipayReturn, sandboxActions, sandboxDestination, sandboxURL } from './alipay'
 
 describe('支付宝沙箱配置', () => {
   const saved = {revision: 3, enabled: true, appId: '123', sellerId: '456', hasKeys: true, notifyUrl: '', returnUrl: ''}
@@ -58,6 +58,32 @@ describe('支付宝沙箱订单', () => {
       gateway.replace('.com/', '.com@example.org/'), gateway.replace('.do?', '.do/other?'), gateway + '#hash',
       'https://openapi.alipay.com/gateway.do?example=test', '/orders', 'javascript:void(0)']) {
       expect(() => sandboxURL(url)).toThrow('阻止跳转')
+    }
+  })
+  it('两个网站入口都校验沙箱地址，旧版响应只适用于电脑网站', () => {
+    const url = 'https://openapi-sandbox.dl.alipaydev.com/gateway.do?example=test'
+    for (const method of ['desktop', 'wap'] as const) {
+      expect(sandboxDestination(method, {method, url}, order.payBefore, now)).toBe(url)
+      expect(() => sandboxDestination(method, {method, url}, order.payBefore, now + 60000)).toThrow('支付链接已过期')
+      for (const patch of [{url: '/orders'}, {url: url + '\n'}, {url: undefined}, {qrCode: 'test'}]) {
+        expect(() => sandboxDestination(method, {method, url, ...patch}, order.payBefore, now)).toThrow()
+      }
+    }
+    expect(sandboxDestination('desktop', {url}, order.payBefore, now)).toBe(url)
+    expect(() => sandboxDestination('wap', {url}, order.payBefore, now)).toThrow()
+    expect(() => sandboxDestination('wap', {method: 'desktop', url}, order.payBefore, now)).toThrow()
+    expect(() => sandboxDestination('qr', {method: 'desktop', url}, order.payBefore, now)).toThrow()
+  })
+  it('二维码保留原始内容，取最早的支付期限，拒绝失效或不完整的响应', () => {
+    const qrCode = 'https://example.test/pay?a=1%2B2&b=3'
+    const result = {method: 'qr', qrCode, expiresAt: '2030-01-01T00:00:15Z'} as const
+    expect(sandboxDestination('qr', result, order.payBefore, now)).toEqual({qrCode, expiresAt: now + 15000})
+    expect(sandboxDestination('qr', {...result, expiresAt: '2030-01-01T01:00:00Z'}, order.payBefore, now))
+      .toEqual({qrCode, expiresAt: now + 60000})
+    expect(() => sandboxDestination('qr', result, order.payBefore, now + 15000)).toThrow('二维码已过期')
+    for (const patch of [{method: undefined}, {url: qrCode}, {qrCode: undefined}, {qrCode: ''}, {qrCode: ' '},
+      {qrCode: 'test\n'}, {qrCode: '\ud800'}, {qrCode: '码'.repeat(700)}, {expiresAt: 'invalid'}, {expiresAt: undefined}]) {
+      expect(() => sandboxDestination('qr', {...result, ...patch}, order.payBefore, now)).toThrow('信息异常')
     }
   })
   it('只从回跳地址提取唯一订单编号，忽略支付状态和交易金额', () => {

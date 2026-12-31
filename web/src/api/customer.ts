@@ -15,8 +15,10 @@ export const operations = {
   readAllNotifications: (throughId: string) => unwrap(api.POST('/api/notifications/read-all', {body: {throughId}})),
   register: (body: Model['Credentials']) => unwrap(api.POST('/api/auth/register', {body})),
   buy: (body: Model['Purchase']) => unwrap(api.POST('/api/orders', {body})),
-  checkout: (id: string) => unwrap(api.POST('/api/orders/{id}/checkout', {params: {path: {id}}})),
-  checkPayment: (id: string) => unwrap(api.POST('/api/orders/{id}/check-payment', {params: {path: {id}}})),
+  checkout: (id: string, method: Model['CheckoutMethod'], signal: AbortSignal) =>
+    unwrap(api.POST('/api/orders/{id}/checkout', {params: {path: {id}, query: {method}}, signal})),
+  checkPayment: (id: string, signal?: AbortSignal) =>
+    unwrap(api.POST('/api/orders/{id}/check-payment', {params: {path: {id}}, signal})),
   cancel: (id: string) => unwrap(api.POST('/api/orders/{id}/cancel', { params: {path: {id}} })),
   link: (id: string, password: string, linkRevision: string) =>
     unwrap(api.POST('/api/subscriptions/{id}/link', {params: {path: {id}}, body: {password, linkRevision}})),

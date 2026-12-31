@@ -7,10 +7,32 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"time"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/oapi-codegen/runtime"
 )
+
+// Defines values for CheckoutMethod.
+const (
+	Desktop CheckoutMethod = "desktop"
+	Qr      CheckoutMethod = "qr"
+	Wap     CheckoutMethod = "wap"
+)
+
+// Valid indicates whether the value is a known member of the CheckoutMethod enum.
+func (e CheckoutMethod) Valid() bool {
+	switch e {
+	case Desktop:
+		return true
+	case Qr:
+		return true
+	case Wap:
+		return true
+	default:
+		return false
+	}
+}
 
 // Defines values for PanelCheckStatus.
 const (
@@ -322,9 +344,21 @@ type ChangePasswordInput struct {
 
 // Checkout defines model for Checkout.
 type Checkout struct {
-	// URL 支付宝电脑网站支付沙箱跳转地址
-	URL string `json:"url"`
+	// ExpiresAt 本次收银台最晚有效时间
+	ExpiresAt *time.Time `json:"expiresAt,omitempty"`
+
+	// Method desktop 为电脑网站，wap 为手机网站，qr 为顾客扫码
+	Method CheckoutMethod `json:"method"`
+
+	// QRCode 仅扫码支付返回，原样在本地编码为二维码
+	QRCode *string `json:"qrCode,omitempty"`
+
+	// URL 仅网站支付返回，可跳转至支付宝沙箱
+	URL *string `json:"url,omitempty"`
 }
+
+// CheckoutMethod desktop 为电脑网站，wap 为手机网站，qr 为顾客扫码
+type CheckoutMethod string
 
 // Credentials defines model for Credentials.
 type Credentials struct {
@@ -1090,6 +1124,12 @@ type ListNotificationsParams struct {
 	Unread *bool `form:"unread,omitempty" json:"unread,omitempty"`
 }
 
+// CheckoutOrderParams defines parameters for CheckoutOrder.
+type CheckoutOrderParams struct {
+	// Method 省略使用电脑网站支付。同一订单的不同入口共用商户单号。
+	Method *CheckoutMethod `form:"method,omitempty" json:"method,omitempty"`
+}
+
 // ListOrderEventsParams defines parameters for ListOrderEvents.
 type ListOrderEventsParams struct {
 	Before *string `form:"before,omitempty" json:"before,omitempty"`
@@ -1373,9 +1413,9 @@ type ServerInterface interface {
 	// CheckOrderPayment 向支付宝查询本人已发起的交易，验签后核对入账
 	// (POST /api/orders/{id}/check-payment)
 	CheckOrderPayment(w http.ResponseWriter, r *http.Request, id ResourceID)
-	// CheckoutOrder 按本人订单的价格快照发起支付宝沙箱电脑网站支付
+	// CheckoutOrder 按本人订单的价格快照发起支付宝沙箱网站支付或当面付扫码
 	// (POST /api/orders/{id}/checkout)
-	CheckoutOrder(w http.ResponseWriter, r *http.Request, id ResourceID)
+	CheckoutOrder(w http.ResponseWriter, r *http.Request, id ResourceID, params CheckoutOrderParams)
 	// ListOrderEvents 用户按记录倒序查看本人订单的进度，每页最多 30 条
 	// (GET /api/orders/{id}/events)
 	ListOrderEvents(w http.ResponseWriter, r *http.Request, id ResourceID, params ListOrderEventsParams)
@@ -1753,9 +1793,9 @@ func (_ Unimplemented) CheckOrderPayment(w http.ResponseWriter, r *http.Request,
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
-// CheckoutOrder 按本人订单的价格快照发起支付宝沙箱电脑网站支付
+// CheckoutOrder 按本人订单的价格快照发起支付宝沙箱网站支付或当面付扫码
 // (POST /api/orders/{id}/checkout)
-func (_ Unimplemented) CheckoutOrder(w http.ResponseWriter, r *http.Request, id ResourceID) {
+func (_ Unimplemented) CheckoutOrder(w http.ResponseWriter, r *http.Request, id ResourceID, params CheckoutOrderParams) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -3076,8 +3116,24 @@ func (siw *ServerInterfaceWrapper) CheckoutOrder(w http.ResponseWriter, r *http.
 		return
 	}
 
+	// Parameter object where we will unmarshal all parameters from the context
+	var params CheckoutOrderParams
+
+	// ------------- Optional query parameter "method" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "method", r.URL.Query(), &params.Method, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "method"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "method", Err: err})
+		}
+		return
+	}
+
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.CheckoutOrder(w, r, id)
+		siw.Handler.CheckoutOrder(w, r, id, params)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {

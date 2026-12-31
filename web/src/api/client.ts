@@ -74,6 +74,7 @@ export async function unwrap<T>(call: Promise<Result<T>>): Promise<NonNullable<T
     if (problem?.code === 'support_conflict') throw new SupportConflict(problem.message)
     if (problem?.code === 'usage_conflict') throw new UsageConflict(problem.message)
     if (problem?.code === 'review_conflict') throw new ReviewConflict(problem.message)
+    if (problem?.code === 'unconfirmed' || problem?.code === 'check_later') throw new PaymentCheckWait(problem.message)
     if ([403, 404].includes(result.response.status) && result.response.url.includes('/tickets/')) {
       if (result.response.url.endsWith('/context')) throw new Error('关联记录不存在或当前账户无权查看进度。')
       throw new TicketUnavailable('工单不存在或当前账户无权访问。')
@@ -285,6 +286,7 @@ export class TicketUnavailable extends Error {}
 export class SupportConflict extends Error {}
 export class UsageConflict extends Error {}
 export class ReviewConflict extends Error {}
+export class PaymentCheckWait extends Error {}
 export class NoResponse extends Error {}
 
 export const operations = {

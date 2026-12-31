@@ -545,7 +545,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** 按本人订单的价格快照发起支付宝沙箱电脑网站支付 */
+        /** 按本人订单的价格快照发起支付宝沙箱网站支付或当面付扫码 */
         post: operations["CheckoutOrder"];
         delete?: never;
         options?: never;
@@ -1169,9 +1169,22 @@ export interface components {
             revision: number;
             reason: string;
         };
+        /**
+         * @description desktop 为电脑网站，wap 为手机网站，qr 为顾客扫码
+         * @enum {string}
+         */
+        CheckoutMethod: "desktop" | "wap" | "qr";
         Checkout: {
-            /** @description 支付宝电脑网站支付沙箱跳转地址 */
-            url: string;
+            method: components["schemas"]["CheckoutMethod"];
+            /** @description 仅网站支付返回，可跳转至支付宝沙箱 */
+            url?: string;
+            /** @description 仅扫码支付返回，原样在本地编码为二维码 */
+            qrCode?: string;
+            /**
+             * Format: date-time
+             * @description 本次收银台最晚有效时间
+             */
+            expiresAt?: string;
         };
         AlipaySettings: {
             revision: number;
@@ -2524,7 +2537,10 @@ export interface operations {
     };
     CheckoutOrder: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description 省略使用电脑网站支付。同一订单的不同入口共用商户单号。 */
+                method?: components["schemas"]["CheckoutMethod"];
+            };
             header?: never;
             path: {
                 id: components["parameters"]["ResourceID"];
@@ -2533,7 +2549,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description 仅用于跳转到沙箱收银台，不代表已经支付 */
+            /** @description 网站支付返回 url，扫码支付返回 qrCode 和 expiresAt。仅供当前收银台使用，需另行核对到账。 */
             200: {
                 headers: {
                     [name: string]: unknown;

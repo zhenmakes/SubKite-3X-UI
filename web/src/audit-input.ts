@@ -34,7 +34,7 @@ export function auditAction(entry: AuditEntry) {
 }
 
 export function auditDetail(entry: AuditEntry) {
-  if (entry.action === 'payment.alipay_checkout') return '支付宝电脑网站支付 · 沙箱测试'
+  if (entry.action === 'payment.alipay_checkout') return '支付宝沙箱支付'
   if (entry.action === 'usage.regression' && !entry.actor && entry.detail === 'xui') return '测试主控汇总用量低于上次可信读数'
   if (entry.action === 'panel.synced') return syncResult(entry.detail)
   if (entry.action === 'admin.created' && entry.detail === 'web') return '网页安装向导'
