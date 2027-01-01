@@ -6,7 +6,7 @@
 
 | `x-portal` | Compose 默认地址 | 接口范围 |
 | --- | --- | --- |
-| `user` | `http://localhost:8080` | `/api/auth/register`、`/api/plans`、`/api/orders`、`/api/subscriptions`、`/api/notifications`、`/api/tickets` 及其子路径 |
+| `user` | `http://localhost:8080` | `/api/auth/register`、`/api/auth/email-code`、`/api/auth/reset-password`、`/api/plans`、`/api/orders`、`/api/subscriptions`、`/api/notifications`、`/api/tickets` 及其子路径 |
 | `staff` | `http://localhost:9090` | `/api/setup`、`/api/admin/*` |
 | `both` | 分别使用当前端地址 | `/api/site`、`/api/auth/login`、`/api/auth/logout`、`/api/me` 及 `/api/me/*` |
 
@@ -51,7 +51,37 @@ go test -mod=readonly ./internal/contract ./internal/httpapi
 
 提交时省略只读的 `smtp.hasPassword`。保持原密码时省略 `smtp.password`，更换密码时提交新值，清除时传 `smtp.clearPassword=true`。如已保存密码，更改 `host`、`port`、`tlsMode` 或 `username` 时须同时更换或清除密码。不要将密码放入操作原因、日志或前端缓存。
 
-SMTP 模式支持 `starttls` 和 `tls`。保存只校验配置，不执行连接测试或发信。
+SMTP 模式支持 `starttls` 和 `tls`。保存只校验配置，不执行连接测试或发信。`verifyRegistration` 控制注册邮箱验证码，`passwordRecovery` 控制邮箱找回密码。两者默认关闭，读取站点或管理设置时字段缺省表示关闭，更新设置时字段缺省保留原值。任一开关开启时须保持 `smtp.enabled=true`。
+
+## 账号邮件
+
+### 用户中心
+
+以下操作使用用户端入口，无需登录。管理端访问这些路径返回 404。每个 POST 都需携带 `X-Requested-With: XMLHttpRequest`。
+
+| 接口 | 请求与结果 |
+| --- | --- |
+| `POST /api/auth/email-code` | 提交 `email` 和 `purpose`。注册用 `register`，找回密码用 `reset`。符合条件的邮箱收到 6 位数字验证码。成功响应统一返回 `message`，不指示账号是否存在或是否符合收件条件 |
+| `POST /api/auth/register` | 提交 `email` 和 `password`。站点启用 `verifyRegistration` 时还须提交注册验证码 `code`。成功后返回用户信息并建立用户端会话 |
+| `POST /api/auth/reset-password` | 提交 `email`、重置验证码 `code` 和新密码 `password`。仅适用于有效的普通用户及客服。成功后返回 `message` 并撤销两端旧会话，客户端须重新登录 |
+
+验证码按字符串传递，保留前导零，不写入 URL、日志或持久化缓存。有效期 10 分钟，错误达 5 次、成功使用或同用途重新签发后失效。注册、找回密码与登录后[验证本人邮箱](#通知偏好)的验证码不可混用，三种用途共用发码额度。每邮箱每 60 秒最多申请 1 次、每小时最多 6 次。每个直连来源地址每小时最多申请 60 次，使用代理时注意[共享额度](../deploy/README.md#验证码与邮件模板)。
+
+常见响应包括 `400 invalid_code`、`403 email_disabled`、`403 registration_closed` 和 `429 rate_limit`。重置密码时不得通过错误提示推断账号是否存在。收到限流响应后停止自动重发。
+
+### 管理端
+
+邮件管理仅向管理员开放。测试邮件和模板修改会写入审计日志。
+
+| 接口 | 请求与结果 |
+| --- | --- |
+| `GET /api/admin/mail` | 返回九种模板 `templates` 与最近 50 条投递记录 `deliveries`。每种模板包含当前主题、正文、默认值和独立的 `revision` |
+| `POST /api/admin/mail/test` | 仅传已保存系统设置的 `revision`。收件人为当前管理员，站点每 60 秒最多一次。成功表示已入队。遇到 `409 settings_conflict` 时重新加载设置 |
+| `POST /api/admin/mail/template` | 提交 `kind`、`subject`、`body`、模板的 `revision` 和 `reason`。返回更新后的模板。格式错误返回 `400 invalid_template`，修订号过期返回 `409 template_conflict` |
+
+主题仅允许占位符 `{{site}}`，正文均可使用 `{{site}}`。测试模板 `test` 不接受其他占位符。验证码模板 `register`、`reset`、`verify` 的正文须包含 `{{code}}`。业务提醒模板 `expiry`、`usage`、`ticket`、`payment`、`delivery` 的正文须包含 `{{detail}}`。验证码与提醒摘要不能互用。
+
+投递状态为 `pending`、`sending`、`sent`、`failed` 或 `cancelled`。`recipient` 为脱敏地址，`attempts` 包含首次尝试，`errorCode` 仅使用固定标识。接口不回传实际发送的邮件内容或中继响应。模板格式、重试间隔和故障码见[部署指南](../deploy/README.md#账号邮件)。
 
 ## 面板管理
 
@@ -139,6 +169,19 @@ Stripe 使用 `GET` 和 `POST /api/admin/payments/stripe`。生产环境要求�
 
 EPUSDT 的管理配置使用 `GET` 和 `POST /api/admin/payments/epusdt`。该渠道仅提供正式支付。收银台跳转必须匹配站点配置返回的 `epusdtOrigin`。用户端 `POST /api/payments/epusdt/notify` 接收签名通知，公开查单不触发入账。
 
+## 自动查单
+
+仅管理员的 `GET /api/admin/orders` 在有查询任务的未结支付宝或 Stripe 订单上返回可选的 `paymentCheck`。其中 `attempts` 是后台尝试次数，`lastAt` 为最近一次尝试的开始时间，`nextAt` 为下次计划时间。时间使用 RFC 3339，首次尝试前省略 `lastAt`，执行中或查询结束时省略 `nextAt`。
+
+| `paymentCheck.state` | 含义 |
+| --- | --- |
+| `pending`、`checking` | 等待首次查询、正在查询 |
+| `unconfirmed`、`retrying` | 尚未确认付款、查询异常等待重试 |
+| `attention` | 末次查询异常或错过查询期限，自动查询已结束，需人工核实 |
+| `finished` | 自动查询已结束，仍未确认付款 |
+
+查询状态不代表收款或退款结果。`attention` 不计入异常回执数 `reviewPending`。自动查询与用户端 `POST /api/orders/{id}/check-payment` 共用每单 5 秒的查询间隔，渠道回调不受此限制。若收到 HTTP 429 和 `check_later`，请等待响应头 `Retry-After` 指定的秒数后再查询原单。详见[支付自动查单](../deploy/README.md#支付自动查单)。
+
 ## 支付宝
 
 | 入口 | 操作 | 结果 |
@@ -201,6 +244,29 @@ EPUSDT 的管理配置使用 `GET` 和 `POST /api/admin/payments/epusdt`。该�
 
 通知的 `resourceId` 指向订单、订阅、本人账号或工单。用 `kind` 区分事件，`label` 仅展示套餐名或事件类别，不含工单正文。付款入账、待核对和交付提醒按订单及事件类型去重，登记退回按异常回执逐条提醒，暂停、恢复、签发下载链接等独立操作分别记一条。通知与触发事件同事务提交。升级前的事件不补发。
 
+### 通知偏好
+
+以下接口只接受用户端当前登录账号的操作。POST 请求携带 `X-Requested-With: XMLHttpRequest`。用户不能指定收件人或其他账号的编号。
+
+| 接口 | 请求与结果 |
+| --- | --- |
+| `GET /api/notifications/preferences` | 返回 `revision`、站点是否启用 SMTP 的 `emailAvailable`、本人邮箱验证状态 `emailVerified` 和五组偏好。初始版本为 1 |
+| `POST /api/notifications/verify-code` | 提交空对象 `{}`。系统向当前账号登记的邮箱发送专用验证码，返回 `message` |
+| `POST /api/notifications/verify-email` | 提交字符串字段 `code`，值为 6 位数字。成功后返回最新偏好，不自动开启邮件 |
+| `POST /api/notifications/preferences` | 提交读取时的 `revision` 和全部五组开关，省略任一开关返回 `400 invalid`。成功后返回最新偏好和递增的修订号 |
+
+每组都包含两个布尔字段 `inbox` 和 `email`，默认分别为 `true` 和 `false`。可独立开启、关闭。
+
+| 偏好字段 | 对应的通知 `kind` |
+| --- | --- |
+| `expiry` | `subscription.expiry_7`、`subscription.expiry_3`、`subscription.expiry_1` |
+| `usage` | `subscription.usage_80`、`subscription.usage_90`、`subscription.exhausted` |
+| `ticket` | `ticket.replied`、`ticket.closed` |
+| `payment` | `payment.applied` |
+| `delivery` | `delivery.delivered` |
+
+开启邮件须同时满足 `emailAvailable` 和 `emailVerified`，否则返回 `403 email_disabled` 或 `403 email_unverified`。SMTP 停用期间可保留或关闭原有邮件开关，仍可修改站内信设置。账号安全和异常通知不受影响。收到 `409 preferences_conflict` 或 `409 email_verified` 时重新读取偏好。验证码失效或触发限流时按[账号邮件](#账号邮件)处理。
+
 ## 账号安全
 
 账号安全接口要求当前端的有效会话。设备名称由登录时浏览器声明的系统和浏览器类别组成，仅用于帮助用户辨认会话。接口不会返回原始 User-Agent、IP、Cookie 或凭据摘要。
@@ -253,11 +319,48 @@ EPUSDT 的管理配置使用 `GET` 和 `POST /api/admin/payments/epusdt`。该�
 
 订单的 `reviewPending` 包括待核对和核对中两类，`reviewReturned` 为已登记退回数。已交付的订单可以同时有额外回执待核对。
 
+## 订单售后
+
+| 接口 | 权限 | 用途 |
+| --- | --- | --- |
+| `GET /api/orders/{id}/after-sales` | 订单本人 | 查看申请资格、退款进度和补偿记录 |
+| `GET /api/admin/orders/{id}/after-sales` | 管理员 | 另可查看申请理由、补偿理由和补偿资格 |
+| `POST /api/orders/{id}/refund` | 订单本人 | 申请整单退款 |
+| `POST /api/admin/orders/{id}/refund` | 管理员 | 申请、批准、驳回或重新查询原退款 |
+| `POST /api/admin/orders/{id}/compensate` | 管理员 | 补偿时长或流量 |
+
+以上接口均返回 `AfterSales`。客户端以 `canRequestRefund`、`canCompensate` 决定是否展示操作，提交时服务端再次校验。无退款时省略 `refund`，无补偿时 `compensations` 为空数组。用户端不返回理由，访问他人订单返回 404。客服管理会话无权访问。所有写操作均需提交 2 至 256 个字符的单行 `reason`，不能省略其他必填字段、重复字段或传入空值。
+
+### 全额退款
+
+仅限已入账的支付宝新购订单。订阅须未使用且无后续权益变更。未处理的异常回执、待付款续费或加量等情况会阻止申请。金额取自原订单，不接受客户端指定的金额、商户或渠道交易号。每张订单最多一笔退款申请。订单的 `refundState` 表示当前退款状态，原付款和交付记录保留。
+
+| `action` | `revision` | `confirmLive` | 提交后的处理 |
+| --- | --- | --- | --- |
+| `request` | `0` | `false` | 建立 `requested` 记录，冻结关联订阅 |
+| `approve` | 当前 `refund.revision` | 批准正式退款必须明确传 `true`，沙箱传 `false` | 仅限待审核申请，转为 `approved`，交由后台执行 |
+| `reject` | 当前版本 | `false` | 仅限待审核申请，转为 `rejected`，保留冻结前已有的限制 |
+| `check` | 当前版本 | `false` | 仅限 `attention`，按原退款号再查一次，不重新退款 |
+
+管理员查看 `requested` 记录时，若暂不能批准，`refund.approvalBlock` 会给出原因。`syncing` 表示仍需同步停用状态或获取冻结后的用量，`usage` 表示已有用量，`ineligible` 表示资格条件已变化。其余情况省略该字段。版本、状态或资格冲突时返回 409，应先重读详情再操作。
+
+HTTP 200 表示操作已受理。后台执行中为 `processing`。仅当预检查失败且能确定还未发出退款请求时，才会在 15 秒、1 分钟后分别重试预检查。连续三次失败后标记 `failed` 并解除本次冻结。一旦可能已提交退款，后续只能按原退款号查询。结果未确认时为 `verifying`，自动查询结束仍无法核实时为 `attention`。只有确认原退款金额和结果后才标记 `refunded`。
+
+`refund.access` 单独表示服务状态。`frozen` 为退款冻结，`unchanged` 为驳回或失败后保留原权限，`revoking` 为已退款且仍在同步停用，`revoked` 为已撤销。`Subscription.refundHold=true` 时无法通过普通恢复操作解冻。运营总览的 `refundCount` 和 `refundedMinor` 只累计已确认的正式退款笔数和人民币分，`revenueMinor` 保留原收款总额。
+
+### 时长与流量补偿
+
+仅允许管理员为已交付、未过期且可变更的订阅补偿。提交 `requestId`、`days`、`quotaBytes` 和 `reason`。补时填 1 至 365 天，`quotaBytes` 填 `"0"`。补流量填 1 至 1024 个整 GiB 对应的十进制字节数字符串，如 `"1073741824"`，`days` 填 `0`。
+
+同一笔重试须使用相同的 `requestId` 和参数。复用标识变更参数会返回 409。记录按订阅版本从新到旧排列，`pending` 表示等待交付，`applied` 表示已生效，`expired` 表示到目标到期日仍未确认交付，已停止重试。补偿保留原订单和收款记录，周期套餐的补偿流量在下次重置时清零。
+
 ## 订单进度
 
 `GET /api/orders/{id}/events` 仅限本人。访问他人的订单和不存在的订单均返回 HTTP 404。管理员可通过 `GET /api/admin/orders/{id}/events` 查询指定订单。客服授权不包含这个接口。
 
 两个接口均按事件写入顺序倒序返回，每页最多 30 条。将非空的 `nextBefore` 原样传给 `before` 获取更早的记录。每条记录只含 `kind` 和 `createdAt`，覆盖下单、取消、赠送、入账、付款核对和交付进度。没有历史记录时返回空数组，不用订单现状推断过去事件。订单是否已经超时以订单接口返回的状态为准。
+
+售后进度中，用户和管理员均可见退款申请、驳回、成功、失败及补偿生效事件。批准退款、发起重查、转人工核实和提交补偿仅管理员可见。两个接口分别分页，游标仅在原接口继续使用。
 
 ## 暂停下单
 

@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"subkite.local/subscriptions/internal/inbox"
+	"subkite.local/subscriptions/internal/reminders"
 	"subkite.local/subscriptions/internal/store"
 )
 
@@ -122,10 +123,15 @@ func (s *Service) applyVerified(ctx context.Context, event Receipt) (o store.Ord
 		if affected != 1 {
 			return ErrConflict
 		}
-		if e = inbox.Add(ctx, tx, o.OwnerID, "payment."+result, o.ID, o.PlanName); e != nil {
+		// The same transaction retires the job for manual checks, signed
+		// callbacks and background queries, including receipts sent to review.
+		if _, e = tx.ExecContext(ctx, "UPDATE payment_checks SET state='settled',next_at=0 WHERE order_id=$1", o.ID); e != nil {
 			return e
 		}
 		if code != "" {
+			if e = inbox.Add(ctx, tx, o.OwnerID, "payment.review", o.ID, o.PlanName); e != nil {
+				return e
+			}
 			if e = openPaymentReview(ctx, tx, o.ID, event.Transaction, code); e != nil {
 				return e
 			}
@@ -134,6 +140,9 @@ func (s *Service) applyVerified(ctx context.Context, event Receipt) (o store.Ord
 				return e
 			}
 			if e = s.fulfill(ctx, tx, o, expiry, selected); e != nil {
+				return e
+			}
+			if e = reminders.Emit(ctx, tx, o.OwnerID, "payment.applied", o.ID, o.PlanName, "", time.Now()); e != nil {
 				return e
 			}
 			if e = audit(ctx, tx, "", o.ID, "payment.applied", o.Kind); e != nil {

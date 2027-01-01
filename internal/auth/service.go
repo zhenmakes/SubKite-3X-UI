@@ -97,8 +97,15 @@ func (s *Service) roleCondition() string {
 }
 
 func credentials(email, password string) (string, error) {
+	if !validPassword(password) {
+		return "", ErrInvalid
+	}
+	return normalizedEmail(email)
+}
+
+func normalizedEmail(email string) (string, error) {
 	email = strings.ToLower(strings.TrimSpace(email))
-	if len(email) > 254 || !validPassword(password) {
+	if len(email) > 254 {
 		return "", ErrInvalid
 	}
 	addr, err := mail.ParseAddress(email)
@@ -113,15 +120,24 @@ func validPassword(password string) bool {
 }
 
 func (s *Service) Register(w http.ResponseWriter, r *http.Request, email, password string) (User, error) {
-	return s.signIn(w, r, email, password, true)
+	return s.RegisterWithCode(w, r, email, password, "", nil)
+}
+
+func (s *Service) RegisterWithCode(w http.ResponseWriter, r *http.Request, email, password, code string, key []byte) (User, error) {
+	return s.signIn(w, r, email, password, &registration{code, key})
 }
 
 func (s *Service) Login(w http.ResponseWriter, r *http.Request, email, password string) (User, error) {
-	return s.signIn(w, r, email, password, false)
+	return s.signIn(w, r, email, password, nil)
 }
 
-func (s *Service) signIn(w http.ResponseWriter, r *http.Request, email, password string, registering bool) (User, error) {
-	if registering && s.IsStaff() {
+type registration struct {
+	code string
+	key  []byte
+}
+
+func (s *Service) signIn(w http.ResponseWriter, r *http.Request, email, password string, signup *registration) (User, error) {
+	if signup != nil && s.IsStaff() {
 		return User{}, ErrUnauthorized
 	}
 	ctx := r.Context()
@@ -134,7 +150,7 @@ func (s *Service) signIn(w http.ResponseWriter, r *http.Request, email, password
 	}
 	// Do expensive password work before taking a transaction or row lock.
 	var hash string
-	if registering {
+	if signup != nil {
 		h, err := bcrypt.GenerateFromPassword([]byte(password), bcrypt.DefaultCost)
 		if err != nil {
 			return User{}, err
@@ -159,19 +175,31 @@ func (s *Service) signIn(w http.ResponseWriter, r *http.Request, email, password
 	query := s.pool.ForUpdate(`SELECT id, email, role, support_enabled FROM users
         WHERE email = $1 AND password_hash = $2 AND disabled_at IS NULL AND ` + s.roleCondition())
 	missing := ErrUnauthorized
-	if registering {
+	if signup != nil {
 		// Serialize account creation with the administrator closing registration.
 		// SQLite already takes an immediate write lock at BEGIN.
-		var enabled bool
-		policy := s.pool.ForUpdate("SELECT registration_enabled FROM site_settings WHERE id=1")
-		if err := tx.QueryRowContext(ctx, policy).Scan(&enabled); err != nil {
+		policy, err := readMailPolicy(ctx, tx, s.pool.ForUpdate(mailPolicyQuery))
+		if err != nil {
 			return User{}, err
 		}
-		if !enabled {
+		if !policy.registration {
 			return User{}, ErrRegistrationClosed
 		}
-		args = append(args, uuid.NewString())
-		query = `INSERT INTO users(email, password_hash,id) VALUES ($1, $2,$3)
+		var verified sql.NullTime
+		if policy.verify {
+			if !policy.smtp {
+				return User{}, ErrEmailDisabled
+			}
+			if len(signup.key) != 32 || signup.code == "" {
+				return User{}, ErrCodeInvalid
+			}
+			if err = s.consumeCode(ctx, tx, signup.key, email, "register", signup.code, codeOwner{}); err != nil {
+				return User{}, err
+			}
+			verified = sql.NullTime{Time: time.Now().UTC(), Valid: true}
+		}
+		args = append(args, uuid.NewString(), verified)
+		query = `INSERT INTO users(email, password_hash,id,email_verified_at) VALUES ($1,$2,$3,$4)
             ON CONFLICT (email) DO NOTHING RETURNING id, email, role, support_enabled`
 		missing = ErrConflict
 	}

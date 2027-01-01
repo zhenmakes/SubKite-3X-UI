@@ -25,6 +25,7 @@ func (a *API) GetSite(w http.ResponseWriter, r *http.Request) {
 	}
 	out := contract.SiteSettings{
 		SiteName: site.SiteName, LogoURL: site.LogoUrl, RegistrationEnabled: site.RegistrationEnabled, OrderingPaused: site.OrderingPaused,
+		VerifyRegistration: enabledFlag(site.VerifyRegistration), PasswordRecovery: enabledFlag(site.PasswordRecovery),
 	}
 	notify, _ := a.orders.PaymentURLs()
 	alipay, err := payments.Latest(r.Context(), a.pool)
@@ -67,10 +68,18 @@ func (a *API) GetSite(w http.ResponseWriter, r *http.Request) {
 	respond(w, out, err)
 }
 
+func enabledFlag(value bool) *bool {
+	if !value {
+		return nil
+	}
+	return &value
+}
+
 // Explicitly select response fields. A credential never goes back to a browser.
 func settingsView(s store.SiteSetting) contract.AdminSettings {
 	return contract.AdminSettings{
 		Revision: int(s.Revision), SiteName: s.SiteName, LogoURL: s.LogoUrl, RegistrationEnabled: s.RegistrationEnabled, OrderingPaused: s.OrderingPaused,
+		VerifyRegistration: enabledFlag(s.VerifyRegistration), PasswordRecovery: enabledFlag(s.PasswordRecovery),
 		SMTP: contract.SMTPSettings{
 			Enabled: s.SmtpEnabled, Host: s.SmtpHost, Port: int(s.SmtpPort), TLSMode: contract.SMTPMode(s.SmtpTlsMode),
 			Username: s.SmtpUsername, FromAddress: s.SmtpFromAddress, HasPassword: len(s.SmtpPassword) > 0,
@@ -112,6 +121,15 @@ func (a *API) UpdateAdminSettings(w http.ResponseWriter, r *http.Request) {
 		}
 		if err != nil {
 			return err
+		}
+		if (old.RegistrationEnabled && !saved.RegistrationEnabled) || (old.VerifyRegistration && !saved.VerifyRegistration) ||
+			(old.PasswordRecovery && !saved.PasswordRecovery) || (old.SmtpEnabled && !saved.SmtpEnabled) {
+			// Disabling and re-enabling a flow must never resurrect an old code.
+			if _, err = tx.ExecContext(ctx, `DELETE FROM auth_email_codes
+				WHERE (purpose='register' AND NOT $1) OR (purpose='reset' AND NOT $2) OR (purpose='verify' AND NOT $3)`,
+				saved.RegistrationEnabled && saved.VerifyRegistration, saved.PasswordRecovery, saved.SmtpEnabled); err != nil {
+				return err
+			}
 		}
 		return adminLog(r, tx, "site", "settings.updated", why)
 	})

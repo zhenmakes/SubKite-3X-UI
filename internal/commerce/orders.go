@@ -55,6 +55,7 @@ func New(pool *db.DB, panel Panel, key []byte, consume bool) (*Service, error) {
 	if consume {
 		workers := river.NewWorkers()
 		river.AddWorker(workers, &deliveryWorker{s: s})
+		river.AddWorker(workers, &compensationWorker{s: s})
 		config.Workers = workers
 		maxWorkers := 4
 		if pool.SQLite() {

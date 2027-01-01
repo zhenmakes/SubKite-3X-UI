@@ -15,6 +15,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"sync"
 	"syscall"
 	"time"
 
@@ -25,6 +26,8 @@ import (
 	"subkite.local/subscriptions/internal/commerce"
 	"subkite.local/subscriptions/internal/config"
 	"subkite.local/subscriptions/internal/httpapi"
+	"subkite.local/subscriptions/internal/mailbox"
+	"subkite.local/subscriptions/internal/reminders"
 )
 
 func main() {
@@ -108,9 +111,13 @@ func run(ctx context.Context, args []string) error {
 			return err
 		}
 		syncCtx, cancelSync := context.WithCancel(ctx)
-		done := make(chan struct{})
-		go func() { defer close(done); orders.RunMaintenance(syncCtx) }()
-		defer func() { cancelSync(); <-done }()
+		var workers sync.WaitGroup
+		workers.Go(func() { orders.RunMaintenance(syncCtx) })
+		workers.Go(func() { orders.RunPaymentChecks(syncCtx) })
+		workers.Go(func() { orders.RunRefunds(syncCtx) })
+		workers.Go(func() { mailbox.New(pool, key, mailbox.Transport{}).Run(syncCtx) })
+		workers.Go(func() { reminders.Run(syncCtx, pool) })
+		defer func() { cancelSync(); workers.Wait() }()
 		defer func() {
 			timeout, cancel := context.WithTimeout(context.Background(), 12*time.Second)
 			defer cancel()

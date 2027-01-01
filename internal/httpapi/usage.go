@@ -44,6 +44,9 @@ func subDTO(s store.Subscription) contract.Subscription {
 	if s.AutoDelivery {
 		out.AutoDelivery = new(true)
 	}
+	if s.RefundHold {
+		out.RefundHold = new(true)
+	}
 	if s.XuiDelivery {
 		out.XuiDelivery, out.XuiSyncPending = &s.XuiDelivery, &s.XuiSyncPending
 	} else if s.UsageAt.Valid {

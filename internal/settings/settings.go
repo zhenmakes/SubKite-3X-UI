@@ -122,6 +122,7 @@ func Prepare(body contract.UpdateSettingsRequest, old store.SiteSetting, key []b
 	}
 	out = store.SaveSettingsParams{
 		SiteName: name, LogoUrl: logo, RegistrationEnabled: *body.RegistrationEnabled, Revision: old.Revision,
+		VerifyRegistration: old.VerifyRegistration, PasswordRecovery: old.PasswordRecovery,
 		OrderingPaused: old.OrderingPaused,
 		SmtpEnabled:    *m.Enabled, SmtpHost: host, SmtpPort: int32(m.Port), SmtpTlsMode: string(m.TLSMode),
 		SmtpUsername: user, SmtpFromAddress: sender,
@@ -129,6 +130,15 @@ func Prepare(body contract.UpdateSettingsRequest, old store.SiteSetting, key []b
 	// Older clients omit this field. Only an explicit false may reopen sales.
 	if body.OrderingPaused != nil {
 		out.OrderingPaused = *body.OrderingPaused
+	}
+	if body.VerifyRegistration != nil {
+		out.VerifyRegistration = *body.VerifyRegistration
+	}
+	if body.PasswordRecovery != nil {
+		out.PasswordRecovery = *body.PasswordRecovery
+	}
+	if !out.SmtpEnabled && (out.VerifyRegistration || out.PasswordRecovery) {
+		return out, Invalid("注册邮箱验证和密码找回需要启用 SMTP。停用邮件前请先关闭这两项功能")
 	}
 	var password string
 	if m.Password != nil {

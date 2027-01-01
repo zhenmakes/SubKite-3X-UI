@@ -18,6 +18,15 @@ const form = {...settingsDefaults(saved), reason: ' 修改站点 '}
 const schema = settingsInput(saved)
 
 describe('系统设置', () => {
+  it('旧设置默认不启用验证码或找回，启用任意一项均需 SMTP', () => {
+    expect(schema.parse(form)).toMatchObject({verifyRegistration: false, passwordRecovery: false})
+    for (const key of ['verifyRegistration', 'passwordRecovery']) {
+      const enabled = {...form, [key]: true}
+      expect(schema.parse(enabled)).toMatchObject({[key]: true})
+      expect(schema.safeParse({...enabled, smtp: {...form.smtp, enabled: false}}).success).toBe(false)
+    }
+  })
+
   it('旧设置默认允许下单，暂停和恢复都明确提交开关值', () => {
     expect(settingsDefaults(legacy).orderingPaused).toBe(false)
     expect(schema.parse(form).orderingPaused).toBe(false)

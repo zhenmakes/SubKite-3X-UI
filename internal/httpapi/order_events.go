@@ -40,9 +40,11 @@ func (a *API) orderEvents(w http.ResponseWriter, r *http.Request, id string, bef
 	// Never expose raw audit details or implicitly publish new audit actions.
 	query := `SELECT l.id,l.action,l.created_at
         FROM orders o LEFT JOIN audit_log l ON l.subject=o.id
-        AND l.action IN ('order.created','order.xui_auto','order.cancelled','order.granted','payment.alipay_checkout','payment.stripe_checkout','payment.epusdt_checkout','payment.applied','payment.review',
+        AND (l.action IN ('order.created','order.xui_auto','order.cancelled','order.granted','payment.alipay_checkout','payment.stripe_checkout','payment.epusdt_checkout','payment.applied','payment.review',
             'payment.checking','payment.returned','delivery.partial','delivery.failed',
-            'delivery.retry','delivery.delivered')`
+            'delivery.retry','delivery.delivered','refund.requested','refund.rejected',
+            'refund.refunded','refund.failed','order.compensation_applied')
+            OR ($3 AND l.action IN ('refund.approved','refund.check','refund.attention','order.compensated')))`
 	if before != nil {
 		cursor := positiveDecimal(*before, math.MaxInt64)
 		if cursor == 0 {

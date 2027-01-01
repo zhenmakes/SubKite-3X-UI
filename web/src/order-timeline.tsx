@@ -4,12 +4,13 @@
 // See LICENSE and NOTICE for the full terms.  No license is granted to
 // Anthropic, PBC or any other Excluded Party.  There is NO WARRANTY.
 
-import { useRef } from 'react'
+import { useRef, useState } from 'react'
 import { History, RefreshCw } from 'lucide-react'
 import { refresh, useOrderEvents, type Order, type User } from './api/client'
-import { dateTime, deliveryName, money, orderSource } from './domain'
+import { dateTime, deliveryName, money, orderSource, paymentCheckText } from './domain'
 import { orderTerms } from './billing'
-import { Button, Details, Failure, Modal, Status } from './ui'
+import { OrderService, ServiceLink } from './order-service'
+import { Button, Details, Failure, Modal, Notice, Status } from './ui'
 import './order-timeline.css'
 
 const labels: Record<string, string> = {
@@ -18,6 +19,15 @@ const labels: Record<string, string> = {
   'order.xui_approved': '管理员已批准测试交付',
   'order.xui_auto': '已绑定 3X-UI 自动交付',
   'order.granted': '管理员已赠送权益',
+  'refund.requested': '已提交退款申请',
+  'refund.approved': '退款申请已批准',
+  'refund.rejected': '退款申请已驳回',
+  'refund.refunded': '已全额退款',
+  'refund.failed': '退款失败',
+  'refund.check': '重新查询退款结果',
+  'refund.attention': '退款待人工核实',
+  'order.compensated': '已安排订单补偿',
+  'order.compensation_applied': '订单补偿已生效',
   'payment.alipay_checkout': '已发起支付宝沙箱支付',
   'payment.stripe_checkout': '已发起 Stripe 测试支付',
   'payment.epusdt_checkout': '已发起 EPUSDT 正式支付',
@@ -32,8 +42,8 @@ const labels: Record<string, string> = {
 }
 
 function eventTone(kind: string) {
-  if (['order.granted', 'delivery.delivered', 'payment.applied'].includes(kind)) return 'success'
-  if (['delivery.failed', 'delivery.partial', 'payment.review'].includes(kind)) return 'attention'
+  if (['order.granted', 'delivery.delivered', 'payment.applied', 'refund.refunded', 'order.compensation_applied'].includes(kind)) return 'success'
+  if (['delivery.failed', 'delivery.partial', 'payment.review', 'refund.failed', 'refund.attention'].includes(kind)) return 'attention'
   return 'normal'
 }
 
@@ -84,6 +94,9 @@ export function OrderTimeline({user, order}: {user: User; order: Order}) {
 }
 
 export function AdminProgress({user, order, close}: {user: User; order: Order; close: () => void}) {
+  const [service, setService] = useState(false)
+  if (service) return <OrderService user={user} order={order} close={() => setService(false)}/>
+  const check = order.paymentCheck
   return <Modal title="订单详情" description={order.planName + ' · ' + order.id} close={close}>
     <Details rows={[
       ['订单状态', <Status value={order.status}/>],
@@ -92,7 +105,14 @@ export function AdminProgress({user, order, close}: {user: User; order: Order; c
       ...orderTerms(order),
       ...(orderSource(order) ? [['订单类型', orderSource(order)] as [string, string]] : []),
       ['订单原价', money(order.amountMinor, order.currency)],
+      ...(check ? [['自动查单', paymentCheckText(check) + ' · ' + check.attempts + ' 次'] as [string, string]] : []),
+      ...(check?.lastAt ? [['最近查单', dateTime(check.lastAt, true)] as [string, string]] : []),
+      ...(check?.nextAt ? [['预计下次查单', dateTime(check.nextAt, true)] as [string, string]] : []),
     ]}/>
+    {check?.state === 'attention' && <div className="mb-4">
+      <Notice warn>自动查单已结束，仍无法确认是否付款。请在支付渠道核实交易结果，核实前请勿要求用户再次付款。</Notice>
+    </div>}
+    {user.role === 'admin' && <ServiceLink order={order} open={() => setService(true)}/>}
     <OrderTimeline user={user} order={order}/>
   </Modal>
 }

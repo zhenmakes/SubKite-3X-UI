@@ -26,6 +26,8 @@ export function settingsInput(saved: AdminSettings) {
     siteName: z.string().trim().refine(name => !!name && [...name].length <= 48 && !/\p{Cc}/u.test(name), '请输入 1 至 48 字的站点名称'),
     logoUrl: z.string().trim().refine(validLogo, '请填写 HTTPS 地址、以 / 开头的站内路径，或留空'),
     registrationEnabled: z.boolean(),
+    verifyRegistration: z.boolean(),
+    passwordRecovery: z.boolean(),
     orderingPaused: z.boolean(),
     reason: reasonInput,
     smtp: z.object({
@@ -54,6 +56,10 @@ export function settingsInput(saved: AdminSettings) {
         else error('password', '请填写密码，或清空用户名以使用匿名连接')
       }
     }),
+  }).superRefine(({smtp, verifyRegistration, passwordRecovery}, ctx) => {
+    if (!smtp.enabled && (verifyRegistration || passwordRecovery)) {
+      ctx.addIssue({code: 'custom', path: ['smtp', 'enabled'], message: '停用 SMTP 前，请先关闭注册验证码和密码找回。'})
+    }
   }).transform(({smtp: {password, clearPassword, ...smtp}, ...values}): UpdateSettingsRequest => ({
     ...values,
     revision: saved.revision,
@@ -66,10 +72,11 @@ export type SettingsForm = z.input<ReturnType<typeof settingsInput>>
 // Older servers omit the order switch from the settings response.
 type SavedSettings = Omit<AdminSettings, 'orderingPaused'> & {orderingPaused?: boolean}
 
-export function settingsDefaults({siteName, logoUrl, registrationEnabled, orderingPaused = false, smtp}: SavedSettings): SettingsForm {
+export function settingsDefaults({siteName, logoUrl, registrationEnabled, orderingPaused = false,
+  verifyRegistration = false, passwordRecovery = false, smtp}: SavedSettings): SettingsForm {
   const {enabled, host, port, tlsMode, username, fromAddress} = smtp
   return {
-    siteName, logoUrl, registrationEnabled, orderingPaused, reason: '',
+    siteName, logoUrl, registrationEnabled, orderingPaused, verifyRegistration, passwordRecovery, reason: '',
     smtp: {enabled, host, port: String(port), tlsMode, username, fromAddress, password: '', clearPassword: false},
   }
 }

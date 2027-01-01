@@ -27,18 +27,28 @@ func (a *API) AdminOverview(w http.ResponseWriter, r *http.Request) {
         SELECT (SELECT COUNT(*) FROM users WHERE role='user'),
                (SELECT COUNT(*) FROM users WHERE role='user' AND disabled_at IS NOT NULL),
                (SELECT COUNT(*) FROM orders),
-               (SELECT COUNT(*) FROM orders WHERE status IN ('failed','partial') OR review_pending>0
-                    OR (status='review' AND review_returned=0)),
+               (SELECT COUNT(*) FROM orders WHERE (status IN ('failed','partial')
+                    AND NOT EXISTS (SELECT 1 FROM order_refunds f WHERE f.order_id=orders.id AND f.state NOT IN ('rejected','failed')))
+                    OR review_pending>0
+                    OR EXISTS (SELECT 1 FROM order_refunds f WHERE f.order_id=orders.id AND f.state IN ('requested','attention'))
+                    OR (status='review' AND review_returned=0)
+                    OR (paid_at IS NULL AND granted_at IS NULL AND NOT legacy_payment
+                        AND review_returned=0 AND subscription_id IS NULL AND EXISTS (
+                            SELECT 1 FROM payment_checks c WHERE c.order_id=orders.id AND c.state='attention'
+                            AND (EXISTS (SELECT 1 FROM alipay_attempts a WHERE a.order_id=c.order_id)
+                              OR EXISTS (SELECT 1 FROM stripe_attempts s WHERE s.order_id=c.order_id AND s.session_id<>''))))),
                (SELECT COUNT(*) FROM plans WHERE active),
                (SELECT COUNT(*) FROM subscriptions s JOIN users u ON u.id=s.owner_id
                 WHERE u.disabled_at IS NULL AND NOT s.paused AND s.expires_at > $1
                   AND s.used_bytes < s.quota_bytes AND s.delivered_version=s.version),
-               COUNT(*), CAST(COALESCE(SUM(e.amount_minor),0) AS TEXT)
+               COUNT(*), CAST(COALESCE(SUM(e.amount_minor),0) AS TEXT),
+               (SELECT COUNT(*) FROM order_refunds WHERE live AND state='refunded'),
+               (SELECT CAST(COALESCE(SUM(amount_minor),0) AS TEXT) FROM order_refunds WHERE live AND state='refunded')
         FROM payment_events e JOIN orders o ON o.id=e.order_id
         WHERE e.result='applied' AND e.currency='CNY' AND NOT o.legacy_payment AND o.granted_at IS NULL
           AND NOT EXISTS (SELECT 1 FROM payment_sources p WHERE p.order_id=o.id AND p.sandbox)`, time.Now().UTC()).
 		Scan(&out.Users, &out.DisabledUsers, &out.Orders, &out.AttentionOrders, &out.ActivePlans,
-			&out.ActiveSubscriptions, &out.PaidOrders, &out.RevenueMinor)
+			&out.ActiveSubscriptions, &out.PaidOrders, &out.RevenueMinor, &out.RefundCount, &out.RefundedMinor)
 	respond(w, out, err)
 }
 

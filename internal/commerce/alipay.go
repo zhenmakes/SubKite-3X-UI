@@ -185,6 +185,9 @@ func (s *Service) CheckoutInEnvironment(ctx context.Context, id, owner, method s
 			if _, err = tx.ExecContext(ctx, "INSERT INTO alipay_attempts(order_id,out_trade_no,revision) VALUES ($1,$2,$3)", id, attempt.number, rev); err != nil {
 				return err
 			}
+			if err = schedulePaymentCheck(ctx, tx, o); err != nil {
+				return err
+			}
 			mode := "sandbox"
 			if live {
 				mode = "live"

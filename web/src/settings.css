@@ -68,6 +68,27 @@ Anthropic, PBC or any other Excluded Party.  There is NO WARRANTY.
   }
   .registration-option { border-top: 1px solid var(--border); margin-top: 6px; padding-top: 20px }
   .registration-option p { margin-top: 6px }
+  .mail-switches { display: grid; gap: 13px; margin-top: 16px }
+  .settings-switch:has(input:disabled) { cursor: not-allowed; color: var(--muted) }
+  .settings-switch input:disabled { cursor: not-allowed; opacity: .6 }
+  .mail-grid { align-items: start }
+  .mail-grid header { flex-wrap: wrap; padding-block: 10px }
+  .mail-grid .surface { min-width: 0 }
+  .mail-list { padding-inline: var(--pad); font-size: 14px }
+  .mail-list > p { margin-block: 12px }
+  .mail-feedback { padding: 12px var(--pad) }
+  .mail-template-row, .mail-history li {
+    display: grid; align-items: center; gap: 4px 12px;
+    grid-template-columns: minmax(0, 1fr) auto; padding-block: 15px;
+  }
+  .mail-template-row { width: 100%; text-align: left }
+  .mail-template-row:hover { color: var(--accent) }
+  .mail-template-row + button, .mail-history li + li { border-top: 1px solid var(--border) }
+  .mail-template-row strong, .mail-history strong { font-weight: 500 }
+  .mail-list .dimmed { display: block; margin-top: 3px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px }
+  .mail-history { max-height: 300px; overflow: auto; scrollbar-width: thin }
+  .mail-history li { padding-block: 12px; padding-right: 4px }
+  .mail-history p { grid-column: 1/-1; font-size: 12px }
   .settings-pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; gap: 14px }
   .settings-pair.server-address { grid-template-columns: minmax(0, 1fr) minmax(88px, 26%) }
   .settings :is(.field, input, select) { min-width: 0 }

@@ -113,14 +113,18 @@ func (s *Service) ensurePanelClient(ctx context.Context, d delivery, a Deliver, 
 		}
 		return false, err
 	}
+	return s.applyPanelTarget(ctx, d.sub, items, lease)
+}
+
+func (s *Service) applyPanelTarget(ctx context.Context, sub store.Subscription, items []lines.Item, lease *clientLease) (bool, error) {
 	for i := range items {
 		items[i].Status = "failed"
 	}
-	t, endpoints, err := s.target(ctx, d.sub, items)
+	t, endpoints, err := s.target(ctx, sub, items)
 	if err != nil {
 		return false, nil
 	}
-	if d.sub.ExpiresAt.Valid && !time.Now().Before(d.sub.ExpiresAt.Time) {
+	if sub.ExpiresAt.Valid && !time.Now().Before(sub.ExpiresAt.Time) {
 		return false, nil
 	}
 	avail, err := s.selection(ctx, s.pool)
@@ -131,8 +135,8 @@ func (s *Service) ensurePanelClient(ctx context.Context, d delivery, a Deliver, 
 	if err != nil || !slices.Equal(endpoints, selected) {
 		return false, nil
 	}
-	t.Enabled = d.sub.ExpiresAt.Valid && d.sub.UsedBytes < d.sub.QuotaBytes
-	t.UpdateDisabled = d.sub.ExpiresAt.Valid && !t.Enabled
+	t.Enabled = sub.ExpiresAt.Valid && sub.UsedBytes < sub.QuotaBytes
+	t.UpdateDisabled = sub.ExpiresAt.Valid && !t.Enabled
 	var got xui.ClientState
 	err = s.xui.connections.WithConnection(ctx, s.xui.id, func(base, token string) error {
 		var e error

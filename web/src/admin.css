@@ -26,6 +26,7 @@ Anthropic, PBC or any other Excluded Party.  There is NO WARRANTY.
   }
   .metrics strong { margin-block: 12px 6px; max-width: 100% }
   .metrics small, .db-indicator { color: var(--muted); font-size: 12px }
+  .metrics small { overflow-wrap: anywhere; min-width: 0 }
   .db-indicator { justify-self: end }
   .overview-grid { display: grid; grid-template-columns: minmax(0, .95fr) minmax(0, 1.1fr); gap: 18px }
   .overview-grid section { display: flex; flex-direction: column }
@@ -61,6 +62,8 @@ Anthropic, PBC or any other Excluded Party.  There is NO WARRANTY.
 
   .table-tools:has(.btn) label { flex: 1; max-width: 280px }
   .table-tools:has(.btn) span { margin-right: auto }
+  .table-tools:has(.btn + .btn) { flex-wrap: wrap }
+  .table-tools:has(.btn + .btn) label { flex-basis: 180px }
   .line-catalog { display: grid; grid-template-columns: minmax(0, 1fr); gap: 15px }
   .line-catalog p, .line-form p, .plan-lines p {
     font-weight: 400; font-size: 13px; line-height: 1.65; color: var(--muted);

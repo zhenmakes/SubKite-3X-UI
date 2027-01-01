@@ -17,6 +17,7 @@ import (
 
 	"subkite.local/subscriptions/internal/inbox"
 	"subkite.local/subscriptions/internal/lines"
+	"subkite.local/subscriptions/internal/reminders"
 	"subkite.local/subscriptions/internal/store"
 )
 
@@ -95,7 +96,7 @@ func (s *Service) lockDelivery(ctx context.Context, tx *sql.Tx, id string) (d de
 	return
 }
 func (d delivery) current(a Deliver) bool {
-	return (d.order.Status == "processing" || d.order.Status == "partial") &&
+	return !d.sub.RefundHold && (d.order.Status == "processing" || d.order.Status == "partial") &&
 		d.attempt == a.Attempt && d.version == a.Version && d.sub.Version == a.Version &&
 		d.sub.DeliveredVersion < d.sub.Version
 }
@@ -257,7 +258,12 @@ func (s *Service) finishDelivery(ctx context.Context, tx *sql.Tx, d delivery, it
 		return err
 	}
 	action := "delivery." + status
-	if err = inbox.Add(ctx, tx, d.order.OwnerID, action, d.order.ID, d.order.PlanName); err != nil {
+	if ready {
+		err = reminders.Emit(ctx, tx, d.order.OwnerID, action, d.order.ID, d.order.PlanName, "", time.Now())
+	} else {
+		err = inbox.Add(ctx, tx, d.order.OwnerID, action, d.order.ID, d.order.PlanName)
+	}
+	if err != nil {
 		return err
 	}
 	var detail strings.Builder
@@ -304,6 +310,9 @@ func (s *Service) Pause(ctx context.Context, actor, id, reason string, paused bo
 		prev, e := q.LockSubscription(ctx, id)
 		if e != nil {
 			return e
+		}
+		if prev.RefundHold {
+			return ErrDisabled
 		}
 		if prev.Paused == paused {
 			return ErrConflict

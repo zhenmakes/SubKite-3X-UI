@@ -6,9 +6,11 @@
 
 import { useEffect, useRef, useState } from 'react'
 import { useMutation } from '@tanstack/react-query'
+import { useWatch } from 'react-hook-form'
 import { Link } from '@tanstack/react-router'
 import { ArrowRight, ArrowUpRight, CreditCard, Wallet } from 'lucide-react'
 import { CredentialFields } from './sign-in'
+import { EmailCode, PasswordRecovery } from './email-code'
 import { useCredentials } from './credentials'
 import { allowedRole } from './entry'
 import { operations, PaymentCheckWait, query, refresh, setSession, useOrder, useSite, type Order, type Plan, type User } from './api/customer'
@@ -20,6 +22,8 @@ import { checkoutActions, channelName, hasLiveChannel, checkoutDestination, paym
 import { PaymentOptions, ScanCheckout } from './alipay-checkout'
 import { reviewSummary } from './review-text'
 import { OrderTimeline } from './order-timeline'
+import { OrderService, ServiceLink } from './order-service'
+import { blocksDelivery, refundHelp } from './after-sales'
 import { hide, show, useOverlay, type PurchaseIntent } from './overlay'
 import { Button, Details, Failure, LineStatus, Loader, Modal, Notice, Status } from './ui'
 
@@ -38,11 +42,16 @@ function Auth({mode, plan, months, resumeOrder}: {mode: 'login' | 'register'; pl
   const {data: site} = useSite()
   const name = site?.siteName || 'SubKite'
   const signup = mode === 'register'
-  const form = useCredentials()
-  const {handleSubmit, formState: {isSubmitting}, setError} = form
+  const verify = signup && !!site?.verifyRegistration
+  const form = useCredentials(verify)
+  const {handleSubmit, formState: {isSubmitting, errors}, setError, register} = form
+  const email = useWatch({control: form.control, name: 'email', defaultValue: ''})
+  const [recovering, setRecovering] = useState(false)
+  const [recovered, setRecovered] = useState(false)
   const submit = handleSubmit(async data => {
+    setRecovered(false)
     try {
-      const user = await operations[mode](data)
+      const user = await operations[mode]({email: data.email, password: data.password, ...(verify && {code: data.code})})
       if (!allowedRole(user.role)) throw new Error('请使用普通用户或客服账号登录订阅中心。')
       await setSession(user)
       if (plan) show({view: 'confirm', intent: {kind: 'purchase', plan, months}})
@@ -51,13 +60,25 @@ function Auth({mode, plan, months, resumeOrder}: {mode: 'login' | 'register'; pl
       setError('root', {message: err instanceof Error ? err.message : '操作未完成，请重试。'})
     }
   })
+  if (recovering) return <PasswordRecovery email={email} enabled={!!site?.passwordRecovery} back={address => {
+    form.reset({email: address || email, password: ''})
+    setRecovered(!!address)
+    setRecovering(false)
+  }}/>
   if (signup && !site?.registrationEnabled) return <Modal close={hide} title="注册已关闭" description="已有账号可以继续登录。">
     <Button onClick={() => show({view: 'auth', mode: 'login', plan, months})}>去登录</Button>
   </Modal>
   return <Modal close={hide} busy={isSubmitting} title={signup ? `创建 ${name} 账号` : `登录 ${name}`}
     description={plan ? `${signup ? '注册' : '登录'}后继续确认「${plan.name}」订单。` : '使用邮箱管理你的订阅和订单。'}>
     <form onSubmit={submit} className="form-grid" noValidate>
-      <CredentialFields form={form} signup={signup}/>
+      {recovered && <Notice>密码已重置，请使用新密码登录。</Notice>}
+      <CredentialFields form={form} signup={signup}>
+        {verify && <EmailCode purpose="register" email={email} input={register('code')} error={errors.code?.message}
+          disabled={isSubmitting} validateEmail={() => form.trigger('email', {shouldFocus: true})}
+          onSent={() => {form.clearErrors('root'); form.resetField('code', {defaultValue: ''})}}/>}
+      </CredentialFields>
+      {!signup && site?.passwordRecovery && <button type="button" className="text-link justify-self-end -mt-2"
+        disabled={isSubmitting} onClick={() => {form.reset({email, password: ''}); setRecovering(true)}}>忘记密码？</button>}
       <Button type="submit" size="lg" loading={isSubmitting}>{signup ? '注册并登录' : '登录'}</Button>
       {site?.registrationEnabled && <div className="subtext text-center">
         {signup ? '已有账号？' : '还没有账号？'}
@@ -157,6 +178,7 @@ function Checkout({user, id, gateway}: {user: User; id: string; gateway?: Gatewa
   const [scan, setScan] = useState<ScanPayment | 'expired'>()
   const scanning = !!scan && scan !== 'expired'
   const [confirm, setConfirm] = useState<CheckoutMethod>()
+  const [service, setService] = useState(false)
   const liveAlipay = !!checkout && !!site?.alipayLive
   const liveStripe = !!stripe && !!site?.stripeLive
   const realPayment = liveAlipay || liveStripe || !!epusdt
@@ -225,6 +247,7 @@ function Checkout({user, id, gateway}: {user: User; id: string; gateway?: Gatewa
   }, [returning, check, mutate])
   if (scan && (error || order?.status !== 'pending' || order.stripeAttempt || order.epusdtAttempt || !(check || checkout || closing))) setScan(undefined)
   if (confirm && (error || !isLive(confirm))) setConfirm(undefined)
+  if (service && order) return <OrderService user={user} order={order} close={() => setService(false)}/>
   if (confirm && order && !error && isLive(confirm)) {
     const back = () => setConfirm(undefined)
     return <Modal title="确认正式支付" close={back} description={order.autoDelivery
@@ -280,7 +303,7 @@ function Checkout({user, id, gateway}: {user: User; id: string; gateway?: Gatewa
         {order.legacyPayment && '此历史记录不涉及真实资金。'}
         {(order.alipayAttempt || order.stripeAttempt || order.epusdtAttempt) &&
           (order.paymentLive || order.epusdtAttempt ? '本单使用正式支付。' : '此沙箱订单不涉及真实资金。')}
-        {pendingHelp || (order.autoDelivery ? autoHelp[order.status] : order.xuiDelivery && testHelp[order.status]) ||
+        {refundHelp(order.refundState) || pendingHelp || (order.autoDelivery ? autoHelp[order.status] : order.xuiDelivery && testHelp[order.status]) ||
           orderHelp[order.status] || '请稍后刷新订单。'}
         {(checkout || epusdt) && stripeClosing && '首次使用 Stripe 至少需剩余 31 分钟。'}
         {check && '两次查单请间隔至少 5 秒。'}
@@ -307,7 +330,7 @@ function Checkout({user, id, gateway}: {user: User; id: string; gateway?: Gatewa
           <Button disabled={isPending} loading={isPending && variables === 'cancel'}
             onClick={() => mutate('cancel')} variant="outline">取消订单</Button>
           {!check && <Button className="flex-1" variant={checkout || stripe || epusdt ? 'outline' : 'primary'} onClick={hide} disabled={isPending}>返回</Button>}
-        </> : order.status === 'delivered' ?
+        </> : order.status === 'delivered' && !blocksDelivery(order.refundState) ?
           <Button asChild size="lg" className="w-full"><Link to="/subscriptions" onClick={() => { void refresh(); hide() }}>
             查看我的订阅 <ArrowRight size={17}/>
           </Link></Button> :
@@ -316,6 +339,7 @@ function Checkout({user, id, gateway}: {user: User; id: string; gateway?: Gatewa
           onClick={() => mutate('checkPayment')}>{isPending && variables === 'checkPayment' ? '正在查单'
             : order.epusdtAttempt ? '刷新支付状态' : '查询支付结果'}</Button>}
       </div>
+      <ServiceLink order={order} open={() => setService(true)}/>
       <OrderTimeline user={user} order={order}/>
     </>}
   </Modal>

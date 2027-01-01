@@ -16,8 +16,8 @@ import (
 	"strings"
 	"time"
 
-	"subkite.local/subscriptions/internal/inbox"
 	"subkite.local/subscriptions/internal/lines"
+	"subkite.local/subscriptions/internal/reminders"
 	"subkite.local/subscriptions/internal/store"
 )
 
@@ -242,8 +242,8 @@ func (s *Service) ReportUsage(ctx context.Context, actor, id string, input Usage
 		if err != nil {
 			return err
 		}
-		if sub.UsedBytes < sub.QuotaBytes && sub.UsedBytes+delta >= sub.QuotaBytes {
-			if err = inbox.Add(ctx, tx, sub.OwnerID, "subscription.exhausted", id, sub.PlanName); err != nil {
+		if accepted {
+			if err = reminders.Usage(ctx, tx, sub, sub.UsedBytes+delta, now); err != nil {
 				return err
 			}
 		}

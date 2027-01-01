@@ -12,6 +12,7 @@ import {
   useAudit, useOrders, useOverview, type Order, type User,
 } from './api/admin'
 import { dateTime, money } from './domain'
+import { blocksDelivery, needsReview } from './after-sales'
 import { auditAction } from './audit-input'
 import { AuditLog } from './audit'
 import { AdminOrders, AdminSubscriptions } from './admin-records'
@@ -58,7 +59,11 @@ function Overview({user, open}: {user: User; open: (tab: AdminView) => void}) {
   if (!data) return <Loader/>
 
   const metrics = [
-    {label: '累计实收', value: money(data.revenueMinor, 'CNY'), detail: `${data.paidOrders} 笔已付款 · 不含沙箱`, icon: Wallet, tab: 'orders'},
+    {label: '累计实收（退款前）', value: money(data.revenueMinor, 'CNY'), detail: <>
+      {data.paidOrders} 笔已付款 · 不含沙箱
+      {data.refundedMinor !== undefined && data.refundCount !== undefined &&
+        <><br/>累计退款 {money(data.refundedMinor, 'CNY')} · {data.refundCount} 笔</>}
+    </>, icon: Wallet, tab: 'orders'},
     {label: '普通用户', value: data.users, detail: `${data.disabledUsers} 个已禁用`, icon: Users, tab: 'users'},
     {label: '有效订阅', value: data.activeSubscriptions, detail: `${data.activePlans} 个在售套餐`, icon: Layers3, tab: 'subscriptions'},
     {label: '待跟进订单', value: data.attentionOrders, detail: `共 ${data.orders} 笔订单`, icon: ListChecks, tab: 'orders'},
@@ -96,7 +101,9 @@ const buckets = [
   ['待处理', 'var(--muted)'], ['已关闭', 'var(--outline)'],
 ] as const
 function bucket(order: Order) {
-  if (order.reviewPending > 0) return 2
+  if (order.reviewPending > 0 || order.paymentCheck?.state === 'attention' || needsReview(order.refundState)) return 2
+  if (order.refundState === 'refunded') return 4
+  if (blocksDelivery(order.refundState)) return 3
   switch (order.status) {
     case 'delivered': return 0
     case 'processing': case 'paid': return 1

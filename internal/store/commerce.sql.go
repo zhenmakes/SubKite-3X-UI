@@ -11,7 +11,7 @@ import (
 )
 
 const activateSubscription = `-- name: ActivateSubscription :one
-UPDATE subscriptions SET paused=$2, updated_at=CURRENT_TIMESTAMP WHERE id=$1 RETURNING id, owner_id, plan_id, plan_name, quota_bytes, used_bytes, expires_at, version, delivered_version, paused, link_hash, jp, us, updated_at, line_snapshot, usage_snapshot, usage_at, usage_checked_at, usage_review, link_revision, xui_delivery, xui_sync_pending, auto_delivery, monthly_quota_bytes, cycle_base_bytes, term_months, cycle_anchor_at, next_reset_at, reset_previous_quota
+UPDATE subscriptions SET paused=$2, updated_at=CURRENT_TIMESTAMP WHERE id=$1 RETURNING id, owner_id, plan_id, plan_name, quota_bytes, used_bytes, expires_at, version, delivered_version, paused, link_hash, jp, us, updated_at, line_snapshot, usage_snapshot, usage_at, usage_checked_at, usage_review, link_revision, xui_delivery, xui_sync_pending, auto_delivery, monthly_quota_bytes, cycle_base_bytes, term_months, cycle_anchor_at, next_reset_at, reset_previous_quota, refund_hold
 `
 
 type ActivateSubscriptionParams struct {
@@ -52,6 +52,7 @@ func (q *Queries) ActivateSubscription(ctx context.Context, arg ActivateSubscrip
 		&i.CycleAnchorAt,
 		&i.NextResetAt,
 		&i.ResetPreviousQuota,
+		&i.RefundHold,
 	)
 	return i, err
 }
@@ -61,7 +62,7 @@ UPDATE subscriptions SET quota_bytes=quota_bytes + CAST($1 AS bigint),
     term_months=term_months + CAST($2 AS integer),
     expires_at=$3, line_snapshot=$4,
     version=version+1,updated_at=CURRENT_TIMESTAMP WHERE id=$5
-RETURNING id, owner_id, plan_id, plan_name, quota_bytes, used_bytes, expires_at, version, delivered_version, paused, link_hash, jp, us, updated_at, line_snapshot, usage_snapshot, usage_at, usage_checked_at, usage_review, link_revision, xui_delivery, xui_sync_pending, auto_delivery, monthly_quota_bytes, cycle_base_bytes, term_months, cycle_anchor_at, next_reset_at, reset_previous_quota
+RETURNING id, owner_id, plan_id, plan_name, quota_bytes, used_bytes, expires_at, version, delivered_version, paused, link_hash, jp, us, updated_at, line_snapshot, usage_snapshot, usage_at, usage_checked_at, usage_review, link_revision, xui_delivery, xui_sync_pending, auto_delivery, monthly_quota_bytes, cycle_base_bytes, term_months, cycle_anchor_at, next_reset_at, reset_previous_quota, refund_hold
 `
 
 type ApplyIncreaseParams struct {
@@ -111,6 +112,7 @@ func (q *Queries) ApplyIncrease(ctx context.Context, arg ApplyIncreaseParams) (S
 		&i.CycleAnchorAt,
 		&i.NextResetAt,
 		&i.ResetPreviousQuota,
+		&i.RefundHold,
 	)
 	return i, err
 }
@@ -217,7 +219,7 @@ func (q *Queries) CreateOrder(ctx context.Context, arg CreateOrderParams) (Order
 }
 
 const createSubscription = `-- name: CreateSubscription :one
-INSERT INTO subscriptions(id,owner_id,plan_id,plan_name,quota_bytes,line_snapshot,xui_delivery,auto_delivery,monthly_quota_bytes,term_months) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING id, owner_id, plan_id, plan_name, quota_bytes, used_bytes, expires_at, version, delivered_version, paused, link_hash, jp, us, updated_at, line_snapshot, usage_snapshot, usage_at, usage_checked_at, usage_review, link_revision, xui_delivery, xui_sync_pending, auto_delivery, monthly_quota_bytes, cycle_base_bytes, term_months, cycle_anchor_at, next_reset_at, reset_previous_quota
+INSERT INTO subscriptions(id,owner_id,plan_id,plan_name,quota_bytes,line_snapshot,xui_delivery,auto_delivery,monthly_quota_bytes,term_months) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING id, owner_id, plan_id, plan_name, quota_bytes, used_bytes, expires_at, version, delivered_version, paused, link_hash, jp, us, updated_at, line_snapshot, usage_snapshot, usage_at, usage_checked_at, usage_review, link_revision, xui_delivery, xui_sync_pending, auto_delivery, monthly_quota_bytes, cycle_base_bytes, term_months, cycle_anchor_at, next_reset_at, reset_previous_quota, refund_hold
 `
 
 type CreateSubscriptionParams struct {
@@ -277,6 +279,7 @@ func (q *Queries) CreateSubscription(ctx context.Context, arg CreateSubscription
 		&i.CycleAnchorAt,
 		&i.NextResetAt,
 		&i.ResetPreviousQuota,
+		&i.RefundHold,
 	)
 	return i, err
 }
@@ -321,7 +324,7 @@ func (q *Queries) FindOrder(ctx context.Context, id string) (Order, error) {
 }
 
 const findSubscription = `-- name: FindSubscription :one
-SELECT id, owner_id, plan_id, plan_name, quota_bytes, used_bytes, expires_at, version, delivered_version, paused, link_hash, jp, us, updated_at, line_snapshot, usage_snapshot, usage_at, usage_checked_at, usage_review, link_revision, xui_delivery, xui_sync_pending, auto_delivery, monthly_quota_bytes, cycle_base_bytes, term_months, cycle_anchor_at, next_reset_at, reset_previous_quota FROM subscriptions WHERE id=$1
+SELECT id, owner_id, plan_id, plan_name, quota_bytes, used_bytes, expires_at, version, delivered_version, paused, link_hash, jp, us, updated_at, line_snapshot, usage_snapshot, usage_at, usage_checked_at, usage_review, link_revision, xui_delivery, xui_sync_pending, auto_delivery, monthly_quota_bytes, cycle_base_bytes, term_months, cycle_anchor_at, next_reset_at, reset_previous_quota, refund_hold FROM subscriptions WHERE id=$1
 `
 
 func (q *Queries) FindSubscription(ctx context.Context, id string) (Subscription, error) {
@@ -357,6 +360,7 @@ func (q *Queries) FindSubscription(ctx context.Context, id string) (Subscription
 		&i.CycleAnchorAt,
 		&i.NextResetAt,
 		&i.ResetPreviousQuota,
+		&i.RefundHold,
 	)
 	return i, err
 }
@@ -364,9 +368,18 @@ func (q *Queries) FindSubscription(ctx context.Context, id string) (Subscription
 const listOrders = `-- name: ListOrders :many
 SELECT orders.id, orders.owner_id, orders.request_id, orders.kind, orders.plan_id, orders.plan_name, orders.amount_minor, orders.currency, orders.days, orders.quota_bytes, orders.target_id, orders.subscription_id, orders.status, orders.jp, orders.us, orders.created_at, orders.pay_before, orders.paid_at, orders.line_snapshot, orders.review_pending, orders.review_returned, orders.xui_delivery, orders.legacy_payment, orders.granted_at, orders.auto_delivery, orders.auto_panel_id, orders.months, CAST(COALESCE(p.provider,'') AS text) AS provider,
        CAST(COALESCE(NOT p.sandbox,false) AS boolean) AS payment_live,
-       CAST(CASE WHEN t.sandbox THEN 'sandbox' WHEN NOT t.sandbox THEN 'live' ELSE '' END AS text) AS target_environment
+       CAST(CASE WHEN t.sandbox THEN 'sandbox' WHEN NOT t.sandbox THEN 'live' ELSE '' END AS text) AS target_environment,
+       CAST(COALESCE(c.state,'') AS text) AS check_state,
+       CAST(COALESCE(c.attempts,0) AS integer) AS check_attempts,
+       CAST(COALESCE(c.last_at,0) AS bigint) AS check_last_at,
+       CAST(COALESCE(c.next_at,0) AS bigint) AS check_next_at,
+       CAST(COALESCE(r.state,'') AS text) AS refund_state
 FROM orders
+LEFT JOIN order_refunds r ON r.order_id=orders.id
 LEFT JOIN payment_sources p ON p.order_id=orders.id
+LEFT JOIN payment_checks c ON c.order_id=orders.id AND CAST($1 AS boolean)
+    AND (p.provider='alipay' OR (p.provider='stripe' AND EXISTS (
+        SELECT 1 FROM stripe_attempts a WHERE a.order_id=orders.id AND a.session_id<>'')))
 LEFT JOIN entitlements e ON e.subscription_id=orders.target_id AND e.version=1
 LEFT JOIN payment_sources t ON t.order_id=e.order_id
 WHERE CAST($1 AS boolean) OR orders.owner_id=$2
@@ -383,6 +396,11 @@ type ListOrdersRow struct {
 	Provider          string
 	PaymentLive       bool
 	TargetEnvironment string
+	CheckState        string
+	CheckAttempts     int32
+	CheckLastAt       int64
+	CheckNextAt       int64
+	RefundState       string
 }
 
 func (q *Queries) ListOrders(ctx context.Context, arg ListOrdersParams) ([]ListOrdersRow, error) {
@@ -425,6 +443,11 @@ func (q *Queries) ListOrders(ctx context.Context, arg ListOrdersParams) ([]ListO
 			&i.Provider,
 			&i.PaymentLive,
 			&i.TargetEnvironment,
+			&i.CheckState,
+			&i.CheckAttempts,
+			&i.CheckLastAt,
+			&i.CheckNextAt,
+			&i.RefundState,
 		); err != nil {
 			return nil, err
 		}
@@ -440,7 +463,7 @@ func (q *Queries) ListOrders(ctx context.Context, arg ListOrdersParams) ([]ListO
 }
 
 const listSubscriptions = `-- name: ListSubscriptions :many
-SELECT id, owner_id, plan_id, plan_name, quota_bytes, used_bytes, expires_at, version, delivered_version, paused, link_hash, jp, us, updated_at, line_snapshot, usage_snapshot, usage_at, usage_checked_at, usage_review, link_revision, xui_delivery, xui_sync_pending, auto_delivery, monthly_quota_bytes, cycle_base_bytes, term_months, cycle_anchor_at, next_reset_at, reset_previous_quota FROM subscriptions WHERE CAST($1 AS boolean) OR owner_id=$2
+SELECT id, owner_id, plan_id, plan_name, quota_bytes, used_bytes, expires_at, version, delivered_version, paused, link_hash, jp, us, updated_at, line_snapshot, usage_snapshot, usage_at, usage_checked_at, usage_review, link_revision, xui_delivery, xui_sync_pending, auto_delivery, monthly_quota_bytes, cycle_base_bytes, term_months, cycle_anchor_at, next_reset_at, reset_previous_quota, refund_hold FROM subscriptions WHERE CAST($1 AS boolean) OR owner_id=$2
 ORDER BY updated_at DESC
 `
 
@@ -488,6 +511,7 @@ func (q *Queries) ListSubscriptions(ctx context.Context, arg ListSubscriptionsPa
 			&i.CycleAnchorAt,
 			&i.NextResetAt,
 			&i.ResetPreviousQuota,
+			&i.RefundHold,
 		); err != nil {
 			return nil, err
 		}
@@ -542,7 +566,7 @@ func (q *Queries) LockOrder(ctx context.Context, id string) (Order, error) {
 }
 
 const lockSubscription = `-- name: LockSubscription :one
-SELECT id, owner_id, plan_id, plan_name, quota_bytes, used_bytes, expires_at, version, delivered_version, paused, link_hash, jp, us, updated_at, line_snapshot, usage_snapshot, usage_at, usage_checked_at, usage_review, link_revision, xui_delivery, xui_sync_pending, auto_delivery, monthly_quota_bytes, cycle_base_bytes, term_months, cycle_anchor_at, next_reset_at, reset_previous_quota FROM subscriptions WHERE id=$1 FOR UPDATE
+SELECT id, owner_id, plan_id, plan_name, quota_bytes, used_bytes, expires_at, version, delivered_version, paused, link_hash, jp, us, updated_at, line_snapshot, usage_snapshot, usage_at, usage_checked_at, usage_review, link_revision, xui_delivery, xui_sync_pending, auto_delivery, monthly_quota_bytes, cycle_base_bytes, term_months, cycle_anchor_at, next_reset_at, reset_previous_quota, refund_hold FROM subscriptions WHERE id=$1 FOR UPDATE
 `
 
 func (q *Queries) LockSubscription(ctx context.Context, id string) (Subscription, error) {
@@ -578,6 +602,7 @@ func (q *Queries) LockSubscription(ctx context.Context, id string) (Subscription
 		&i.CycleAnchorAt,
 		&i.NextResetAt,
 		&i.ResetPreviousQuota,
+		&i.RefundHold,
 	)
 	return i, err
 }
@@ -585,8 +610,10 @@ func (q *Queries) LockSubscription(ctx context.Context, id string) (Subscription
 const orderPayment = `-- name: OrderPayment :one
 SELECT CAST(COALESCE(p.provider,'') AS text) AS provider,
        CAST(COALESCE(NOT p.sandbox,false) AS boolean) AS payment_live,
+       CAST(COALESCE(r.state,'') AS text) AS refund_state,
        CAST(CASE WHEN t.sandbox THEN 'sandbox' WHEN NOT t.sandbox THEN 'live' ELSE '' END AS text) AS target_environment
 FROM orders
+LEFT JOIN order_refunds r ON r.order_id=orders.id
 LEFT JOIN payment_sources p ON p.order_id=orders.id
 LEFT JOIN entitlements e ON e.subscription_id=orders.target_id AND e.version=1
 LEFT JOIN payment_sources t ON t.order_id=e.order_id
@@ -596,13 +623,19 @@ WHERE orders.id=$1
 type OrderPaymentRow struct {
 	Provider          string
 	PaymentLive       bool
+	RefundState       string
 	TargetEnvironment string
 }
 
 func (q *Queries) OrderPayment(ctx context.Context, id string) (OrderPaymentRow, error) {
 	row := q.db.QueryRowContext(ctx, orderPayment, id)
 	var i OrderPaymentRow
-	err := row.Scan(&i.Provider, &i.PaymentLive, &i.TargetEnvironment)
+	err := row.Scan(
+		&i.Provider,
+		&i.PaymentLive,
+		&i.RefundState,
+		&i.TargetEnvironment,
+	)
 	return i, err
 }
 
@@ -719,7 +752,7 @@ func (q *Queries) PreviousRequest(ctx context.Context, arg PreviousRequestParams
 }
 
 const subscriptionByLink = `-- name: SubscriptionByLink :one
-SELECT s.id, s.owner_id, s.plan_id, s.plan_name, s.quota_bytes, s.used_bytes, s.expires_at, s.version, s.delivered_version, s.paused, s.link_hash, s.jp, s.us, s.updated_at, s.line_snapshot, s.usage_snapshot, s.usage_at, s.usage_checked_at, s.usage_review, s.link_revision, s.xui_delivery, s.xui_sync_pending, s.auto_delivery, s.monthly_quota_bytes, s.cycle_base_bytes, s.term_months, s.cycle_anchor_at, s.next_reset_at, s.reset_previous_quota FROM subscriptions s JOIN users u ON u.id=s.owner_id
+SELECT s.id, s.owner_id, s.plan_id, s.plan_name, s.quota_bytes, s.used_bytes, s.expires_at, s.version, s.delivered_version, s.paused, s.link_hash, s.jp, s.us, s.updated_at, s.line_snapshot, s.usage_snapshot, s.usage_at, s.usage_checked_at, s.usage_review, s.link_revision, s.xui_delivery, s.xui_sync_pending, s.auto_delivery, s.monthly_quota_bytes, s.cycle_base_bytes, s.term_months, s.cycle_anchor_at, s.next_reset_at, s.reset_previous_quota, s.refund_hold FROM subscriptions s JOIN users u ON u.id=s.owner_id
 WHERE s.link_hash=$1 AND u.disabled_at IS NULL
 `
 
@@ -756,6 +789,7 @@ func (q *Queries) SubscriptionByLink(ctx context.Context, linkHash []byte) (Subs
 		&i.CycleAnchorAt,
 		&i.NextResetAt,
 		&i.ResetPreviousQuota,
+		&i.RefundHold,
 	)
 	return i, err
 }

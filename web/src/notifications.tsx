@@ -7,9 +7,10 @@
 import { useRef, useState } from 'react'
 import { useMutation } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
-import { ArrowRight, Bell, Check, CheckCheck, CircleAlert, CircleCheck, Layers3, MessagesSquare, ReceiptText, ShieldCheck } from 'lucide-react'
+import { ArrowRight, Bell, Check, CheckCheck, CircleAlert, CircleCheck, Layers3, MessagesSquare, ReceiptText, ShieldCheck, SlidersHorizontal } from 'lucide-react'
 import { operations, query, useNotifications, type Notification, type User } from './api/customer'
 import { dateTime } from './domain'
+import { NotificationPreferences } from './notification-preferences'
 import { notificationText } from './notification-text'
 import { show } from './overlay'
 import { Button, Failure, Loader } from './ui'
@@ -19,6 +20,8 @@ type ReadAction = {id: string} | {throughId: string}
 
 export function Notifications({user}: {user: User}) {
   const [unread, setUnread] = useState(false)
+  const [preferences, setPreferences] = useState<'closed' | 'open' | 'saved'>('closed')
+  const trigger = useRef<HTMLButtonElement>(null)
   const list = useNotifications(user, unread)
   const first = list.data?.pages[0]
   const items = list.data?.pages.flatMap(page => page.items) ?? []
@@ -49,12 +52,23 @@ export function Notifications({user}: {user: User}) {
           {value && first && <span>{first.unreadCount}</span>}
         </button>)}
       </div>
-      <Button size="sm" variant="outline" disabled={busy || !latest || !first?.unreadCount}
-        title="将当前最新通知及更早的通知标为已读"
-        onClick={() => latest && mark.mutate({throughId: latest})}>
-        <CheckCheck size={15} aria-hidden/>全部标为已读
-      </Button>
+      <div className="actions">
+        <Button size="sm" variant="outline" disabled={busy || !latest || !first?.unreadCount}
+          title="将当前最新通知及更早的通知标为已读"
+          onClick={() => latest && mark.mutate({throughId: latest})}>
+          <CheckCheck size={15} aria-hidden/>全部标为已读
+        </Button>
+        <Button ref={trigger} size="sm" variant="outline" aria-label="通知偏好" title="通知偏好" aria-haspopup="dialog"
+          onClick={() => setPreferences('open')}>
+          <SlidersHorizontal size={15} aria-hidden/><span>通知偏好</span>
+        </Button>
+      </div>
     </div>
+    {preferences === 'open' && <NotificationPreferences user={user} key={user.id} close={saved => {
+      setPreferences(saved ? 'saved' : 'closed')
+      requestAnimationFrame(() => trigger.current?.focus())
+    }}/>}
+    {preferences === 'saved' && <p role="status" className="dimmed">通知偏好已保存。</p>}
     {mark.error && <Failure error={mark.error}/>}
     {list.error && !list.isFetchNextPageError && <Failure error={list.error} retry={list.refetch}/>}
     {list.isPending ? <Loader/> : first && (items.length ? <section className="surface inbox-feed" aria-label="通知列表">

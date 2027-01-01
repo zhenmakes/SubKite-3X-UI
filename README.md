@@ -20,21 +20,33 @@ SubKite 是一套自托管的订阅管理系统。用户可以选购套餐、查
 | 模块 | 功能 |
 | --- | --- |
 | 用户中心 | 邮箱注册与登录、订单查询、订阅额度与有效期、下载链接签发、重置与撤销 |
-| 账号安全 | 修改密码、查看有效登录会话、退出单台设备或其他所有设备 |
-| 站内通知 | 查看赠送、付款、交付、订阅状态和下载链接变更，筛选未读，单条或批量标记已读 |
+| 账号安全 | 可选的注册邮箱验证和邮箱找回密码、修改密码、查看有效会话、退出单台设备或其他所有设备 |
+| 通知 | 查看赠送、付款、交付、订阅状态和下载链接变更，筛选未读，单条或批量标记已读，按类别设置站内信与邮件 |
 | 套餐与订单 | 比较固定天数与周期套餐、选择购买期限、续费、流量加购、取消待处理订单、管理员赠送权益、订单进度时间线 |
 | 工单中心 | 提交问题、关联本人订单或订阅，查看回复和结单记录。客服与管理员可筛选、回复、关闭工单并查看关联业务进度 |
 | 模拟用量 | 按线路核对累计计数，显示共享额度、可信采集时间和异常提示。额度用尽时停止订阅下载 |
 | 付款核对 | 按订单和状态筛选异常回执，逐笔核对并登记退回结果，保留原有订阅权益 |
+| [退款与补偿](deploy/README.md#退款与补偿) | 未使用且没有后续权益变更的支付宝新购订单可申请全额退款。管理员审核后，后台核实原交易和退款结果。已交付订单可按条件补时或补流量 |
+| [自动查单](deploy/README.md#支付自动查单) | 用户关闭收银台后，后台仍会向支付宝或 Stripe 核实付款。管理员可查看进度并筛选需人工核实的订单 |
 | 支付渠道 | 支付宝支持电脑网站、手机网站和扫码支付，Stripe 支持托管收银台一次性付款。EPUSDT 支持人民币计价、TRON 网络 USDT 付款，仅通过验签并匹配原单的通知入账。沙箱流水不计入实收 |
 | 运营后台 | 运营总览、客服授权、用户禁用与恢复、套餐编辑与上下架、订阅暂停与恢复、按操作类型和日期查询审计历史 |
-| 系统设置 | 站点名称与 Logo、自助注册开关、暂停与恢复下单、SMTP 配置校验与保存（暂不发送邮件） |
+| 系统设置 | 站点名称与 Logo、自助注册开关、暂停与恢复下单、SMTP 测试邮件、邮件模板与发送记录 |
 | 面板管理 | 登记多个 3X-UI 主控，手动测试连接、同步远程节点和入站，查看本地快照 |
 | 线路管理 | 维护线路，可从已同步的清单选择入站。每个套餐可选择 1 至 16 条线路并调整顺序 |
 | 3X-UI 交付 | 可按套餐启用自动交付。同一主控的多个 VLESS 入站共享一个客户端和额度。支持用量同步、暂停与恢复、Mihomo 和通用 Base64 下载 |
 | 交付管理 | 逐条跟踪交付进度、失败重试与人工补单 |
 
 新购订单保存下单时的价格、期限、额度和线路顺序。即使运营人员后来调整了套餐，已有订单仍按原约定交付，续费和加购流量也沿用原订阅的线路。赠送原因、权益变更、站内通知和交付任务在同一笔数据库事务中提交。重复确认和交付重试不会重复增加权益。赠送不产生付款流水，历史模拟订单不计入实收。
+
+## 账号邮件
+
+注册邮箱验证码和邮箱找回密码默认均关闭。管理员可在[系统设置](deploy/README.md#账号邮件)保存 SMTP 配置，先向自己的邮箱发送测试邮件，再按需分别开启。验证码为 6 位数字，10 分钟内有效。普通用户和客服通过用户中心找回密码。重置成功后，两端旧会话失效，须重新登录。管理员和已禁用账号无法通过此入口重置密码。
+
+## 通知偏好
+
+在用户中心的「通知偏好」中，可以为订阅到期、流量用量、工单回复或关闭、付款入账、交付完成分别选择站内信和邮件。默认只发站内信。站点启用 SMTP 并验证本人邮箱后，用户可按需开启邮件。停用 SMTP 会保留已有偏好。账号安全和异常通知仍通过站内信送达。
+
+订阅到期前 7 天、3 天、1 天各提醒一次。本期流量达到 80%、90% 和 100% 时提醒，一次跨过多个阈值只提示最高一档。内置后台任务负责[检查与投递](deploy/README.md#通知偏好)，无需增加容器。目前仅使用本地隔离邮件服务完成验证。
 
 ## 套餐与流量
 
@@ -118,21 +130,33 @@ Each portal requires its own sign-in. Support staff can use the same account in 
 | Area | Capabilities |
 | --- | --- |
 | Customer portal | Email registration and sign-in, order history, subscription allowances and expiration dates, download link issuance, rotation and revocation |
-| Account security | Change the password, review active sessions, and sign out another session or all other sessions |
-| Inbox | Follow grants, payments, fulfillment, subscription and download link updates, filter unread messages, and mark one or all as read |
+| Account security | Optional email verification at signup and password recovery, password changes, session review and sign-out on other devices |
+| Notifications | Follow grants, payments, fulfillment, subscription and download link updates, filter unread messages, mark one or all as read, and choose inbox or email delivery by category |
 | Plans and orders | Compare fixed-day and monthly allowance plans, choose a term, renew, buy data top-ups, cancel unpaid orders and grant entitlements |
 | Support tickets | Open a ticket about an order or subscription, follow replies and review the resolution. Support staff and administrators can review linked service status, filter, reply to and close tickets |
 | Simulated usage | Check cumulative per-line readings against the shared allowance, show the last trusted sample and flag anomalies. Exhausted subscriptions cannot download a configuration |
 | Payment review | Review unusual receipts and record completed returns without transferring funds or changing existing entitlements |
+| [Refunds and service credits](deploy/README.md#退款与补偿) | Request a full refund for an unused initial Alipay purchase with no later entitlement changes. After approval, the worker verifies the original payment and refund outcome. Administrators can grant extra time or data on eligible fulfilled orders |
+| [Automatic payment checks](deploy/README.md#支付自动查单) | The worker checks Alipay and Stripe payments even after the customer closes the checkout page. Administrators can track checks and filter orders that need investigation |
 | Payment channels | Use Alipay desktop, mobile web or QR payments, Stripe-hosted Checkout, or EPUSDT for CNY orders paid in USDT on TRON. EPUSDT requires a verified callback matching the original quote. Revenue excludes sandbox transactions |
 | Administration | Dashboard, support access controls, account suspension and reactivation, plan editing and publication, subscription controls, searchable audit history by action and date |
-| System settings | Site name and logo, self-registration controls, pause or resume new orders, SMTP configuration and validation (email delivery is not yet available) |
+| System settings | Site name and logo, registration and ordering controls, SMTP test messages, email templates and delivery history |
 | Panel management | Register multiple 3X-UI panels, test connections, manually sync remote nodes and inbounds, and view local snapshots |
 | Line management | Manage lines, select inbounds from a synced inventory, and order 1 to 16 lines per plan |
 | 3X-UI fulfillment | Enable automatic fulfillment per plan. One client shares an allowance across VLESS inbounds on the same panel. SubKite synchronizes usage and access, and offers Mihomo and Base64 downloads |
 | Fulfillment | Track progress for each line, retry failed tasks automatically, and recover orders manually |
 
 Each new purchase records the price, term, allowance, and ordered list of lines at checkout. Later plan changes leave existing orders intact. Renewals and top-ups keep the original subscription’s lines. Each grant commits the reason, entitlement, notification and fulfillment job in one transaction. Retries cannot issue the same entitlement twice. Grants create no payment records. Revenue excludes historical simulated receipts.
+
+### Account email
+
+Email verification at signup and password recovery are both off by default. Save the SMTP configuration in [System settings](deploy/README.md#账号邮件), send a test message to your administrator mailbox, then enable either feature as needed. Six-digit codes expire after 10 minutes. Customers and support staff can reset their passwords in the customer portal. A reset revokes all sessions on both portals and requires a new sign-in. Administrators and disabled accounts cannot use this flow.
+
+### Notification preferences
+
+Customers can choose inbox and email delivery independently for subscription expiry, data usage, staff replies and ticket closures, confirmed payments, and completed orders. Only inbox notifications are on by default. Email requires an enabled SMTP relay and a verified account address. Disabling SMTP preserves existing preferences. Account security and exception notices still go to the inbox.
+
+Expiry reminders are due one week, three days and one day before a subscription ends. Usage alerts trigger at 80%, 90% and 100% of the current allowance. A reading that crosses several thresholds triggers only the highest one. The built-in worker [checks and sends reminders](deploy/README.md#通知偏好) without an additional container. Testing has used an isolated local mail server only.
 
 ### Plans and data allowances
 

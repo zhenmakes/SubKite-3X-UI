@@ -105,6 +105,18 @@ export function useAdminSettings(user: User) {
   })
 }
 
+export function useAdminMail(user: User) {
+  return useQuery({
+    queryKey: ['admin', user.id, 'mail'],
+    enabled: user.role === 'admin',
+    queryFn: ({signal}) => unwrap(api.GET('/api/admin/mail', {signal})),
+    refetchInterval: q => q.state.data?.deliveries?.some(item =>
+      item.status === 'pending' || item.status === 'sending') ? 3000 : false,
+    staleTime: 0,
+    gcTime: 0,
+  })
+}
+
 export function useAlipaySettings(user: User) {
   return useQuery({
     queryKey: ['admin', user.id, 'alipay'],
@@ -182,6 +194,8 @@ export const operations = {
   removePanel: (id: string, revision: number, reason: string) =>
     unwrap(api.POST('/api/admin/panels/{id}/remove', {params: {path: {id}}, body: {revision, reason}})),
   updateSettings: (body: UpdateSettingsRequest) => unwrap(api.POST('/api/admin/settings', {body})),
+  testMail: (revision: number) => unwrap(api.POST('/api/admin/mail/test', {body: {revision}})),
+  updateMailTemplate: (body: Model['MailTemplateInput']) => unwrap(api.POST('/api/admin/mail/template', {body})),
   setup: (body: Model['SetupRequest']) => unwrap(api.POST('/api/setup', {body}).then(result => {
     // Another installation or a deployment change may have closed the wizard.
     if (result.error?.code === 'setup_complete' || result.error?.code === 'setup_forbidden') {

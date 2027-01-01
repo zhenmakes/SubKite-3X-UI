@@ -82,6 +82,8 @@ type SiteSetting struct {
 	SmtpFromAddress     string
 	SmtpPassword        []byte
 	OrderingPaused      bool
+	VerifyRegistration  bool
+	PasswordRecovery    bool
 }
 
 type Subscription struct {
@@ -114,4 +116,5 @@ type Subscription struct {
 	CycleAnchorAt      sql.NullTime
 	NextResetAt        sql.NullTime
 	ResetPreviousQuota int64
+	RefundHold         bool
 }

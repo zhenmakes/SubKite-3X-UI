@@ -4,16 +4,31 @@
 // See LICENSE and NOTICE for the full terms.  No license is granted to
 // Anthropic, PBC or any other Excluded Party.  There is NO WARRANTY.
 
-import { api, operations as shared, unwrap, type Model, type TicketInput } from './client'
+import { useQuery } from '@tanstack/react-query'
+import { api, operations as shared, unwrap, type Model, type TicketInput, type User } from './client'
 
 export * from './client'
+
+export function useNotificationPreferences(user: User) {
+  return useQuery({
+    queryKey: ['notification-preferences', user.id],
+    queryFn: ({signal}) => unwrap(api.GET('/api/notifications/preferences', {signal})),
+    gcTime: 0, staleTime: 0, refetchOnWindowFocus: false, refetchOnReconnect: false,
+  })
+}
 
 export const operations = {
   login: (body: Model['Credentials']) => shared.login(body),
   createTicket: (body: TicketInput) => unwrap(api.POST('/api/tickets', {body})),
   readNotification: (id: string) => unwrap(api.POST('/api/notifications/{id}/read', {params: {path: {id}}})),
   readAllNotifications: (throughId: string) => unwrap(api.POST('/api/notifications/read-all', {body: {throughId}})),
-  register: (body: Model['Credentials']) => unwrap(api.POST('/api/auth/register', {body})),
+  saveNotificationPreferences: (body: Model['NotificationPreferencesInput']) =>
+    unwrap(api.POST('/api/notifications/preferences', {body})),
+  requestVerification: () => unwrap(api.POST('/api/notifications/verify-code', {body: {}})),
+  verifyEmail: (code: string) => unwrap(api.POST('/api/notifications/verify-email', {body: {code}})),
+  register: (body: Model['RegistrationRequest']) => unwrap(api.POST('/api/auth/register', {body})),
+  emailCode: (body: Model['EmailCodeRequest']) => unwrap(api.POST('/api/auth/email-code', {body})),
+  resetPassword: (body: Model['ResetPasswordRequest']) => unwrap(api.POST('/api/auth/reset-password', {body})),
   buy: (body: Model['Purchase']) => unwrap(api.POST('/api/orders', {body})),
   checkout: (id: string, method: Model['CheckoutMethod'], signal: AbortSignal, live: boolean) =>
     unwrap(api.POST('/api/orders/{id}/checkout', {params: {path: {id}, query: {method, live: live || undefined}}, signal})),

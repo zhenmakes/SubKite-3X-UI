@@ -18,8 +18,20 @@ export const credentials = z.object({
     .refine(v => bytes(v) <= 72, '密码不能超过 72 个字节'),
 })
 
-export function useCredentials() {
-  return useForm<z.infer<typeof credentials>>({resolver: zodResolver(credentials)})
+export const emailCode = z.string().regex(/^\d{6}$/, '请输入 6 位数字验证码')
+
+export const resetPassword = credentials.extend({
+  code: emailCode,
+  confirmPassword: z.string(),
+}).refine(data => data.password === data.confirmPassword, {
+  path: ['confirmPassword'], message: '两次输入的新密码不一致',
+})
+
+export function useCredentials(verify = false) {
+  const schema = credentials.extend({code: z.string().optional()}).refine(
+    data => !verify || emailCode.safeParse(data.code).success, {path: ['code'], message: '请输入 6 位数字验证码'},
+  )
+  return useForm<z.infer<typeof schema>>({resolver: zodResolver(schema)})
 }
 
 export const setupCredentials = credentials.extend({

@@ -15,6 +15,7 @@ import (
 	"subkite.local/subscriptions/internal/adapters/xui"
 	"subkite.local/subscriptions/internal/inbox"
 	"subkite.local/subscriptions/internal/lines"
+	"subkite.local/subscriptions/internal/reminders"
 	"subkite.local/subscriptions/internal/store"
 )
 
@@ -92,6 +93,13 @@ func (s *Service) syncOne(parent context.Context, id string) error {
 	applying := sub.ResetPreviousQuota > 0
 	confirmed := false
 	var got xui.ClientState
+	requireReading := false
+	if sub.RefundHold && sub.ExpiresAt.Valid {
+		if err = s.pool.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM order_refunds f JOIN orders o ON o.id=f.order_id
+			WHERE o.subscription_id=$1 AND f.state IN ('requested','approved'))`, id).Scan(&requireReading); err != nil {
+			return err
+		}
+	}
 	// Do not promote the disabled preparation phase or unfinished extensions.
 	// The delivery job will take over again after a resume.
 	restricted := sub.Paused || !active || sub.UsedBytes >= sub.QuotaBytes || sub.UsageReview ||
@@ -105,7 +113,7 @@ func (s *Service) syncOne(parent context.Context, id string) error {
 				return ErrUnavailable
 			}
 			if !got.Exists {
-				if !t.Enabled && !due && !applying {
+				if !t.Enabled && !due && !applying && !requireReading {
 					return nil
 				}
 				return ErrUnavailable
@@ -138,13 +146,14 @@ func (s *Service) syncOne(parent context.Context, id string) error {
 					return ErrUnavailable
 				}
 				confirmed = t.PreviousQuota > 0
-				if validUsage(state) {
+				// For refunds only a reading taken after suspension is authoritative.
+				if requireReading || validUsage(state) {
 					got = state
 				}
 			} else if t.Enabled && !got.Matches {
 				return ErrUnavailable
 			}
-			if (due || applying) && !validUsage(got) {
+			if (due || applying || requireReading) && !validUsage(got) {
 				return ErrUnavailable
 			}
 			return nil
@@ -194,8 +203,8 @@ func (s *Service) syncOne(parent context.Context, id string) error {
 				}
 				_, e = tx.ExecContext(ctx, "UPDATE subscriptions SET usage_review=true,paused=true,usage_checked_at=$2 WHERE id=$1", id, now)
 			} else {
-				if !due && total >= current.QuotaBytes && current.UsedBytes < current.QuotaBytes {
-					if e = inbox.Add(ctx, tx, current.OwnerID, "subscription.exhausted", id, current.PlanName); e != nil {
+				if !due {
+					if e = reminders.Usage(ctx, tx, current, total, now); e != nil {
 						return e
 					}
 				}

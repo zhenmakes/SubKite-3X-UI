@@ -41,6 +41,27 @@ func (e CheckoutMethod) Valid() bool {
 	}
 }
 
+// Defines values for CompensationInfoState.
+const (
+	CompensationApplied CompensationInfoState = "applied"
+	CompensationExpired CompensationInfoState = "expired"
+	CompensationPending CompensationInfoState = "pending"
+)
+
+// Valid indicates whether the value is a known member of the CompensationInfoState enum.
+func (e CompensationInfoState) Valid() bool {
+	switch e {
+	case CompensationApplied:
+		return true
+	case CompensationExpired:
+		return true
+	case CompensationPending:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for PanelCheckStatus.
 const (
 	PanelBlocked     PanelCheckStatus = "blocked"
@@ -161,6 +182,141 @@ func (e PanelSnapshotXrayState) Valid() bool {
 	}
 }
 
+// Defines values for PaymentCheckState.
+const (
+	CheckAttention   PaymentCheckState = "attention"
+	CheckFinished    PaymentCheckState = "finished"
+	CheckPending     PaymentCheckState = "pending"
+	CheckRetrying    PaymentCheckState = "retrying"
+	CheckRunning     PaymentCheckState = "checking"
+	CheckUnconfirmed PaymentCheckState = "unconfirmed"
+)
+
+// Valid indicates whether the value is a known member of the PaymentCheckState enum.
+func (e PaymentCheckState) Valid() bool {
+	switch e {
+	case CheckAttention:
+		return true
+	case CheckFinished:
+		return true
+	case CheckPending:
+		return true
+	case CheckRetrying:
+		return true
+	case CheckRunning:
+		return true
+	case CheckUnconfirmed:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for RefundInfoAccess.
+const (
+	RefundAccessFrozen    RefundInfoAccess = "frozen"
+	RefundAccessRevoked   RefundInfoAccess = "revoked"
+	RefundAccessRevoking  RefundInfoAccess = "revoking"
+	RefundAccessUnchanged RefundInfoAccess = "unchanged"
+)
+
+// Valid indicates whether the value is a known member of the RefundInfoAccess enum.
+func (e RefundInfoAccess) Valid() bool {
+	switch e {
+	case RefundAccessFrozen:
+		return true
+	case RefundAccessRevoked:
+		return true
+	case RefundAccessRevoking:
+		return true
+	case RefundAccessUnchanged:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for RefundInfoApprovalBlock.
+const (
+	ApprovalIneligible RefundInfoApprovalBlock = "ineligible"
+	ApprovalSyncing    RefundInfoApprovalBlock = "syncing"
+	ApprovalUsage      RefundInfoApprovalBlock = "usage"
+)
+
+// Valid indicates whether the value is a known member of the RefundInfoApprovalBlock enum.
+func (e RefundInfoApprovalBlock) Valid() bool {
+	switch e {
+	case ApprovalIneligible:
+		return true
+	case ApprovalSyncing:
+		return true
+	case ApprovalUsage:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for RefundInfoState.
+const (
+	RefundApproved   RefundInfoState = "approved"
+	RefundAttention  RefundInfoState = "attention"
+	RefundFailed     RefundInfoState = "failed"
+	RefundProcessing RefundInfoState = "processing"
+	RefundRefunded   RefundInfoState = "refunded"
+	RefundRejected   RefundInfoState = "rejected"
+	RefundRequested  RefundInfoState = "requested"
+	RefundVerifying  RefundInfoState = "verifying"
+)
+
+// Valid indicates whether the value is a known member of the RefundInfoState enum.
+func (e RefundInfoState) Valid() bool {
+	switch e {
+	case RefundApproved:
+		return true
+	case RefundAttention:
+		return true
+	case RefundFailed:
+		return true
+	case RefundProcessing:
+		return true
+	case RefundRefunded:
+		return true
+	case RefundRejected:
+		return true
+	case RefundRequested:
+		return true
+	case RefundVerifying:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for RefundInputAction.
+const (
+	RefundApprove RefundInputAction = "approve"
+	RefundCheck   RefundInputAction = "check"
+	RefundReject  RefundInputAction = "reject"
+	RefundRequest RefundInputAction = "request"
+)
+
+// Valid indicates whether the value is a known member of the RefundInputAction enum.
+func (e RefundInputAction) Valid() bool {
+	switch e {
+	case RefundApprove:
+		return true
+	case RefundCheck:
+		return true
+	case RefundReject:
+		return true
+	case RefundRequest:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for SMTPMode.
 const (
 	Starttls SMTPMode = "starttls"
@@ -212,6 +368,12 @@ type AdminOverview struct {
 
 	// PaidOrders 已成功入账的订单数，不含待核对的付款
 	PaidOrders int `json:"paidOrders"`
+
+	// RefundCount 已确认的正式退款笔数，不含沙箱退款
+	RefundCount *int `json:"refundCount,omitempty"`
+
+	// RefundedMinor 已确认的正式退款总额，单位为人民币分，不含沙箱退款
+	RefundedMinor *string `json:"refundedMinor,omitempty"`
 
 	// RevenueMinor 入账总额，单位为人民币分，不含沙箱、历史模拟记录和赠送
 	RevenueMinor string `json:"revenueMinor"`
@@ -277,7 +439,10 @@ type AdminSettings struct {
 	LogoURL string `json:"logoUrl"`
 
 	// OrderingPaused 暂停新购、续费和加购，不影响已有订单
-	OrderingPaused      bool         `json:"orderingPaused"`
+	OrderingPaused bool `json:"orderingPaused"`
+
+	// PasswordRecovery 允许普通用户通过邮箱找回密码，省略表示关闭
+	PasswordRecovery    *bool        `json:"passwordRecovery,omitempty"`
 	RegistrationEnabled bool         `json:"registrationEnabled"`
 	Revision            int          `json:"revision"`
 	SiteName            string       `json:"siteName"`
@@ -288,6 +453,9 @@ type AdminSettings struct {
 
 	// StripeSandbox 当前允许 Stripe 测试付款
 	StripeSandbox *bool `json:"stripeSandbox,omitempty"`
+
+	// VerifyRegistration 注册须填写邮箱验证码，省略表示关闭
+	VerifyRegistration *bool `json:"verifyRegistration,omitempty"`
 }
 
 // AdminUser defines model for AdminUser.
@@ -304,6 +472,17 @@ type AdminUser struct {
 	Role            string `json:"role"`
 	Subscriptions   int    `json:"subscriptions"`
 	SupportRevision int    `json:"supportRevision"`
+}
+
+// AfterSales defines model for AfterSales.
+type AfterSales struct {
+	// CanCompensate 仅管理员可操作
+	CanCompensate bool `json:"canCompensate"`
+
+	// CanRequestRefund 当前可申请全额退款
+	CanRequestRefund bool               `json:"canRequestRefund"`
+	Compensations    []CompensationInfo `json:"compensations"`
+	Refund           *RefundInfo        `json:"refund,omitempty"`
 }
 
 // AlipayCredentialSummary defines model for AlipayCredentialSummary.
@@ -420,6 +599,36 @@ type Checkout struct {
 // CheckoutMethod desktop、wap 和 qr 为支付宝入口，stripe 和 epusdt 为各自的托管收银台，epusdt 仅支持正式付款
 type CheckoutMethod string
 
+// CompensationInfo defines model for CompensationInfo.
+type CompensationInfo struct {
+	// CreatedAt 补偿创建时间（RFC3339）
+	CreatedAt  string `json:"createdAt"`
+	Days       int    `json:"days"`
+	QuotaBytes string `json:"quotaBytes"`
+
+	// Reason 仅管理员可见
+	Reason *string `json:"reason,omitempty"`
+
+	// State 等待交付、已生效或到期仍未确认交付并已停止重试
+	State CompensationInfoState `json:"state"`
+}
+
+// CompensationInfoState 等待交付、已生效或到期仍未确认交付并已停止重试
+type CompensationInfoState string
+
+// CompensationInput defines model for CompensationInput.
+type CompensationInput struct {
+	// Days 补偿天数。补偿流量时传 0
+	Days int `json:"days"`
+
+	// QuotaBytes 以字节表示的 1 至 1024 个整 GiB。补偿天数时传字符串 0
+	QuotaBytes string `json:"quotaBytes"`
+	Reason     string `json:"reason"`
+
+	// RequestID 同一笔补偿重试时保持不变
+	RequestID string `json:"requestId"`
+}
+
 // Credentials defines model for Credentials.
 type Credentials struct {
 	// Email 单一邮箱地址，最多 254 个 UTF-8 字节
@@ -433,6 +642,12 @@ type Credentials struct {
 type DownloadLink struct {
 	// URL 仅本次显示的完整下载地址，请勿写入日志或缓存
 	URL string `json:"url"`
+}
+
+// EmailCodeRequest defines model for EmailCodeRequest.
+type EmailCodeRequest struct {
+	Email   string `json:"email"`
+	Purpose string `json:"purpose"`
 }
 
 // EpusdtSettings defines model for EpusdtSettings.
@@ -506,6 +721,50 @@ type LinkRequest struct {
 	Password     string  `json:"password"`
 }
 
+// MailDelivery defines model for MailDelivery.
+type MailDelivery struct {
+	Attempts  int    `json:"attempts"`
+	CreatedAt string `json:"createdAt"`
+
+	// ErrorCode 固定故障码，不含服务器响应
+	ErrorCode string   `json:"errorCode"`
+	ID        string   `json:"id"`
+	Kind      MailKind `json:"kind"`
+
+	// Recipient 脱敏邮箱
+	Recipient string `json:"recipient"`
+	Status    string `json:"status"`
+	UpdatedAt string `json:"updatedAt"`
+}
+
+// MailKind defines model for MailKind.
+type MailKind = string
+
+// MailOverview defines model for MailOverview.
+type MailOverview struct {
+	Deliveries []MailDelivery `json:"deliveries"`
+	Templates  []MailTemplate `json:"templates"`
+}
+
+// MailTemplate defines model for MailTemplate.
+type MailTemplate struct {
+	Body           string   `json:"body"`
+	DefaultBody    string   `json:"defaultBody"`
+	DefaultSubject string   `json:"defaultSubject"`
+	Kind           MailKind `json:"kind"`
+	Revision       int      `json:"revision"`
+	Subject        string   `json:"subject"`
+}
+
+// MailTemplateInput defines model for MailTemplateInput.
+type MailTemplateInput struct {
+	Body     string   `json:"body"`
+	Kind     MailKind `json:"kind"`
+	Reason   string   `json:"reason"`
+	Revision int      `json:"revision"`
+	Subject  string   `json:"subject"`
+}
+
 // Message defines model for Message.
 type Message struct {
 	Message string `json:"message"`
@@ -516,13 +775,33 @@ type Notification struct {
 	CreatedAt string `json:"createdAt"`
 	ID        string `json:"id"`
 
-	// Kind order.granted、payment.*、delivery.* 关联订单，subscription.* 关联订阅
+	// Kind order.granted、payment.*、delivery.* 关联订单。subscription.expiry_7、subscription.expiry_3、subscription.expiry_1 为到期提醒，subscription.usage_80、subscription.usage_90、subscription.exhausted 为用量提醒。ticket.* 关联工单
 	Kind string `json:"kind"`
 
 	// Label 关联资源的公开显示名称
 	Label      string `json:"label"`
 	Read       bool   `json:"read"`
 	ResourceID string `json:"resourceId"`
+}
+
+// NotificationChannels defines model for NotificationChannels.
+type NotificationChannels struct {
+	Email bool `json:"email"`
+	Inbox bool `json:"inbox"`
+}
+
+// NotificationChannelsInput defines model for NotificationChannelsInput.
+type NotificationChannelsInput struct {
+	Email *bool `json:"email"`
+	Inbox *bool `json:"inbox"`
+}
+
+// NotificationCodeRequest 提交空对象，收件人只能是当前会话绑定的邮箱
+type NotificationCodeRequest = map[string]any
+
+// NotificationEmailVerification defines model for NotificationEmailVerification.
+type NotificationEmailVerification struct {
+	Code *string `json:"code,omitempty"`
 }
 
 // NotificationPage defines model for NotificationPage.
@@ -532,6 +811,32 @@ type NotificationPage struct {
 	// NextBefore 最后一页返回空字符串
 	NextBefore  string `json:"nextBefore"`
 	UnreadCount int    `json:"unreadCount"`
+}
+
+// NotificationPreferences defines model for NotificationPreferences.
+type NotificationPreferences struct {
+	Delivery NotificationChannels `json:"delivery"`
+
+	// EmailAvailable 站点是否启用了 SMTP
+	EmailAvailable bool `json:"emailAvailable"`
+
+	// EmailVerified 当前登录账号是否已验证邮箱
+	EmailVerified bool                 `json:"emailVerified"`
+	Expiry        NotificationChannels `json:"expiry"`
+	Payment       NotificationChannels `json:"payment"`
+	Revision      int                  `json:"revision"`
+	Ticket        NotificationChannels `json:"ticket"`
+	Usage         NotificationChannels `json:"usage"`
+}
+
+// NotificationPreferencesInput defines model for NotificationPreferencesInput.
+type NotificationPreferencesInput struct {
+	Delivery NotificationChannelsInput `json:"delivery"`
+	Expiry   NotificationChannelsInput `json:"expiry"`
+	Payment  NotificationChannelsInput `json:"payment"`
+	Revision int                       `json:"revision"`
+	Ticket   NotificationChannelsInput `json:"ticket"`
+	Usage    NotificationChannelsInput `json:"usage"`
 }
 
 // Order defines model for Order.
@@ -567,9 +872,15 @@ type Order struct {
 	OwnerID   *string `json:"ownerId,omitempty"`
 	PayBefore string  `json:"payBefore"`
 
+	// PaymentCheck 管理员订单列表中的自动查单进度，仅代表查询任务，不表示已付款或已退款。
+	PaymentCheck *PaymentCheck `json:"paymentCheck,omitempty"`
+
 	// PaymentLive 已绑定正式支付，历史尝试省略表示沙箱
 	PaymentLive *bool  `json:"paymentLive,omitempty"`
 	PlanName    string `json:"planName"`
+
+	// RefundState 当前退款状态，取值见 RefundInfo.state。无退款记录时省略
+	RefundState *string `json:"refundState,omitempty"`
 
 	// ReviewPending 尚未处理的异常回执数
 	ReviewPending int `json:"reviewPending"`
@@ -600,7 +911,7 @@ type Order struct {
 type OrderEvent struct {
 	CreatedAt string `json:"createdAt"`
 
-	// Kind order.created、order.xui_auto、order.cancelled、order.granted、payment.alipay_checkout、payment.stripe_checkout、payment.epusdt_checkout、payment.applied、payment.review、payment.checking、payment.returned、delivery.partial、delivery.failed、delivery.retry 或 delivery.delivered
+	// Kind order.created、order.xui_auto、order.cancelled、order.granted、payment.alipay_checkout、payment.stripe_checkout、 payment.epusdt_checkout、payment.applied、payment.review、payment.checking、payment.returned、delivery.partial、 delivery.failed、delivery.retry、delivery.delivered、refund.requested、refund.rejected、refund.refunded、 refund.failed 或 order.compensation_applied。仅管理员另可查看 refund.approved、refund.check、refund.attention 和 order.compensated。
 	Kind string `json:"kind"`
 }
 
@@ -733,6 +1044,24 @@ type PanelSnapshot struct {
 
 // PanelSnapshotXrayState defines model for PanelSnapshot.XrayState.
 type PanelSnapshotXrayState string
+
+// PaymentCheck 管理员订单列表中的自动查单进度，仅代表查询任务，不表示已付款或已退款。
+type PaymentCheck struct {
+	// Attempts 后台自动查单尝试次数
+	Attempts int `json:"attempts"`
+
+	// LastAt 最近一次自动查单的开始时间（RFC3339），尚未尝试时省略
+	LastAt *string `json:"lastAt,omitempty"`
+
+	// NextAt 预计下次自动查单时间（RFC3339），执行中或已结束时省略
+	NextAt *string `json:"nextAt,omitempty"`
+
+	// State 等待首次查询、正在查询、尚未确认付款、查询异常待重试、查询异常需人工核实、自动查单结束仍未确认付款
+	State PaymentCheckState `json:"state"`
+}
+
+// PaymentCheckState 等待首次查询、正在查询、尚未确认付款、查询异常待重试、查询异常需人工核实、自动查单结束仍未确认付款
+type PaymentCheckState string
 
 // PaymentReview defines model for PaymentReview.
 type PaymentReview struct {
@@ -918,6 +1247,69 @@ type Reason struct {
 	Reason string `json:"reason"`
 }
 
+// RefundInfo defines model for RefundInfo.
+type RefundInfo struct {
+	Access RefundInfoAccess `json:"access"`
+
+	// AmountMinor 按原订单最小货币单位表示的退款额
+	AmountMinor string `json:"amountMinor"`
+
+	// ApprovalBlock 仅向管理员解释待审核退款暂不能批准的原因。依次为等待停用或用量同步、已有用量、已不符合条件
+	ApprovalBlock *RefundInfoApprovalBlock `json:"approvalBlock,omitempty"`
+
+	// CreatedAt 申请时间（RFC3339）
+	CreatedAt string `json:"createdAt"`
+	Currency  string `json:"currency"`
+
+	// Reason 仅管理员可见
+	Reason   *string         `json:"reason,omitempty"`
+	Revision int             `json:"revision"`
+	State    RefundInfoState `json:"state"`
+
+	// UpdatedAt 最近变更时间（RFC3339）
+	UpdatedAt string `json:"updatedAt"`
+}
+
+// RefundInfoAccess defines model for RefundInfo.Access.
+type RefundInfoAccess string
+
+// RefundInfoApprovalBlock 仅向管理员解释待审核退款暂不能批准的原因。依次为等待停用或用量同步、已有用量、已不符合条件
+type RefundInfoApprovalBlock string
+
+// RefundInfoState defines model for RefundInfo.State.
+type RefundInfoState string
+
+// RefundInput defines model for RefundInput.
+type RefundInput struct {
+	// Action 用户只能申请。管理员可申请、批准、驳回或再次查询原退款。
+	Action RefundInputAction `json:"action"`
+
+	// ConfirmLive 仅批准正式退款时必须明确传 true，其他情况传 false
+	ConfirmLive bool   `json:"confirmLive"`
+	Reason      string `json:"reason"`
+
+	// Revision 首次申请传 0，后续操作提交退款的当前版本
+	Revision int `json:"revision"`
+}
+
+// RefundInputAction 用户只能申请。管理员可申请、批准、驳回或再次查询原退款。
+type RefundInputAction string
+
+// RegistrationRequest defines model for RegistrationRequest.
+type RegistrationRequest struct {
+	// Code 站点要求验证邮箱时必填
+	Code     *string `json:"code,omitempty"`
+	Email    string  `json:"email"`
+	Password *string `json:"password,omitempty"`
+}
+
+// ResetPasswordRequest defines model for ResetPasswordRequest.
+type ResetPasswordRequest struct {
+	Code     *string `json:"code,omitempty"`
+	Email    string  `json:"email"`
+	Password *string `json:"password,omitempty"`
+}
+
 // RevokeLinkRequest defines model for RevokeLinkRequest.
 type RevokeLinkRequest struct {
 	// LinkRevision 当前已签发链接的正整数版本，按十进制字符串原样提交
@@ -1007,7 +1399,10 @@ type SiteSettings struct {
 	LogoURL string `json:"logoUrl"`
 
 	// OrderingPaused 暂停新购、续费和加购，不影响已有订单
-	OrderingPaused      bool   `json:"orderingPaused"`
+	OrderingPaused bool `json:"orderingPaused"`
+
+	// PasswordRecovery 允许普通用户通过邮箱找回密码，省略表示关闭
+	PasswordRecovery    *bool  `json:"passwordRecovery,omitempty"`
 	RegistrationEnabled bool   `json:"registrationEnabled"`
 	SiteName            string `json:"siteName"`
 
@@ -1016,6 +1411,9 @@ type SiteSettings struct {
 
 	// StripeSandbox 当前允许 Stripe 测试付款
 	StripeSandbox *bool `json:"stripeSandbox,omitempty"`
+
+	// VerifyRegistration 注册须填写邮箱验证码，省略表示关闭
+	VerifyRegistration *bool `json:"verifyRegistration,omitempty"`
 }
 
 // StripeCredentialSummary defines model for StripeCredentialSummary.
@@ -1059,7 +1457,10 @@ type Subscription struct {
 	NextResetAt *string `json:"nextResetAt,omitempty"`
 	PlanID      string  `json:"planId"`
 	PlanName    string  `json:"planName"`
-	Status      string  `json:"status"`
+
+	// RefundHold 因退款流程冻结或已退款停用，不能通过普通恢复操作解除
+	RefundHold *bool  `json:"refundHold,omitempty"`
+	Status     string `json:"status"`
 
 	// TotalBytes 本期总额度，含本期加量
 	TotalBytes string `json:"totalBytes"`
@@ -1098,6 +1499,11 @@ type SupportChange struct {
 	Enabled  *bool  `json:"enabled"`
 	Reason   string `json:"reason"`
 	Revision int    `json:"revision"`
+}
+
+// TestMailRequest defines model for TestMailRequest.
+type TestMailRequest struct {
+	Revision int `json:"revision"`
 }
 
 // Ticket defines model for Ticket.
@@ -1229,7 +1635,10 @@ type UpdateSettingsRequest struct {
 	LogoURL *string `json:"logoUrl"`
 
 	// OrderingPaused 缺省保持原值，显式提交 false 恢复下单
-	OrderingPaused      *bool  `json:"orderingPaused,omitempty"`
+	OrderingPaused *bool `json:"orderingPaused,omitempty"`
+
+	// PasswordRecovery 缺省保留，开启时必须启用 SMTP
+	PasswordRecovery    *bool  `json:"passwordRecovery,omitempty"`
 	Reason              string `json:"reason"`
 	RegistrationEnabled *bool  `json:"registrationEnabled"`
 	Revision            int    `json:"revision"`
@@ -1237,6 +1646,9 @@ type UpdateSettingsRequest struct {
 
 	// SMTP 更换 SMTP 主机、端口、加密方式或用户名时，须同时替换或清除已保存的密码。
 	SMTP SMTPUpdate `json:"smtp"`
+
+	// VerifyRegistration 缺省保留，开启时必须启用 SMTP
+	VerifyRegistration *bool `json:"verifyRegistration,omitempty"`
 }
 
 // UpdateStripeSettings defines model for UpdateStripeSettings.
@@ -1298,6 +1710,9 @@ type LineResponse = AdminLine
 
 // NotificationRead defines model for NotificationRead.
 type NotificationRead = Message
+
+// OrderAfterSales defines model for OrderAfterSales.
+type OrderAfterSales = AfterSales
 
 // PanelResponse defines model for PanelResponse.
 type PanelResponse = Panel
@@ -1388,8 +1803,20 @@ type UpdateLineJSONRequestBody = LineInput
 // RemoveLineJSONRequestBody defines body for RemoveLine for application/json ContentType.
 type RemoveLineJSONRequestBody = LineRemoval
 
+// SaveMailTemplateJSONRequestBody defines body for SaveMailTemplate for application/json ContentType.
+type SaveMailTemplateJSONRequestBody = MailTemplateInput
+
+// TestMailJSONRequestBody defines body for TestMail for application/json ContentType.
+type TestMailJSONRequestBody = TestMailRequest
+
+// CompensateOrderJSONRequestBody defines body for CompensateOrder for application/json ContentType.
+type CompensateOrderJSONRequestBody = CompensationInput
+
 // GrantOrderJSONRequestBody defines body for GrantOrder for application/json ContentType.
 type GrantOrderJSONRequestBody = GrantInput
+
+// ManageOrderRefundJSONRequestBody defines body for ManageOrderRefund for application/json ContentType.
+type ManageOrderRefundJSONRequestBody = RefundInput
 
 // RetryOrderJSONRequestBody defines body for RetryOrder for application/json ContentType.
 type RetryOrderJSONRequestBody = Reason
@@ -1451,20 +1878,38 @@ type EnableUserJSONRequestBody = Reason
 // SetSupportJSONRequestBody defines body for SetSupport for application/json ContentType.
 type SetSupportJSONRequestBody = SupportChange
 
+// RequestEmailCodeJSONRequestBody defines body for RequestEmailCode for application/json ContentType.
+type RequestEmailCodeJSONRequestBody = EmailCodeRequest
+
 // LoginJSONRequestBody defines body for Login for application/json ContentType.
 type LoginJSONRequestBody = Credentials
 
 // RegisterJSONRequestBody defines body for Register for application/json ContentType.
-type RegisterJSONRequestBody = Credentials
+type RegisterJSONRequestBody = RegistrationRequest
+
+// ResetPasswordJSONRequestBody defines body for ResetPassword for application/json ContentType.
+type ResetPasswordJSONRequestBody = ResetPasswordRequest
 
 // ChangePasswordJSONRequestBody defines body for ChangePassword for application/json ContentType.
 type ChangePasswordJSONRequestBody = ChangePasswordInput
 
+// UpdateNotificationPreferencesJSONRequestBody defines body for UpdateNotificationPreferences for application/json ContentType.
+type UpdateNotificationPreferencesJSONRequestBody = NotificationPreferencesInput
+
 // ReadAllNotificationsJSONRequestBody defines body for ReadAllNotifications for application/json ContentType.
 type ReadAllNotificationsJSONRequestBody = ReadAllInput
 
+// RequestNotificationCodeJSONRequestBody defines body for RequestNotificationCode for application/json ContentType.
+type RequestNotificationCodeJSONRequestBody = NotificationCodeRequest
+
+// VerifyNotificationEmailJSONRequestBody defines body for VerifyNotificationEmail for application/json ContentType.
+type VerifyNotificationEmailJSONRequestBody = NotificationEmailVerification
+
 // CreateOrderJSONRequestBody defines body for CreateOrder for application/json ContentType.
 type CreateOrderJSONRequestBody = Purchase
+
+// RequestOrderRefundJSONRequestBody defines body for RequestOrderRefund for application/json ContentType.
+type RequestOrderRefundJSONRequestBody = RefundInput
 
 // CompleteSetupJSONRequestBody defines body for CompleteSetup for application/json ContentType.
 type CompleteSetupJSONRequestBody = SetupRequest
@@ -1501,15 +1946,33 @@ type ServerInterface interface {
 	// RemoveLine 移除没有套餐引用的线路，保留历史订单及订阅快照
 	// (POST /api/admin/lines/{code}/remove)
 	RemoveLine(w http.ResponseWriter, r *http.Request, code LineCode)
+	// GetMail 查看邮件模板和最近 50 条脱敏记录
+	// (GET /api/admin/mail)
+	GetMail(w http.ResponseWriter, r *http.Request)
+	// SaveMailTemplate 修改纯文本邮件模板
+	// (POST /api/admin/mail/template)
+	SaveMailTemplate(w http.ResponseWriter, r *http.Request)
+	// TestMail 使用已保存的 SMTP 配置向当前管理员发送测试邮件
+	// (POST /api/admin/mail/test)
+	TestMail(w http.ResponseWriter, r *http.Request)
 	// AdminOrders 管理员查询订单
 	// (GET /api/admin/orders)
 	AdminOrders(w http.ResponseWriter, r *http.Request)
+	// AdminOrderAfterSales 管理员查看指定订单的退款和补偿记录
+	// (GET /api/admin/orders/{id}/after-sales)
+	AdminOrderAfterSales(w http.ResponseWriter, r *http.Request, id ResourceID)
+	// CompensateOrder 管理员为指定订单追加时长或流量补偿
+	// (POST /api/admin/orders/{id}/compensate)
+	CompensateOrder(w http.ResponseWriter, r *http.Request, id ResourceID)
 	// AdminOrderEvents 管理员按记录倒序查看指定订单的进度，每页最多 30 条
 	// (GET /api/admin/orders/{id}/events)
 	AdminOrderEvents(w http.ResponseWriter, r *http.Request, id ResourceID, params AdminOrderEventsParams)
 	// GrantOrder 管理员按待付款订单的快照赠送权益，保留原价，不产生支付流水
 	// (POST /api/admin/orders/{id}/grant)
 	GrantOrder(w http.ResponseWriter, r *http.Request, id string)
+	// ManageOrderRefund 管理员申请、批准、驳回退款或重新核实原退款
+	// (POST /api/admin/orders/{id}/refund)
+	ManageOrderRefund(w http.ResponseWriter, r *http.Request, id ResourceID)
 	// RetryOrder 管理员按原订单重试交付
 	// (POST /api/admin/orders/{id}/retry)
 	RetryOrder(w http.ResponseWriter, r *http.Request, id string)
@@ -1612,6 +2075,9 @@ type ServerInterface interface {
 	// SetSupport 仅管理员可授予或撤回客服权限，成功时撤销该用户的全部登录会话
 	// (POST /api/admin/users/{id}/support)
 	SetSupport(w http.ResponseWriter, r *http.Request, id ResourceID)
+	// RequestEmailCode 申请注册或密码找回验证码
+	// (POST /api/auth/email-code)
+	RequestEmailCode(w http.ResponseWriter, r *http.Request)
 	// Login 登录并建立会话
 	// (POST /api/auth/login)
 	Login(w http.ResponseWriter, r *http.Request)
@@ -1621,6 +2087,9 @@ type ServerInterface interface {
 	// Register 注册邮箱账号并建立会话
 	// (POST /api/auth/register)
 	Register(w http.ResponseWriter, r *http.Request)
+	// ResetPassword 用邮箱验证码重设用户密码并撤销已有会话
+	// (POST /api/auth/reset-password)
+	ResetPassword(w http.ResponseWriter, r *http.Request)
 	// CurrentUser 读取当前账号
 	// (GET /api/me)
 	CurrentUser(w http.ResponseWriter, r *http.Request)
@@ -1639,12 +2108,24 @@ type ServerInterface interface {
 	// ListNotifications 按新到旧返回本人最近 20 条通知，支持游标与未读筛选
 	// (GET /api/notifications)
 	ListNotifications(w http.ResponseWriter, r *http.Request, params ListNotificationsParams)
+	// GetNotificationPreferences 查看本人通知偏好与邮箱验证状态
+	// (GET /api/notifications/preferences)
+	GetNotificationPreferences(w http.ResponseWriter, r *http.Request)
+	// UpdateNotificationPreferences 按版本保存五类提醒的站内与邮件偏好
+	// (POST /api/notifications/preferences)
+	UpdateNotificationPreferences(w http.ResponseWriter, r *http.Request)
 	// ReadAllNotifications 标记本人指定通知及更早的通知为已读
 	// (POST /api/notifications/read-all)
 	ReadAllNotifications(w http.ResponseWriter, r *http.Request)
 	// UnreadNotifications 查询本人未读通知总数
 	// (GET /api/notifications/unread)
 	UnreadNotifications(w http.ResponseWriter, r *http.Request)
+	// RequestNotificationCode 向当前登录账号的未验证邮箱发送六位验证码
+	// (POST /api/notifications/verify-code)
+	RequestNotificationCode(w http.ResponseWriter, r *http.Request)
+	// VerifyNotificationEmail 用专用验证码确认本人邮箱，验证不会自动订阅邮件
+	// (POST /api/notifications/verify-email)
+	VerifyNotificationEmail(w http.ResponseWriter, r *http.Request)
 	// ReadNotification 标记本人的单条通知为已读，重复请求不改变已读时间
 	// (POST /api/notifications/{id}/read)
 	ReadNotification(w http.ResponseWriter, r *http.Request, id ResourceID)
@@ -1657,6 +2138,9 @@ type ServerInterface interface {
 	// GetOrder 读取本人的订单和逐线路进度
 	// (GET /api/orders/{id})
 	GetOrder(w http.ResponseWriter, r *http.Request, id string)
+	// GetOrderAfterSales 查看本人订单的退款和补偿记录
+	// (GET /api/orders/{id}/after-sales)
+	GetOrderAfterSales(w http.ResponseWriter, r *http.Request, id ResourceID)
 	// CancelOrder 取消本人未支付的订单
 	// (POST /api/orders/{id}/cancel)
 	CancelOrder(w http.ResponseWriter, r *http.Request, id string)
@@ -1669,6 +2153,9 @@ type ServerInterface interface {
 	// ListOrderEvents 用户按记录倒序查看本人订单的进度，每页最多 30 条
 	// (GET /api/orders/{id}/events)
 	ListOrderEvents(w http.ResponseWriter, r *http.Request, id ResourceID, params ListOrderEventsParams)
+	// RequestOrderRefund 用户为本人订单申请全额退款
+	// (POST /api/orders/{id}/refund)
+	RequestOrderRefund(w http.ResponseWriter, r *http.Request, id ResourceID)
 	// ListPlans 查询当前可选套餐
 	// (GET /api/plans)
 	ListPlans(w http.ResponseWriter, r *http.Request)
@@ -1743,9 +2230,39 @@ func (_ Unimplemented) RemoveLine(w http.ResponseWriter, r *http.Request, code L
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
+// GetMail 查看邮件模板和最近 50 条脱敏记录
+// (GET /api/admin/mail)
+func (_ Unimplemented) GetMail(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// SaveMailTemplate 修改纯文本邮件模板
+// (POST /api/admin/mail/template)
+func (_ Unimplemented) SaveMailTemplate(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// TestMail 使用已保存的 SMTP 配置向当前管理员发送测试邮件
+// (POST /api/admin/mail/test)
+func (_ Unimplemented) TestMail(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
 // AdminOrders 管理员查询订单
 // (GET /api/admin/orders)
 func (_ Unimplemented) AdminOrders(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// AdminOrderAfterSales 管理员查看指定订单的退款和补偿记录
+// (GET /api/admin/orders/{id}/after-sales)
+func (_ Unimplemented) AdminOrderAfterSales(w http.ResponseWriter, r *http.Request, id ResourceID) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// CompensateOrder 管理员为指定订单追加时长或流量补偿
+// (POST /api/admin/orders/{id}/compensate)
+func (_ Unimplemented) CompensateOrder(w http.ResponseWriter, r *http.Request, id ResourceID) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -1758,6 +2275,12 @@ func (_ Unimplemented) AdminOrderEvents(w http.ResponseWriter, r *http.Request, 
 // GrantOrder 管理员按待付款订单的快照赠送权益，保留原价，不产生支付流水
 // (POST /api/admin/orders/{id}/grant)
 func (_ Unimplemented) GrantOrder(w http.ResponseWriter, r *http.Request, id string) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// ManageOrderRefund 管理员申请、批准、驳回退款或重新核实原退款
+// (POST /api/admin/orders/{id}/refund)
+func (_ Unimplemented) ManageOrderRefund(w http.ResponseWriter, r *http.Request, id ResourceID) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -1965,6 +2488,12 @@ func (_ Unimplemented) SetSupport(w http.ResponseWriter, r *http.Request, id Res
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
+// RequestEmailCode 申请注册或密码找回验证码
+// (POST /api/auth/email-code)
+func (_ Unimplemented) RequestEmailCode(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
 // Login 登录并建立会话
 // (POST /api/auth/login)
 func (_ Unimplemented) Login(w http.ResponseWriter, r *http.Request) {
@@ -1980,6 +2509,12 @@ func (_ Unimplemented) Logout(w http.ResponseWriter, r *http.Request) {
 // Register 注册邮箱账号并建立会话
 // (POST /api/auth/register)
 func (_ Unimplemented) Register(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// ResetPassword 用邮箱验证码重设用户密码并撤销已有会话
+// (POST /api/auth/reset-password)
+func (_ Unimplemented) ResetPassword(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -2019,6 +2554,18 @@ func (_ Unimplemented) ListNotifications(w http.ResponseWriter, r *http.Request,
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
+// GetNotificationPreferences 查看本人通知偏好与邮箱验证状态
+// (GET /api/notifications/preferences)
+func (_ Unimplemented) GetNotificationPreferences(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// UpdateNotificationPreferences 按版本保存五类提醒的站内与邮件偏好
+// (POST /api/notifications/preferences)
+func (_ Unimplemented) UpdateNotificationPreferences(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
 // ReadAllNotifications 标记本人指定通知及更早的通知为已读
 // (POST /api/notifications/read-all)
 func (_ Unimplemented) ReadAllNotifications(w http.ResponseWriter, r *http.Request) {
@@ -2028,6 +2575,18 @@ func (_ Unimplemented) ReadAllNotifications(w http.ResponseWriter, r *http.Reque
 // UnreadNotifications 查询本人未读通知总数
 // (GET /api/notifications/unread)
 func (_ Unimplemented) UnreadNotifications(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// RequestNotificationCode 向当前登录账号的未验证邮箱发送六位验证码
+// (POST /api/notifications/verify-code)
+func (_ Unimplemented) RequestNotificationCode(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// VerifyNotificationEmail 用专用验证码确认本人邮箱，验证不会自动订阅邮件
+// (POST /api/notifications/verify-email)
+func (_ Unimplemented) VerifyNotificationEmail(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -2055,6 +2614,12 @@ func (_ Unimplemented) GetOrder(w http.ResponseWriter, r *http.Request, id strin
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
+// GetOrderAfterSales 查看本人订单的退款和补偿记录
+// (GET /api/orders/{id}/after-sales)
+func (_ Unimplemented) GetOrderAfterSales(w http.ResponseWriter, r *http.Request, id ResourceID) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
 // CancelOrder 取消本人未支付的订单
 // (POST /api/orders/{id}/cancel)
 func (_ Unimplemented) CancelOrder(w http.ResponseWriter, r *http.Request, id string) {
@@ -2076,6 +2641,12 @@ func (_ Unimplemented) CheckoutOrder(w http.ResponseWriter, r *http.Request, id 
 // ListOrderEvents 用户按记录倒序查看本人订单的进度，每页最多 30 条
 // (GET /api/orders/{id}/events)
 func (_ Unimplemented) ListOrderEvents(w http.ResponseWriter, r *http.Request, id ResourceID, params ListOrderEventsParams) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// RequestOrderRefund 用户为本人订单申请全额退款
+// (POST /api/orders/{id}/refund)
+func (_ Unimplemented) RequestOrderRefund(w http.ResponseWriter, r *http.Request, id ResourceID) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -2262,11 +2833,105 @@ func (siw *ServerInterfaceWrapper) RemoveLine(w http.ResponseWriter, r *http.Req
 	handler.ServeHTTP(w, r)
 }
 
+// GetMail operation middleware
+func (siw *ServerInterfaceWrapper) GetMail(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetMail(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// SaveMailTemplate operation middleware
+func (siw *ServerInterfaceWrapper) SaveMailTemplate(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.SaveMailTemplate(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// TestMail operation middleware
+func (siw *ServerInterfaceWrapper) TestMail(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.TestMail(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // AdminOrders operation middleware
 func (siw *ServerInterfaceWrapper) AdminOrders(w http.ResponseWriter, r *http.Request) {
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.AdminOrders(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// AdminOrderAfterSales operation middleware
+func (siw *ServerInterfaceWrapper) AdminOrderAfterSales(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id ResourceID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", chi.URLParam(r, "id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.AdminOrderAfterSales(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// CompensateOrder operation middleware
+func (siw *ServerInterfaceWrapper) CompensateOrder(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id ResourceID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", chi.URLParam(r, "id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.CompensateOrder(w, r, id)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -2335,6 +3000,32 @@ func (siw *ServerInterfaceWrapper) GrantOrder(w http.ResponseWriter, r *http.Req
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.GrantOrder(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ManageOrderRefund operation middleware
+func (siw *ServerInterfaceWrapper) ManageOrderRefund(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id ResourceID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", chi.URLParam(r, "id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ManageOrderRefund(w, r, id)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -3101,6 +3792,20 @@ func (siw *ServerInterfaceWrapper) SetSupport(w http.ResponseWriter, r *http.Req
 	handler.ServeHTTP(w, r)
 }
 
+// RequestEmailCode operation middleware
+func (siw *ServerInterfaceWrapper) RequestEmailCode(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.RequestEmailCode(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // Login operation middleware
 func (siw *ServerInterfaceWrapper) Login(w http.ResponseWriter, r *http.Request) {
 
@@ -3134,6 +3839,20 @@ func (siw *ServerInterfaceWrapper) Register(w http.ResponseWriter, r *http.Reque
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.Register(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ResetPassword operation middleware
+func (siw *ServerInterfaceWrapper) ResetPassword(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ResetPassword(w, r)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -3271,6 +3990,34 @@ func (siw *ServerInterfaceWrapper) ListNotifications(w http.ResponseWriter, r *h
 	handler.ServeHTTP(w, r)
 }
 
+// GetNotificationPreferences operation middleware
+func (siw *ServerInterfaceWrapper) GetNotificationPreferences(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetNotificationPreferences(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// UpdateNotificationPreferences operation middleware
+func (siw *ServerInterfaceWrapper) UpdateNotificationPreferences(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.UpdateNotificationPreferences(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // ReadAllNotifications operation middleware
 func (siw *ServerInterfaceWrapper) ReadAllNotifications(w http.ResponseWriter, r *http.Request) {
 
@@ -3290,6 +4037,34 @@ func (siw *ServerInterfaceWrapper) UnreadNotifications(w http.ResponseWriter, r 
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.UnreadNotifications(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// RequestNotificationCode operation middleware
+func (siw *ServerInterfaceWrapper) RequestNotificationCode(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.RequestNotificationCode(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// VerifyNotificationEmail operation middleware
+func (siw *ServerInterfaceWrapper) VerifyNotificationEmail(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.VerifyNotificationEmail(w, r)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -3370,6 +4145,32 @@ func (siw *ServerInterfaceWrapper) GetOrder(w http.ResponseWriter, r *http.Reque
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.GetOrder(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetOrderAfterSales operation middleware
+func (siw *ServerInterfaceWrapper) GetOrderAfterSales(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id ResourceID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", chi.URLParam(r, "id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetOrderAfterSales(w, r, id)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -3519,6 +4320,32 @@ func (siw *ServerInterfaceWrapper) ListOrderEvents(w http.ResponseWriter, r *htt
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.ListOrderEvents(w, r, id, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// RequestOrderRefund operation middleware
+func (siw *ServerInterfaceWrapper) RequestOrderRefund(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id ResourceID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", chi.URLParam(r, "id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.RequestOrderRefund(w, r, id)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -3913,6 +4740,21 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 		r.Get(options.BaseURL+"/api/plans", wrapper.ListPlans)
 	})
 	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/api/auth/email-code", wrapper.RequestEmailCode)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/api/auth/reset-password", wrapper.ResetPassword)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/api/admin/mail", wrapper.GetMail)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/api/admin/mail/test", wrapper.TestMail)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/api/admin/mail/template", wrapper.SaveMailTemplate)
+	})
+	r.Group(func(r chi.Router) {
 		r.Post(options.BaseURL+"/api/auth/register", wrapper.Register)
 	})
 	r.Group(func(r chi.Router) {
@@ -3973,6 +4815,18 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 		r.Get(options.BaseURL+"/api/notifications", wrapper.ListNotifications)
 	})
 	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/api/notifications/preferences", wrapper.GetNotificationPreferences)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/api/notifications/preferences", wrapper.UpdateNotificationPreferences)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/api/notifications/verify-code", wrapper.RequestNotificationCode)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/api/notifications/verify-email", wrapper.VerifyNotificationEmail)
+	})
+	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/api/notifications/unread", wrapper.UnreadNotifications)
 	})
 	r.Group(func(r chi.Router) {
@@ -3980,6 +4834,21 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 	})
 	r.Group(func(r chi.Router) {
 		r.Post(options.BaseURL+"/api/notifications/read-all", wrapper.ReadAllNotifications)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/api/orders/{id}/after-sales", wrapper.GetOrderAfterSales)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/api/admin/orders/{id}/after-sales", wrapper.AdminOrderAfterSales)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/api/orders/{id}/refund", wrapper.RequestOrderRefund)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/api/admin/orders/{id}/refund", wrapper.ManageOrderRefund)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/api/admin/orders/{id}/compensate", wrapper.CompensateOrder)
 	})
 	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/api/orders/{id}/events", wrapper.ListOrderEvents)

@@ -13,7 +13,26 @@ type NoticeText = {
   tone: 'normal' | 'attention' | 'success'
 }
 
+function expiry(days: number): NoticeText {
+  return {
+    title: '订阅将在 ' + days + ' 天内到期', detail: '请查看到期时间。如需继续使用，可在到期前续费。',
+    resource: 'subscription', tone: 'attention',
+  }
+}
+
+function usage(percent: number): NoticeText {
+  return {
+    title: '流量使用已达 ' + percent + '%', detail: '请查看本期剩余流量，按需加购流量包。',
+    resource: 'subscription', tone: 'attention',
+  }
+}
+
 const messages: Record<string, NoticeText> = {
+  'subscription.expiry_7': expiry(7),
+  'subscription.expiry_3': expiry(3),
+  'subscription.expiry_1': expiry(1),
+  'subscription.usage_80': usage(80),
+  'subscription.usage_90': usage(90),
   'ticket.replied': {
     title: '客服已回复工单', detail: '请查看回复，并按需补充信息。', resource: 'ticket', tone: 'normal',
   },
@@ -25,6 +44,21 @@ const messages: Record<string, NoticeText> = {
   },
   'order.granted': {
     title: '管理员已赠送权益', detail: '本次赠送免费，可在订单详情中查看交付进度。', resource: 'order', tone: 'success',
+  },
+  'order.compensated': {
+    title: '订单已补偿', detail: '请在订单售后查看补偿内容与处理进度。', resource: 'order', tone: 'success',
+  },
+  'refund.requested': {
+    title: '退款申请待审核', detail: '本单交付与服务已暂停，可在订单售后查看审核进度。', resource: 'order', tone: 'normal',
+  },
+  'refund.rejected': {
+    title: '退款申请已驳回', detail: '本次退款冻结已解除。如有疑问，请提交工单。', resource: 'order', tone: 'attention',
+  },
+  'refund.refunded': {
+    title: '已全额退款', detail: '可在订单售后查看退款金额与权限回收进度。沙箱退款不涉及真实资金。', resource: 'order', tone: 'success',
+  },
+  'refund.failed': {
+    title: '退款失败', detail: '本次退款冻结已解除，请提交工单联系管理员处理。', resource: 'order', tone: 'attention',
   },
   'payment.applied': {
     title: '付款已入账', detail: '请在订单详情中查看支付环境和交付进度。', resource: 'order', tone: 'success',

@@ -11,6 +11,7 @@ import { CircleCheck } from 'lucide-react'
 import { operations, refresh, useSubscriptions, type Order, type Subscription, type User } from './api/admin'
 import { canGrant, dateTime, deliveryName, formatGB, isRetryable } from './domain'
 import { AdminProgress } from './order-timeline'
+import { blocksDelivery } from './after-sales'
 import { GrantOrder } from './grant-order'
 import { canReportUsage } from './usage-input'
 import { UsageReport } from './usage-report'
@@ -31,7 +32,7 @@ export function AdminOrders({user, reviews}: {user: User; reviews: (id: string) 
       {user.role === 'admin' && canGrant(o) &&
         <button className="text-link" onClick={() => setGift(o)}>赠送权益</button>}
       {reviewSummary(o) && <button className="text-link" onClick={() => reviews(o.id)}>查看核对</button>}
-      {isRetryable(o.status) && <button className="text-link"
+      {isRetryable(o.status) && !blocksDelivery(o.refundState) && <button className="text-link"
         onClick={() => setTarget({record: o, action: 'retry'})}>重新交付</button>}
     </div>} detail={rows => {
       if (gift) return <GrantOrder order={gift} current={rows.find(o => o.id === gift.id)}
@@ -70,10 +71,11 @@ export function AdminSubscriptions({user}: {user: User}) {
       </>},
     {header: '状态', accessorKey: 'status', cell: ({row: {original: s}}) => <>
       <Status value={s.status}/>
+      {s.refundHold && <small className="usage-sampled warning">退款停用</small>}
       {s.xuiSyncPending && <small className="usage-sampled warning">等待主控同步</small>}
     </>},
     {header: '操作', id: 'actions', cell: ({row: {original: s}}) =>
-      ['active','paused','exhausted'].includes(s.status) ? <div className="actions justify-end">
+      !s.refundHold && ['active','paused','exhausted'].includes(s.status) ? <div className="actions justify-end">
         {user.role === 'admin' && canReportUsage(s) &&
           <button className="text-link" onClick={() => setTarget(s)}>录入用量</button>}
         <button className="text-link" disabled={!!s.xuiDelivery && s.usageReview && s.status === 'paused'}

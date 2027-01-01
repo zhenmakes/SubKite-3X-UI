@@ -128,6 +128,91 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/auth/email-code": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 申请注册或密码找回验证码 */
+        post: operations["RequestEmailCode"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/auth/reset-password": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 用邮箱验证码重设用户密码并撤销已有会话 */
+        post: operations["ResetPassword"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/mail": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 查看邮件模板和最近 50 条脱敏记录 */
+        get: operations["GetMail"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/mail/test": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 使用已保存的 SMTP 配置向当前管理员发送测试邮件 */
+        post: operations["TestMail"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/mail/template": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 修改纯文本邮件模板 */
+        post: operations["SaveMailTemplate"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/auth/register": {
         parameters: {
             query?: never;
@@ -452,6 +537,58 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/notifications/preferences": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 查看本人通知偏好与邮箱验证状态 */
+        get: operations["GetNotificationPreferences"];
+        put?: never;
+        /** 按版本保存五类提醒的站内与邮件偏好 */
+        post: operations["UpdateNotificationPreferences"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/notifications/verify-code": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 向当前登录账号的未验证邮箱发送六位验证码 */
+        post: operations["RequestNotificationCode"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/notifications/verify-email": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 用专用验证码确认本人邮箱，验证不会自动订阅邮件 */
+        post: operations["VerifyNotificationEmail"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/notifications/unread": {
         parameters: {
             query?: never;
@@ -497,6 +634,91 @@ export interface paths {
         put?: never;
         /** 标记本人指定通知及更早的通知为已读 */
         post: operations["ReadAllNotifications"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/orders/{id}/after-sales": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 查看本人订单的退款和补偿记录 */
+        get: operations["GetOrderAfterSales"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/orders/{id}/after-sales": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 管理员查看指定订单的退款和补偿记录 */
+        get: operations["AdminOrderAfterSales"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/orders/{id}/refund": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 用户为本人订单申请全额退款 */
+        post: operations["RequestOrderRefund"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/orders/{id}/refund": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 管理员申请、批准、驳回退款或重新核实原退款 */
+        post: operations["ManageOrderRefund"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/orders/{id}/compensate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 管理员为指定订单追加时长或流量补偿 */
+        post: operations["CompensateOrder"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1312,6 +1534,61 @@ export interface components {
             secretKey?: string;
             reason: string;
         };
+        EmailCodeRequest: {
+            email: string;
+            /** @enum {string} */
+            purpose: "register" | "reset";
+        };
+        RegistrationRequest: {
+            email: string;
+            /** Format: password */
+            password: string;
+            /** @description 站点要求验证邮箱时必填 */
+            code?: string;
+        };
+        ResetPasswordRequest: {
+            email: string;
+            /** Format: password */
+            password: string;
+            code: string;
+        };
+        TestMailRequest: {
+            revision: number;
+        };
+        /** @enum {string} */
+        MailKind: "test" | "register" | "reset" | "verify" | "expiry" | "usage" | "ticket" | "payment" | "delivery";
+        MailTemplateInput: {
+            kind: components["schemas"]["MailKind"];
+            subject: string;
+            body: string;
+            revision: number;
+            reason: string;
+        };
+        MailTemplate: {
+            kind: components["schemas"]["MailKind"];
+            subject: string;
+            body: string;
+            revision: number;
+            defaultSubject: string;
+            defaultBody: string;
+        };
+        MailDelivery: {
+            id: string;
+            kind: components["schemas"]["MailKind"];
+            /** @description 脱敏邮箱 */
+            recipient: string;
+            /** @enum {string} */
+            status: "pending" | "sending" | "sent" | "failed" | "cancelled";
+            attempts: number;
+            /** @description 固定故障码，不含服务器响应 */
+            errorCode: string;
+            createdAt: string;
+            updatedAt: string;
+        };
+        MailOverview: {
+            templates: components["schemas"]["MailTemplate"][];
+            deliveries: components["schemas"]["MailDelivery"][];
+        };
         SiteSettings: {
             siteName: string;
             /** @description 当前允许支付宝正式付款 */
@@ -1331,6 +1608,10 @@ export interface components {
             /** @description 站点尚未初始化时返回 false，已完成安装时省略 */
             initialized?: boolean;
             registrationEnabled: boolean;
+            /** @description 注册须填写邮箱验证码，省略表示关闭 */
+            verifyRegistration?: boolean;
+            /** @description 允许普通用户通过邮箱找回密码，省略表示关闭 */
+            passwordRecovery?: boolean;
             /** @description 暂停新购、续费和加购，不影响已有订单 */
             orderingPaused: boolean;
         };
@@ -1353,6 +1634,10 @@ export interface components {
             siteName: string;
             logoUrl: string;
             registrationEnabled: boolean;
+            /** @description 缺省保留，开启时必须启用 SMTP */
+            verifyRegistration?: boolean;
+            /** @description 缺省保留，开启时必须启用 SMTP */
+            passwordRecovery?: boolean;
             /** @description 缺省保持原值，显式提交 false 恢复下单 */
             orderingPaused?: boolean;
             revision: number;
@@ -1397,6 +1682,10 @@ export interface components {
             paidOrders: number;
             /** @description 入账总额，单位为人民币分，不含沙箱、历史模拟记录和赠送 */
             revenueMinor: string;
+            /** @description 已确认的正式退款总额，单位为人民币分，不含沙箱退款 */
+            refundedMinor?: string;
+            /** @description 已确认的正式退款笔数，不含沙箱退款 */
+            refundCount?: number;
             /** @description 已交付、未过期且仍可使用的订阅数 */
             activeSubscriptions: number;
             /** @description 部分交付、交付失败或收款待核对的订单数 */
@@ -1496,9 +1785,42 @@ export interface components {
             name: string;
             status: string;
         };
+        NotificationChannels: {
+            inbox: boolean;
+            email: boolean;
+        };
+        NotificationPreferences: {
+            revision: number;
+            /** @description 站点是否启用了 SMTP */
+            emailAvailable: boolean;
+            /** @description 当前登录账号是否已验证邮箱 */
+            emailVerified: boolean;
+            expiry: components["schemas"]["NotificationChannels"];
+            usage: components["schemas"]["NotificationChannels"];
+            ticket: components["schemas"]["NotificationChannels"];
+            payment: components["schemas"]["NotificationChannels"];
+            delivery: components["schemas"]["NotificationChannels"];
+        };
+        NotificationChannelsInput: {
+            inbox: boolean;
+            email: boolean;
+        };
+        NotificationPreferencesInput: {
+            revision: number;
+            expiry: components["schemas"]["NotificationChannelsInput"];
+            usage: components["schemas"]["NotificationChannelsInput"];
+            ticket: components["schemas"]["NotificationChannelsInput"];
+            payment: components["schemas"]["NotificationChannelsInput"];
+            delivery: components["schemas"]["NotificationChannelsInput"];
+        };
+        /** @description 提交空对象，收件人只能是当前会话绑定的邮箱 */
+        NotificationCodeRequest: Record<string, never>;
+        NotificationEmailVerification: {
+            code: string;
+        };
         Notification: {
             id: string;
-            /** @description order.granted、payment.*、delivery.* 关联订单，subscription.* 关联订阅 */
+            /** @description order.granted、payment.*、delivery.* 关联订单。subscription.expiry_7、subscription.expiry_3、subscription.expiry_1 为到期提醒，subscription.usage_80、subscription.usage_90、subscription.exhausted 为用量提醒。ticket.* 关联工单 */
             kind: string;
             resourceId: string;
             /** @description 关联资源的公开显示名称 */
@@ -1662,7 +1984,7 @@ export interface components {
             revision: number;
         };
         OrderEvent: {
-            /** @description order.created、order.xui_auto、order.cancelled、order.granted、payment.alipay_checkout、payment.stripe_checkout、payment.epusdt_checkout、payment.applied、payment.review、payment.checking、payment.returned、delivery.partial、delivery.failed、delivery.retry 或 delivery.delivered */
+            /** @description order.created、order.xui_auto、order.cancelled、order.granted、payment.alipay_checkout、payment.stripe_checkout、 payment.epusdt_checkout、payment.applied、payment.review、payment.checking、payment.returned、delivery.partial、 delivery.failed、delivery.retry、delivery.delivered、refund.requested、refund.rejected、refund.refunded、 refund.failed 或 order.compensation_applied。仅管理员另可查看 refund.approved、refund.check、refund.attention 和 order.compensated。 */
             kind: string;
             createdAt: string;
         };
@@ -1690,6 +2012,83 @@ export interface components {
             /** @description 最后一页为空字符串 */
             nextBefore: string;
         };
+        AfterSales: {
+            /** @description 当前可申请全额退款 */
+            canRequestRefund: boolean;
+            /** @description 仅管理员可操作 */
+            canCompensate: boolean;
+            refund?: components["schemas"]["RefundInfo"];
+            compensations: components["schemas"]["CompensationInfo"][];
+        };
+        RefundInfo: {
+            /** @enum {string} */
+            state: "requested" | "rejected" | "approved" | "processing" | "verifying" | "refunded" | "failed" | "attention";
+            /** @enum {string} */
+            access: "unchanged" | "frozen" | "revoking" | "revoked";
+            revision: number;
+            /** @description 按原订单最小货币单位表示的退款额 */
+            amountMinor: string;
+            currency: string;
+            /** @description 申请时间（RFC3339） */
+            createdAt: string;
+            /** @description 最近变更时间（RFC3339） */
+            updatedAt: string;
+            /** @description 仅管理员可见 */
+            reason?: string;
+            /**
+             * @description 仅向管理员解释待审核退款暂不能批准的原因。依次为等待停用或用量同步、已有用量、已不符合条件
+             * @enum {string}
+             */
+            approvalBlock?: "syncing" | "usage" | "ineligible";
+        };
+        CompensationInfo: {
+            days: number;
+            quotaBytes: string;
+            /** @description 补偿创建时间（RFC3339） */
+            createdAt: string;
+            /** @description 仅管理员可见 */
+            reason?: string;
+            /**
+             * @description 等待交付、已生效或到期仍未确认交付并已停止重试
+             * @enum {string}
+             */
+            state: "pending" | "applied" | "expired";
+        };
+        RefundInput: {
+            /**
+             * @description 用户只能申请。管理员可申请、批准、驳回或再次查询原退款。
+             * @enum {string}
+             */
+            action: "request" | "approve" | "reject" | "check";
+            reason: string;
+            /** @description 首次申请传 0，后续操作提交退款的当前版本 */
+            revision: number;
+            /** @description 仅批准正式退款时必须明确传 true，其他情况传 false */
+            confirmLive: boolean;
+        };
+        CompensationInput: {
+            /** @description 同一笔补偿重试时保持不变 */
+            requestId: string;
+            /** @description 补偿天数。补偿流量时传 0 */
+            days: number;
+            /** @description 以字节表示的 1 至 1024 个整 GiB。补偿天数时传字符串 0 */
+            quotaBytes: string;
+            reason: string;
+        };
+        /** @description 管理员订单列表中的自动查单进度，仅代表查询任务，不表示已付款或已退款。 */
+        PaymentCheck: {
+            /**
+             * @description 等待首次查询、正在查询、尚未确认付款、查询异常待重试、查询异常需人工核实、自动查单结束仍未确认付款
+             * @enum {string}
+             */
+            state: "pending" | "checking" | "unconfirmed" | "retrying" | "attention" | "finished";
+            /** @description 后台自动查单尝试次数 */
+            attempts: number;
+            /** @description 最近一次自动查单的开始时间（RFC3339），尚未尝试时省略 */
+            lastAt?: string;
+            /** @description 预计下次自动查单时间（RFC3339），执行中或已结束时省略 */
+            nextAt?: string;
+        };
         Order: {
             months?: components["schemas"]["BillingMonths"];
             /** @description 仅周期新购和续费提供，按下单时快照保留的每月基础额度 */
@@ -1712,6 +2111,9 @@ export interface components {
             epusdtAttempt?: boolean;
             /** @description 已绑定正式支付，历史尝试省略表示沙箱 */
             paymentLive?: boolean;
+            paymentCheck?: components["schemas"]["PaymentCheck"];
+            /** @description 当前退款状态，取值见 RefundInfo.state。无退款记录时省略 */
+            refundState?: string;
             /** @description 续费或加量时沿用原订阅购买环境，省略表示未限定 */
             targetLive?: boolean;
             /** @description 仅管理员订单列表提示符合测试交付条件的面板显示名 */
@@ -1759,6 +2161,8 @@ export interface components {
             usageCheckedAt: string;
             /** @description 最近一次计数出现回退，仍保留前一次可信值 */
             usageReview: boolean;
+            /** @description 因退款流程冻结或已退款停用，不能通过普通恢复操作解除 */
+            refundHold?: boolean;
             /** @description 最近一次可信用量已超过 24 小时 */
             usageStale: boolean;
             /** @description 线路原始累计计数，不随月度额度重置 */
@@ -1814,6 +2218,15 @@ export interface components {
         };
     };
     responses: {
+        /** @description 订单当前的退款和补偿记录。用户只能看到本人订单，操作原因只对管理员可见。 */
+        OrderAfterSales: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": components["schemas"]["AfterSales"];
+            };
+        };
         /** @description 通知阅读状态已保存 */
         NotificationRead: {
             headers: {
@@ -2190,6 +2603,127 @@ export interface operations {
             default: components["responses"]["ApiError"];
         };
     };
+    RequestEmailCode: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EmailCodeRequest"];
+            };
+        };
+        responses: {
+            /** @description 申请注册或密码找回验证码 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Message"];
+                };
+            };
+            default: components["responses"]["ApiError"];
+        };
+    };
+    ResetPassword: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ResetPasswordRequest"];
+            };
+        };
+        responses: {
+            /** @description 用邮箱验证码重设用户密码并撤销已有会话 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Message"];
+                };
+            };
+            default: components["responses"]["ApiError"];
+        };
+    };
+    GetMail: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 查看邮件模板和最近 50 条脱敏记录 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MailOverview"];
+                };
+            };
+            default: components["responses"]["ApiError"];
+        };
+    };
+    TestMail: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TestMailRequest"];
+            };
+        };
+        responses: {
+            /** @description 使用已保存的 SMTP 配置向当前管理员发送测试邮件 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Message"];
+                };
+            };
+            default: components["responses"]["ApiError"];
+        };
+    };
+    SaveMailTemplate: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MailTemplateInput"];
+            };
+        };
+        responses: {
+            /** @description 修改纯文本邮件模板 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MailTemplate"];
+                };
+            };
+            default: components["responses"]["ApiError"];
+        };
+    };
     Register: {
         parameters: {
             query?: never;
@@ -2199,7 +2733,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["Credentials"];
+                "application/json": components["schemas"]["RegistrationRequest"];
             };
         };
         responses: {
@@ -2622,6 +3156,102 @@ export interface operations {
             default: components["responses"]["ApiError"];
         };
     };
+    GetNotificationPreferences: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 查看本人通知偏好与邮箱验证状态 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NotificationPreferences"];
+                };
+            };
+            default: components["responses"]["ApiError"];
+        };
+    };
+    UpdateNotificationPreferences: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NotificationPreferencesInput"];
+            };
+        };
+        responses: {
+            /** @description 按版本保存五类提醒的站内与邮件偏好 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NotificationPreferences"];
+                };
+            };
+            default: components["responses"]["ApiError"];
+        };
+    };
+    RequestNotificationCode: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NotificationCodeRequest"];
+            };
+        };
+        responses: {
+            /** @description 向当前登录账号的未验证邮箱发送六位验证码 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Message"];
+                };
+            };
+            default: components["responses"]["ApiError"];
+        };
+    };
+    VerifyNotificationEmail: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NotificationEmailVerification"];
+            };
+        };
+        responses: {
+            /** @description 用专用验证码确认本人邮箱，验证不会自动订阅邮件 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NotificationPreferences"];
+                };
+            };
+            default: components["responses"]["ApiError"];
+        };
+    };
     UnreadNotifications: {
         parameters: {
             query?: never;
@@ -2672,6 +3302,93 @@ export interface operations {
         };
         responses: {
             200: components["responses"]["NotificationRead"];
+            default: components["responses"]["ApiError"];
+        };
+    };
+    GetOrderAfterSales: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ResourceID"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: components["responses"]["OrderAfterSales"];
+            default: components["responses"]["ApiError"];
+        };
+    };
+    AdminOrderAfterSales: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ResourceID"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: components["responses"]["OrderAfterSales"];
+            default: components["responses"]["ApiError"];
+        };
+    };
+    RequestOrderRefund: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ResourceID"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RefundInput"];
+            };
+        };
+        responses: {
+            200: components["responses"]["OrderAfterSales"];
+            default: components["responses"]["ApiError"];
+        };
+    };
+    ManageOrderRefund: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ResourceID"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RefundInput"];
+            };
+        };
+        responses: {
+            200: components["responses"]["OrderAfterSales"];
+            default: components["responses"]["ApiError"];
+        };
+    };
+    CompensateOrder: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ResourceID"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CompensationInput"];
+            };
+        };
+        responses: {
+            200: components["responses"]["OrderAfterSales"];
             default: components["responses"]["ApiError"];
         };
     };

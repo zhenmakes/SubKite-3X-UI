@@ -125,6 +125,16 @@ func (s *Service) lockCurrent(r *http.Request, tx *sql.Tx, userID string) (strin
 	return id, err
 }
 
+// LockUserSession serializes changes to personal settings with revocation
+// and concurrent writes. Only the customer portal can edit these settings.
+func (s *Service) LockUserSession(r *http.Request, tx *sql.Tx, owner string) error {
+	if s.IsStaff() {
+		return ErrUnauthorized
+	}
+	_, err := s.lockCurrent(r, tx, owner)
+	return err
+}
+
 func accountAudit(ctx context.Context, tx *sql.Tx, userID, action, detail string) error {
 	_, err := tx.ExecContext(ctx, `INSERT INTO audit_log(actor_id,subject,action,detail)
 		VALUES ($1,$2,$3,$4)`, userID, userID, action, detail)

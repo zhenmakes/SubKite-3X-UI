@@ -238,6 +238,108 @@ paths:
                   $ref: '#/components/schemas/Plan'
         default:
           $ref: '#/components/responses/ApiError'
+  /api/auth/email-code:
+    x-portal: user
+    post:
+      operationId: RequestEmailCode
+      summary: 申请注册或密码找回验证码
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/EmailCodeRequest'
+      responses:
+        '200':
+          description: 申请注册或密码找回验证码
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Message'
+        default:
+          $ref: '#/components/responses/ApiError'
+  /api/auth/reset-password:
+    x-portal: user
+    post:
+      operationId: ResetPassword
+      summary: 用邮箱验证码重设用户密码并撤销已有会话
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ResetPasswordRequest'
+      responses:
+        '200':
+          description: 用邮箱验证码重设用户密码并撤销已有会话
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Message'
+        default:
+          $ref: '#/components/responses/ApiError'
+  /api/admin/mail:
+    x-portal: staff
+    get:
+      operationId: GetMail
+      summary: 查看邮件模板和最近 50 条脱敏记录
+      security:
+        - adminSession: []
+      responses:
+        '200':
+          description: 查看邮件模板和最近 50 条脱敏记录
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MailOverview'
+        default:
+          $ref: '#/components/responses/ApiError'
+  /api/admin/mail/test:
+    x-portal: staff
+    post:
+      operationId: TestMail
+      summary: 使用已保存的 SMTP 配置向当前管理员发送测试邮件
+      security:
+        - adminSession: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TestMailRequest'
+      responses:
+        '200':
+          description: 使用已保存的 SMTP 配置向当前管理员发送测试邮件
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Message'
+        default:
+          $ref: '#/components/responses/ApiError'
+  /api/admin/mail/template:
+    x-portal: staff
+    post:
+      operationId: SaveMailTemplate
+      summary: 修改纯文本邮件模板
+      security:
+        - adminSession: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MailTemplateInput'
+      responses:
+        '200':
+          description: 修改纯文本邮件模板
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MailTemplate'
+        default:
+          $ref: '#/components/responses/ApiError'
   /api/auth/register:
     x-portal: user
     post:
@@ -249,7 +351,7 @@ paths:
         content:
           application/json:
             schema:
-              $ref: '#/components/schemas/Credentials'
+              $ref: '#/components/schemas/RegistrationRequest'
       responses:
         '200':
           description: 注册邮箱账号并建立会话
@@ -627,6 +729,78 @@ paths:
                 $ref: '#/components/schemas/NotificationPage'
         default:
           $ref: '#/components/responses/ApiError'
+  /api/notifications/preferences:
+    x-portal: user
+    get:
+      operationId: GetNotificationPreferences
+      summary: 查看本人通知偏好与邮箱验证状态
+      responses:
+        '200':
+          description: 查看本人通知偏好与邮箱验证状态
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/NotificationPreferences'
+        default:
+          $ref: '#/components/responses/ApiError'
+    post:
+      operationId: UpdateNotificationPreferences
+      summary: 按版本保存五类提醒的站内与邮件偏好
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/NotificationPreferencesInput'
+      responses:
+        '200':
+          description: 按版本保存五类提醒的站内与邮件偏好
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/NotificationPreferences'
+        default:
+          $ref: '#/components/responses/ApiError'
+  /api/notifications/verify-code:
+    x-portal: user
+    post:
+      operationId: RequestNotificationCode
+      summary: 向当前登录账号的未验证邮箱发送六位验证码
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/NotificationCodeRequest'
+      responses:
+        '200':
+          description: 向当前登录账号的未验证邮箱发送六位验证码
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Message'
+        default:
+          $ref: '#/components/responses/ApiError'
+  /api/notifications/verify-email:
+    x-portal: user
+    post:
+      operationId: VerifyNotificationEmail
+      summary: 用专用验证码确认本人邮箱，验证不会自动订阅邮件
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/NotificationEmailVerification'
+      responses:
+        '200':
+          description: 用专用验证码确认本人邮箱，验证不会自动订阅邮件
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/NotificationPreferences'
+        default:
+          $ref: '#/components/responses/ApiError'
   /api/notifications/unread:
     x-portal: user
     get:
@@ -667,6 +841,90 @@ paths:
       responses:
         '200':
           $ref: '#/components/responses/NotificationRead'
+        default:
+          $ref: '#/components/responses/ApiError'
+  /api/orders/{id}/after-sales:
+    x-portal: user
+    get:
+      operationId: GetOrderAfterSales
+      summary: 查看本人订单的退款和补偿记录
+      parameters:
+        - $ref: '#/components/parameters/ResourceID'
+      responses:
+        '200':
+          $ref: '#/components/responses/OrderAfterSales'
+        default:
+          $ref: '#/components/responses/ApiError'
+  /api/admin/orders/{id}/after-sales:
+    x-portal: staff
+    get:
+      operationId: AdminOrderAfterSales
+      security:
+        - adminSession: []
+      summary: 管理员查看指定订单的退款和补偿记录
+      parameters:
+        - $ref: '#/components/parameters/ResourceID'
+      responses:
+        '200':
+          $ref: '#/components/responses/OrderAfterSales'
+        default:
+          $ref: '#/components/responses/ApiError'
+  /api/orders/{id}/refund:
+    x-portal: user
+    post:
+      operationId: RequestOrderRefund
+      summary: 用户为本人订单申请全额退款
+      parameters:
+        - $ref: '#/components/parameters/ResourceID'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RefundInput'
+      responses:
+        '200':
+          $ref: '#/components/responses/OrderAfterSales'
+        default:
+          $ref: '#/components/responses/ApiError'
+  /api/admin/orders/{id}/refund:
+    x-portal: staff
+    post:
+      operationId: ManageOrderRefund
+      security:
+        - adminSession: []
+      summary: 管理员申请、批准、驳回退款或重新核实原退款
+      parameters:
+        - $ref: '#/components/parameters/ResourceID'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RefundInput'
+      responses:
+        '200':
+          $ref: '#/components/responses/OrderAfterSales'
+        default:
+          $ref: '#/components/responses/ApiError'
+  /api/admin/orders/{id}/compensate:
+    x-portal: staff
+    post:
+      operationId: CompensateOrder
+      security:
+        - adminSession: []
+      summary: 管理员为指定订单追加时长或流量补偿
+      parameters:
+        - $ref: '#/components/parameters/ResourceID'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CompensationInput'
+      responses:
+        '200':
+          $ref: '#/components/responses/OrderAfterSales'
         default:
           $ref: '#/components/responses/ApiError'
   /api/orders/{id}/events:
@@ -1466,6 +1724,12 @@ components:
       in: cookie
       name: subkite_admin_session
   responses:
+    OrderAfterSales:
+      description: 订单当前的退款和补偿记录。用户只能看到本人订单，操作原因只对管理员可见。
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/AfterSales'
     NotificationRead:
       description: 通知阅读状态已保存
       content:
@@ -1770,6 +2034,77 @@ components:
         pid: {type: string, x-go-name: PID, maxLength: 128, pattern: '^[A-Za-z0-9_-]*$', description: 商户编号}
         secretKey: {type: string, writeOnly: true, minLength: 16, maxLength: 512, pattern: '^[!-~]+$', description: 首次配置或更换网关、商户编号时须填写，否则省略时保留。禁止使用公开示例密钥。}
         reason: {type: string, minLength: 2, maxLength: 300}
+    EmailCodeRequest:
+      type: object
+      additionalProperties: false
+      required: [email, purpose]
+      properties:
+        email: {type: string, maxLength: 254}
+        purpose: {type: string, enum: [register, reset], x-go-type: string}
+    RegistrationRequest:
+      type: object
+      additionalProperties: false
+      required: [email, password]
+      properties:
+        email: {type: string, maxLength: 254}
+        password: {type: string, minLength: 8, maxLength: 72, format: password, writeOnly: true}
+        code: {type: string, pattern: '^[0-9]{6}$', writeOnly: true, description: 站点要求验证邮箱时必填}
+    ResetPasswordRequest:
+      type: object
+      additionalProperties: false
+      required: [email, password, code]
+      properties:
+        email: {type: string, maxLength: 254}
+        password: {type: string, minLength: 8, maxLength: 72, format: password, writeOnly: true}
+        code: {type: string, pattern: '^[0-9]{6}$', writeOnly: true}
+    TestMailRequest:
+      type: object
+      additionalProperties: false
+      required: [revision]
+      properties:
+        revision: {type: integer, minimum: 1}
+    MailKind:
+      type: string
+      enum: [test, register, reset, verify, expiry, usage, ticket, payment, delivery]
+      x-go-type: string
+    MailTemplateInput:
+      type: object
+      additionalProperties: false
+      required: [kind, subject, body, revision, reason]
+      properties:
+        kind: {$ref: '#/components/schemas/MailKind'}
+        subject: {type: string, minLength: 1, maxLength: 120}
+        body: {type: string, minLength: 1, maxLength: 2000}
+        revision: {type: integer, minimum: 1}
+        reason: {type: string, minLength: 2, maxLength: 300}
+    MailTemplate:
+      type: object
+      required: [kind, subject, body, revision, defaultSubject, defaultBody]
+      properties:
+        kind: {$ref: '#/components/schemas/MailKind'}
+        subject: {type: string}
+        body: {type: string}
+        revision: {type: integer}
+        defaultSubject: {type: string}
+        defaultBody: {type: string}
+    MailDelivery:
+      type: object
+      required: [id, kind, recipient, status, attempts, errorCode, createdAt, updatedAt]
+      properties:
+        id: {type: string}
+        kind: {$ref: '#/components/schemas/MailKind'}
+        recipient: {type: string, description: 脱敏邮箱}
+        status: {type: string, enum: [pending, sending, sent, failed, cancelled], x-go-type: string}
+        attempts: {type: integer, minimum: 0, maximum: 3}
+        errorCode: {type: string, description: 固定故障码，不含服务器响应}
+        createdAt: {type: string}
+        updatedAt: {type: string}
+    MailOverview:
+      type: object
+      required: [templates, deliveries]
+      properties:
+        templates: {type: array, items: {$ref: '#/components/schemas/MailTemplate'}}
+        deliveries: {type: array, items: {$ref: '#/components/schemas/MailDelivery'}}
     SiteSettings:
       type: object
       required: [siteName, logoUrl, registrationEnabled, orderingPaused]
@@ -1784,6 +2119,8 @@ components:
         logoUrl: {type: string, maxLength: 1024, description: 'HTTPS 地址或以 / 开头的站内路径，留空使用默认图标'}
         initialized: {type: boolean, description: 站点尚未初始化时返回 false，已完成安装时省略}
         registrationEnabled: {type: boolean}
+        verifyRegistration: {type: boolean, description: 注册须填写邮箱验证码，省略表示关闭}
+        passwordRecovery: {type: boolean, description: 允许普通用户通过邮箱找回密码，省略表示关闭}
         orderingPaused: {type: boolean, description: 暂停新购、续费和加购，不影响已有订单}
     AdminSettings:
       allOf:
@@ -1817,6 +2154,8 @@ components:
         siteName: {type: string, minLength: 1, maxLength: 48}
         logoUrl: {type: string, maxLength: 1024, x-go-type: '*string'}
         registrationEnabled: {type: boolean, x-go-type: '*bool'}
+        verifyRegistration: {type: boolean, description: 缺省保留，开启时必须启用 SMTP}
+        passwordRecovery: {type: boolean, description: 缺省保留，开启时必须启用 SMTP}
         orderingPaused: {type: boolean, description: 缺省保持原值，显式提交 false 恢复下单}
         revision: {type: integer, minimum: 1}
         reason: {type: string, minLength: 2, maxLength: 300}
@@ -1883,6 +2222,8 @@ components:
           type: string
           pattern: '^[0-9]+$'
           description: 入账总额，单位为人民币分，不含沙箱、历史模拟记录和赠送
+        refundedMinor: {type: string, pattern: '^[0-9]+$', description: 已确认的正式退款总额，单位为人民币分，不含沙箱退款}
+        refundCount: {type: integer, minimum: 0, description: 已确认的正式退款笔数，不含沙箱退款}
         activeSubscriptions:
           type: integer
           description: 已交付、未过期且仍可使用的订阅数
@@ -2082,12 +2423,60 @@ components:
           type: string
         status:
           type: string
+    NotificationChannels:
+      type: object
+      additionalProperties: false
+      required: [inbox, email]
+      properties:
+        inbox: {type: boolean}
+        email: {type: boolean}
+    NotificationPreferences:
+      type: object
+      additionalProperties: false
+      required: [revision, expiry, usage, ticket, payment, delivery, emailAvailable, emailVerified]
+      properties:
+        revision: {type: integer, minimum: 1}
+        emailAvailable: {type: boolean, description: 站点是否启用了 SMTP}
+        emailVerified: {type: boolean, description: 当前登录账号是否已验证邮箱}
+        expiry: {$ref: '#/components/schemas/NotificationChannels'}
+        usage: {$ref: '#/components/schemas/NotificationChannels'}
+        ticket: {$ref: '#/components/schemas/NotificationChannels'}
+        payment: {$ref: '#/components/schemas/NotificationChannels'}
+        delivery: {$ref: '#/components/schemas/NotificationChannels'}
+    NotificationChannelsInput:
+      type: object
+      additionalProperties: false
+      required: [inbox, email]
+      properties:
+        inbox: {type: boolean, x-go-type: '*bool'}
+        email: {type: boolean, x-go-type: '*bool'}
+    NotificationPreferencesInput:
+      type: object
+      additionalProperties: false
+      required: [revision, expiry, usage, ticket, payment, delivery]
+      properties:
+        revision: {type: integer, minimum: 1}
+        expiry: {$ref: '#/components/schemas/NotificationChannelsInput'}
+        usage: {$ref: '#/components/schemas/NotificationChannelsInput'}
+        ticket: {$ref: '#/components/schemas/NotificationChannelsInput'}
+        payment: {$ref: '#/components/schemas/NotificationChannelsInput'}
+        delivery: {$ref: '#/components/schemas/NotificationChannelsInput'}
+    NotificationCodeRequest:
+      type: object
+      additionalProperties: false
+      description: 提交空对象，收件人只能是当前会话绑定的邮箱
+    NotificationEmailVerification:
+      type: object
+      additionalProperties: false
+      required: [code]
+      properties:
+        code: {type: string, pattern: '^[0-9]{6}$', writeOnly: true}
     Notification:
       type: object
       required: [id, kind, resourceId, label, createdAt, read]
       properties:
         id: {type: string}
-        kind: {type: string, description: 'order.granted、payment.*、delivery.* 关联订单，subscription.* 关联订阅'}
+        kind: {type: string, description: 'order.granted、payment.*、delivery.* 关联订单。subscription.expiry_7、subscription.expiry_3、subscription.expiry_1 为到期提醒，subscription.usage_80、subscription.usage_90、subscription.exhausted 为用量提醒。ticket.* 关联工单'}
         resourceId: {type: string}
         label: {type: string, description: 关联资源的公开显示名称}
         createdAt: {type: string}
@@ -2294,7 +2683,11 @@ components:
       properties:
         kind:
           type: string
-          description: 'order.created、order.xui_auto、order.cancelled、order.granted、payment.alipay_checkout、payment.stripe_checkout、payment.epusdt_checkout、payment.applied、payment.review、payment.checking、payment.returned、delivery.partial、delivery.failed、delivery.retry 或 delivery.delivered'
+          description: >-
+            order.created、order.xui_auto、order.cancelled、order.granted、payment.alipay_checkout、payment.stripe_checkout、
+            payment.epusdt_checkout、payment.applied、payment.review、payment.checking、payment.returned、delivery.partial、
+            delivery.failed、delivery.retry、delivery.delivered、refund.requested、refund.rejected、refund.refunded、
+            refund.failed 或 order.compensation_applied。仅管理员另可查看 refund.approved、refund.check、refund.attention 和 order.compensated。
         createdAt: {type: string}
     OrderEventPage:
       type: object
@@ -2324,6 +2717,89 @@ components:
           items:
             $ref: '#/components/schemas/AuditEntry'
         nextBefore: {type: string, description: 最后一页为空字符串}
+    AfterSales:
+      type: object
+      required: [canRequestRefund, canCompensate, compensations]
+      properties:
+        canRequestRefund: {type: boolean, description: 当前可申请全额退款}
+        canCompensate: {type: boolean, description: 仅管理员可操作}
+        refund:
+          $ref: '#/components/schemas/RefundInfo'
+        compensations:
+          type: array
+          items:
+            $ref: '#/components/schemas/CompensationInfo'
+    RefundInfo:
+      type: object
+      required: [state, access, revision, amountMinor, currency, createdAt, updatedAt]
+      properties:
+        state:
+          type: string
+          enum: [requested, rejected, approved, processing, verifying, refunded, failed, attention]
+          x-enum-varnames: [RefundRequested, RefundRejected, RefundApproved, RefundProcessing, RefundVerifying, RefundRefunded, RefundFailed, RefundAttention]
+        access:
+          type: string
+          enum: [unchanged, frozen, revoking, revoked]
+          x-enum-varnames: [RefundAccessUnchanged, RefundAccessFrozen, RefundAccessRevoking, RefundAccessRevoked]
+        revision: {type: integer, minimum: 1}
+        amountMinor: {type: string, pattern: '^[1-9][0-9]*$', description: 按原订单最小货币单位表示的退款额}
+        currency: {type: string}
+        createdAt: {type: string, description: 申请时间（RFC3339）}
+        updatedAt: {type: string, description: 最近变更时间（RFC3339）}
+        reason: {type: string, description: 仅管理员可见}
+        approvalBlock:
+          type: string
+          enum: [syncing, usage, ineligible]
+          x-enum-varnames: [ApprovalSyncing, ApprovalUsage, ApprovalIneligible]
+          description: 仅向管理员解释待审核退款暂不能批准的原因。依次为等待停用或用量同步、已有用量、已不符合条件
+    CompensationInfo:
+      type: object
+      required: [days, quotaBytes, createdAt, state]
+      properties:
+        days: {type: integer, minimum: 0}
+        quotaBytes: {type: string, pattern: '^(0|[1-9][0-9]*)$'}
+        createdAt: {type: string, description: 补偿创建时间（RFC3339）}
+        reason: {type: string, description: 仅管理员可见}
+        state:
+          type: string
+          enum: [pending, applied, expired]
+          x-enum-varnames: [CompensationPending, CompensationApplied, CompensationExpired]
+          description: 等待交付、已生效或到期仍未确认交付并已停止重试
+    RefundInput:
+      type: object
+      additionalProperties: false
+      required: [action, reason, revision, confirmLive]
+      properties:
+        action:
+          type: string
+          enum: [request, approve, reject, check]
+          x-enum-varnames: [RefundRequest, RefundApprove, RefundReject, RefundCheck]
+          description: 用户只能申请。管理员可申请、批准、驳回或再次查询原退款。
+        reason: {type: string, minLength: 2, maxLength: 256}
+        revision: {type: integer, minimum: 0, description: 首次申请传 0，后续操作提交退款的当前版本}
+        confirmLive: {type: boolean, description: 仅批准正式退款时必须明确传 true，其他情况传 false}
+    CompensationInput:
+      type: object
+      additionalProperties: false
+      required: [requestId, days, quotaBytes, reason]
+      properties:
+        requestId: {type: string, minLength: 8, maxLength: 128, description: 同一笔补偿重试时保持不变}
+        days: {type: integer, minimum: 0, maximum: 365, description: 补偿天数。补偿流量时传 0}
+        quotaBytes: {type: string, pattern: '^(0|[1-9][0-9]*)$', description: 以字节表示的 1 至 1024 个整 GiB。补偿天数时传字符串 0}
+        reason: {type: string, minLength: 2, maxLength: 256}
+    PaymentCheck:
+      type: object
+      description: 管理员订单列表中的自动查单进度，仅代表查询任务，不表示已付款或已退款。
+      required: [state, attempts]
+      properties:
+        state:
+          type: string
+          enum: [pending, checking, unconfirmed, retrying, attention, finished]
+          x-enum-varnames: [CheckPending, CheckRunning, CheckUnconfirmed, CheckRetrying, CheckAttention, CheckFinished]
+          description: 等待首次查询、正在查询、尚未确认付款、查询异常待重试、查询异常需人工核实、自动查单结束仍未确认付款
+        attempts: {type: integer, minimum: 0, description: 后台自动查单尝试次数}
+        lastAt: {type: string, description: 最近一次自动查单的开始时间（RFC3339），尚未尝试时省略}
+        nextAt: {type: string, description: 预计下次自动查单时间（RFC3339），执行中或已结束时省略}
     Order:
       type: object
       required: [id, kind, status, planName, amountMinor, currency, createdAt, payBefore, subscriptionId, lines, reviewPending, reviewReturned]
@@ -2340,6 +2816,9 @@ components:
         stripeAttempt: {type: boolean, description: 已通过 Stripe 发起支付}
         epusdtAttempt: {type: boolean, description: 已通过 EPUSDT 发起支付}
         paymentLive: {type: boolean, description: 已绑定正式支付，历史尝试省略表示沙箱}
+        paymentCheck:
+          $ref: '#/components/schemas/PaymentCheck'
+        refundState: {type: string, description: 当前退款状态，取值见 RefundInfo.state。无退款记录时省略}
         targetLive: {type: boolean, description: 续费或加量时沿用原订阅购买环境，省略表示未限定}
         xuiTestPanel: {type: string, description: 仅管理员订单列表提示符合测试交付条件的面板显示名}
         id:
@@ -2398,6 +2877,7 @@ components:
         usageAt: {type: string, description: 最近一次可信用量的采集时间，未采集时为空}
         usageCheckedAt: {type: string, description: 最近一次核对的样本时间，包含回退的异常样本}
         usageReview: {type: boolean, description: 最近一次计数出现回退，仍保留前一次可信值}
+        refundHold: {type: boolean, description: 因退款流程冻结或已退款停用，不能通过普通恢复操作解除}
         usageStale: {type: boolean, description: 最近一次可信用量已超过 24 小时}
         usageCounters:
           type: array

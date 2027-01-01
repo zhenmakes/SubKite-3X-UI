@@ -14,14 +14,16 @@ import (
 	"math"
 	"net/url"
 	"regexp"
+	"strconv"
 	"strings"
+	"time"
 	"unicode"
 	"unicode/utf8"
 
 	"github.com/google/uuid"
 
 	"subkite.local/subscriptions/db"
-	"subkite.local/subscriptions/internal/inbox"
+	"subkite.local/subscriptions/internal/reminders"
 )
 
 var (
@@ -260,7 +262,7 @@ func (m message) save(ctx context.Context, tx *sql.Tx, owner string) error {
 	}
 	action := "ticket." + m.kind
 	if m.staff {
-		if err := inbox.Add(ctx, tx, owner, action, m.ticketID, "我的工单"); err != nil {
+		if err := reminders.Emit(ctx, tx, owner, action, m.ticketID, "我的工单", strconv.FormatInt(latest, 10), time.Now()); err != nil {
 			return err
 		}
 	}

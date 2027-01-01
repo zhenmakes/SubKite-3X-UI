@@ -11,6 +11,9 @@ import { syncResult } from './inventory'
 export const actionNames: Record<string, string> = {
   'order.granted': '赠送权益', 'order.xui_approved': '批准测试交付',
   'order.xui_auto': '绑定 3X-UI 自动交付',
+  'refund.requested': '申请退款', 'refund.approved': '批准退款', 'refund.rejected': '驳回退款',
+  'refund.refunded': '全额退款成功', 'refund.failed': '退款失败', 'refund.check': '重查退款',
+  'refund.attention': '退款待人工核实', 'order.compensated': '安排订单补偿', 'order.compensation_applied': '订单补偿生效',
   'payment.checking': '开始付款核对', 'payment.returned': '登记异常款项已退回',
   'payment.alipay_settings': '修改支付宝渠道配置', 'payment.alipay_checkout': '发起支付宝支付',
   'payment.stripe_settings': '修改 Stripe 渠道配置', 'payment.stripe_checkout': '发起 Stripe 支付',
@@ -21,6 +24,8 @@ export const actionNames: Record<string, string> = {
   'line.created': '新建线路', 'line.updated': '修改线路', 'line.removed': '移除线路',
   'panel.created': '添加面板', 'panel.updated': '修改面板', 'panel.removed': '移除面板', 'panel.checked': '测试面板连接',
   'panel.synced': '同步面板资源', 'settings.updated': '修改系统设置',
+  'mail.test': '发送测试邮件', 'mail.template': '修改邮件模板', 'account.password_reset': '通过邮箱重置密码',
+  'account.email_verified': '验证账号邮箱', 'notification.preferences': '修改通知偏好',
   'admin.created': '创建管理员',
   'user.disabled': '禁用用户', 'user.enabled': '启用用户',
   'user.support_granted': '授予客服权限', 'user.support_revoked': '撤销客服权限',

@@ -70,6 +70,15 @@ export function deliveryName(item: {autoDelivery?: boolean; xuiDelivery?: boolea
   return item.autoDelivery ? '3X-UI 自动交付' : item.xuiDelivery ? '真实测试交付' : '本地交付'
 }
 
+const checkLabels: Record<NonNullable<Order['paymentCheck']>['state'], string> = {
+  pending: '等待首次查单', checking: '正在查单', unconfirmed: '暂未确认付款',
+  retrying: '查单异常，等待重试', attention: '查单异常，待人工核实', finished: '查单结束，未确认付款',
+}
+
+export function paymentCheckText(check: NonNullable<Order['paymentCheck']>) {
+  return Object.hasOwn(checkLabels, check.state) ? checkLabels[check.state] : '查单状态待确认'
+}
+
 export function orderSource(order: Pick<Order, 'gifted' | 'legacyPayment' | 'alipayAttempt' | 'stripeAttempt' | 'epusdtAttempt' | 'paymentLive'>) {
   if (order.gifted) return '管理员赠送'
   if (order.legacyPayment) return '历史模拟订单'

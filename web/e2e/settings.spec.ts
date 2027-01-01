@@ -35,6 +35,7 @@ test('保存站点、下单、SMTP 和注册设置，处理版本冲突并拒绝
       database: 'sqlite', users: 0, disabledUsers: 0, orders: 0, paidOrders: 0, revenueMinor: '0',
       activeSubscriptions: 0, attentionOrders: 0, activePlans: 0,
     }})
+    if (path === '/api/admin/mail') return route.fulfill({json: {templates: [], deliveries: []}})
     if (path !== '/api/admin/settings') return route.fulfill({json: []})
     if (request.method() === 'POST') {
       posts++

@@ -188,6 +188,14 @@ func TestStripeCheckoutAndDelivery(t *testing.T) {
 		require.NoError(t, pool.QueryRowContext(t.Context(),
 			"SELECT request_id FROM stripe_attempts WHERE order_id=$1 AND session_id IS NULL AND revision=2", o.ID).Scan(&requestID))
 		require.NotEmpty(t, requestID)
+		// An idempotency key alone cannot be used to query a checkout session.
+		adminOrder := func() contract.Order {
+			t.Helper()
+			list := fetch[[]contract.Order](t, f.admin, "GET", "/api/admin/orders", nil)
+			require.Len(t, list, 1)
+			return list[0]
+		}
+		require.Nil(t, adminOrder().PaymentCheck)
 		checkoutConflict(t, f, o)
 		f.admin.request(t, "POST", grantPath(o.ID), grantInput(grantReason, false), 409)
 		f.owner.request(t, "POST", check, nil, 409)
@@ -207,6 +215,10 @@ func TestStripeCheckoutAndDelivery(t *testing.T) {
 		require.True(t, reopened.URL != nil && *reopened.URL == *target.URL)
 		o.StripeAttempt = new(true)
 		require.Equal(t, o, fetch[contract.Order](t, f.owner, "GET", path, nil))
+		checking := adminOrder().PaymentCheck
+		require.NotNil(t, checking)
+		require.Equal(t, contract.CheckPending, checking.State)
+		require.NotNil(t, checking.NextAt)
 		other.request(t, "POST", check, nil, 404)
 
 		pending := g.sessionBody(o, "complete", "unpaid")

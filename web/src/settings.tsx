@@ -13,6 +13,7 @@ import {
   type AdminSettings, type SiteSettings, type UpdateSettingsRequest, type User,
 } from './api/admin'
 import { settingsDefaults, settingsInput, type SettingsForm } from './settings-input'
+import { MailCenter, TestMail } from './mail-center'
 import { Button, Failure, Loader, Notice, SiteLogo } from './ui'
 import './settings.css'
 
@@ -22,6 +23,7 @@ export function Settings({user}: {user: User}) {
   return <>
     {error && <Failure error={error} retry={refetch}/>}
     <SettingsEditor user={user} current={data} loading={isFetching} reload={async () => (await refetch()).data}/>
+    {user.role === 'admin' && <MailCenter user={user}/>}
   </>
 }
 
@@ -40,6 +42,9 @@ function SettingsEditor({user, current, loading, reload}: {
   const changed = Object.keys(dirtyFields).some(key => key !== 'reason')
   const stale = conflict || saved.revision !== current.revision
   const clear = useWatch({control, name: 'smtp.clearPassword'})
+  const smtp = useWatch({control, name: 'smtp.enabled'})
+  const verify = useWatch({control, name: 'verifyRegistration'})
+  const recovery = useWatch({control, name: 'passwordRecovery'})
   const registration = useWatch({control, name: 'registrationEnabled'})
   const paused = useWatch({control, name: 'orderingPaused'})
   const smtpErrors = errors.smtp
@@ -51,8 +56,9 @@ function SettingsEditor({user, current, loading, reload}: {
   }
   const applySettings = async (next: AdminSettings) => {
     await query.cancelQueries({queryKey: ['site']})
-    const {siteName, logoUrl, registrationEnabled, orderingPaused = false} = next
-    query.setQueryData<SiteSettings>(['site'], {siteName, logoUrl, registrationEnabled, orderingPaused})
+    const {siteName, logoUrl, registrationEnabled, orderingPaused = false, verifyRegistration, passwordRecovery} = next
+    query.setQueryData<SiteSettings>(['site'], site => ({...site, siteName, logoUrl, registrationEnabled,
+      orderingPaused, verifyRegistration, passwordRecovery}))
     restore(next)
   }
   const submit = handleSubmit(async body => {
@@ -65,6 +71,7 @@ function SettingsEditor({user, current, loading, reload}: {
       if (query.getQueryData<User>(['me'])?.id !== user.id) return
       query.setQueryData(key, next)
       void query.invalidateQueries({queryKey: ['admin', user.id, 'audit']})
+      void query.invalidateQueries({queryKey: ['admin', user.id, 'mail']})
       await applySettings(next)
       setSuccess(true)
     } catch (e) {
@@ -98,6 +105,18 @@ function SettingsEditor({user, current, loading, reload}: {
               <input type="checkbox" role="switch" {...register('registrationEnabled')}/>
             </label>
             <p>{registration ? '访客可以使用邮箱创建账号。' : '仅限已有账号登录。'}</p>
+            <div className="mail-switches">
+              <label className="settings-switch">注册邮箱验证码
+                <input type="checkbox" role="switch" {...register('verifyRegistration')}
+                  aria-describedby="mail-help" disabled={!smtp && !verify}/>
+              </label>
+              <label className="settings-switch">邮箱找回密码
+                <input type="checkbox" role="switch" {...register('passwordRecovery')}
+                  aria-describedby="mail-help recovery-help" disabled={!smtp && !recovery}/>
+              </label>
+            </div>
+            <p id="recovery-help">密码找回也适用于已有用户和客服，不适用于管理员。启用前请先核实历史账号的邮箱归属。</p>
+            <p id="mail-help">{smtp ? '仅对用户中心生效。建议先确认测试邮件能够送达。' : '使用邮箱验证或找回密码需启用 SMTP。'}</p>
           </div>
           <div className="registration-option">
             <label className="settings-switch">暂停下单
@@ -119,7 +138,7 @@ function SettingsEditor({user, current, loading, reload}: {
           </label>
         </header>
         <div className="settings-body">
-          <p>当前版本仅保存 SMTP 配置，不会发送邮件。</p>
+          {smtpErrors?.enabled && !smtp && (verify || recovery) && <Notice warn>{smtpErrors.enabled.message}</Notice>}
           <div className="settings-pair server-address">
             <div className="field">
               <label htmlFor="smtp-host">SMTP 主机</label>
@@ -167,6 +186,8 @@ function SettingsEditor({user, current, loading, reload}: {
               </label>}
             </div>
           </div>
+          {user.role === 'admin' && <TestMail user={user} revision={saved.revision}
+            disabled={!saved.smtp.enabled || stale || changed || isSubmitting} needsSave={changed}/>}
         </div>
       </section>
     </fieldset>

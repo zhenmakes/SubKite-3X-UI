@@ -80,7 +80,11 @@ func (a *API) respondOrder(w http.ResponseWriter, r *http.Request, o store.Order
 		return
 	}
 	p, err := a.q.OrderPayment(r.Context(), o.ID)
-	respond(w, orderDTO(o, p.Provider, p.PaymentLive, p.TargetEnvironment), err)
+	row := orderDTO(o, p.Provider, p.PaymentLive, p.TargetEnvironment)
+	if p.RefundState != "" {
+		row.RefundState = &p.RefundState
+	}
+	respond(w, row, err)
 }
 func (a *API) ListPlans(w http.ResponseWriter, r *http.Request) {
 	plans, e := a.catalog(r.Context(), false)
@@ -91,6 +95,25 @@ func (a *API) ListPlans(w http.ResponseWriter, r *http.Request) {
 	}
 	respond(w, out, e)
 }
+
+func adminPaymentCheck(record store.ListOrdersRow) *contract.PaymentCheck {
+	o := record.Order
+	state := contract.PaymentCheckState(record.CheckState)
+	if !state.Valid() || o.PaidAt.Valid || o.GrantedAt.Valid || o.LegacyPayment ||
+		o.ReviewPending != 0 || o.ReviewReturned != 0 || o.SubscriptionID.Valid {
+		return nil
+	}
+	check := &contract.PaymentCheck{State: state, Attempts: int(record.CheckAttempts)}
+	if record.CheckLastAt > 0 {
+		check.LastAt = new(date(time.Unix(record.CheckLastAt, 0)))
+	}
+	// During a query, next_at holds a worker lease, not a scheduled check.
+	if record.CheckNextAt > 0 && state != contract.CheckRunning {
+		check.NextAt = new(date(time.Unix(record.CheckNextAt, 0)))
+	}
+	return check
+}
+
 func (a *API) listOrders(w http.ResponseWriter, r *http.Request, admin bool) {
 	u := viewer(r)
 	records, e := a.q.ListOrders(r.Context(), store.ListOrdersParams{OwnerID: u.ID, IsAdmin: admin && u.Role == "admin"})
@@ -102,8 +125,12 @@ func (a *API) listOrders(w http.ResponseWriter, r *http.Request, admin bool) {
 	for _, record := range records {
 		o := record.Order
 		row := orderDTO(o, record.Provider, record.PaymentLive, record.TargetEnvironment)
+		if record.RefundState != "" {
+			row.RefundState = &record.RefundState
+		}
 		if admin && u.Role == "admin" {
 			row.OwnerID = &o.OwnerID
+			row.PaymentCheck = adminPaymentCheck(record)
 			if row.Status == "pending" && o.Kind != "purchase" {
 				row.SubscriptionID = o.TargetID
 			}

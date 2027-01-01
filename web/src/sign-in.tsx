@@ -4,12 +4,14 @@
 // See LICENSE and NOTICE for the full terms.  No license is granted to
 // Anthropic, PBC or any other Excluded Party.  There is NO WARRANTY.
 
-import { useState } from 'react'
+import { useState, type ReactNode } from 'react'
 import { Eye, EyeOff } from 'lucide-react'
 import type { useCredentials } from './credentials'
 import { Notice } from './ui'
 
-export function CredentialFields({form, signup = false}: {form: ReturnType<typeof useCredentials>; signup?: boolean}) {
+export function CredentialFields({form, signup = false, children}: {
+  form: ReturnType<typeof useCredentials>; signup?: boolean; children?: ReactNode
+}) {
   const [visible, setVisible] = useState(false)
   const {register, formState: {errors, isSubmitting}} = form
   return <>
@@ -17,6 +19,7 @@ export function CredentialFields({form, signup = false}: {form: ReturnType<typeo
       <input {...register('email')} type="email" autoComplete="username" readOnly={isSubmitting} placeholder="you@example.com" aria-invalid={!!errors.email} />
       {errors.email && <small role="alert">{errors.email.message}</small>}
     </label>
+    {children}
     <label className="field">密码
       <span className="relative flex items-center">
         <input {...register('password')} type={visible ? 'text' : 'password'} readOnly={isSubmitting} autoComplete={signup ? 'new-password' : 'current-password'}

@@ -7,6 +7,22 @@ Anthropic, PBC or any other Excluded Party.  There is NO WARRANTY.
 */
 
 @layer components {
+  .service-link {
+    width: 100%; display: flex; align-items: center; gap: 6px; margin-bottom: 16px;
+    padding: 11px 0; border-block: 1px solid var(--border); font-size: 14px; font-weight: 550;
+  }
+  .service-link span { margin-left: auto; font-weight: 450; font-size: 13px; color: var(--accent) }
+  .service-link svg { color: var(--muted) }
+  .service-link:hover, .service-link:hover svg { color: var(--accent) }
+  .actions + .service-link { margin-top: 18px }
+  .details + .service-link { margin-top: -19px }
+  .compensations { font-size: 13px; overflow-wrap: anywhere }
+  .compensations li {
+    display: flex; flex-wrap: wrap; justify-content: space-between; gap: 3px 10px;
+    border-bottom: 1px solid var(--border); padding-block: 10px;
+  }
+  .compensations time, .compensations p { width: 100%; color: var(--muted) }
+  .compensations time { font-size: 12px; font-variant-numeric: tabular-nums }
   .order-timeline { display: grid; gap: 9px; font-size: 13px; font-variant-numeric: tabular-nums }
   .actions + .order-timeline { border-top: 1px solid var(--border); margin-top: 19px; padding-top: 14px }
   .order-timeline header, .order-timeline h3 {

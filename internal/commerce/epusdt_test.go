@@ -138,6 +138,9 @@ func exerciseEpusdt(t *testing.T, s *Service, admin string, o store.Order, cance
 	_, err = valid()
 	require.ErrorIs(t, err, ErrPaymentQuery)
 	ticket, err := checkout()
+	// A public EPUSDT lookup cannot authorize settlement. There must be no
+	// background task even when a complete quote was saved.
+	count(t, s, "payment_checks", 0)
 	if cancel {
 		require.ErrorIs(t, err, ErrConflict)
 		require.Empty(t, ticket.URL)

@@ -5,10 +5,18 @@
 // Anthropic, PBC or any other Excluded Party.  There is NO WARRANTY.
 
 import { describe, expect, it } from 'vitest'
-import { canGrant, dateTime, formatGB, fullLink, money, orderSource, usage } from './domain'
+import { canGrant, dateTime, formatGB, fullLink, money, orderSource, paymentCheckText, usage } from './domain'
 import { credentials, setupCredentials } from './credentials'
 
 describe('权益与成交显示', () => {
+  it('查单结果区分待重试、人工核实和查单结束，均不代表已收款', () => {
+    expect(paymentCheckText({state: 'pending', attempts: 0})).toBe('等待首次查单')
+    expect(paymentCheckText({state: 'checking', attempts: 1})).toBe('正在查单')
+    expect(paymentCheckText({state: 'unconfirmed', attempts: 1})).toBe('暂未确认付款')
+    expect(paymentCheckText({state: 'retrying', attempts: 2})).toContain('等待重试')
+    expect(paymentCheckText({state: 'attention', attempts: 3})).toContain('待人工核实')
+    expect(paymentCheckText({state: 'finished', attempts: 4})).toContain('未确认付款')
+  })
   it('只可对待处理订单赠送权益，原测试订阅需要主控可用', () => {
     const order = {status: 'pending', ownerId: 'owner', reviewPending: 0}
     expect(canGrant(order)).toBe(true)

@@ -109,7 +109,7 @@ func servesPath(path string, staff bool) bool {
 		return true
 	case "/api/setup":
 		return staff
-	case "/api/auth/register", "/api/plans":
+	case "/api/auth/register", "/api/auth/email-code", "/api/auth/reset-password", "/api/plans":
 		return !staff
 	}
 	if strings.HasPrefix(path, "/api/me/") {
@@ -150,7 +150,7 @@ func (a *API) protect(pattern string, next http.Handler) http.Handler {
 			}
 		}
 		switch pattern {
-		case "/api/plans", "/api/site", "/api/setup", "/api/auth/login", "/api/auth/register":
+		case "/api/plans", "/api/site", "/api/setup", "/api/auth/login", "/api/auth/register", "/api/auth/email-code", "/api/auth/reset-password":
 		default:
 			user, err := a.auth.Current(r)
 			if err != nil {
@@ -185,6 +185,10 @@ func problem(w http.ResponseWriter, status int, code, msg string) {
 }
 func fail(w http.ResponseWriter, err error) {
 	switch {
+	case errors.Is(err, auth.ErrCodeInvalid):
+		problem(w, 400, "invalid_code", "验证码不正确或已失效，请检查邮箱或重新获取")
+	case errors.Is(err, auth.ErrEmailDisabled):
+		problem(w, 403, "email_disabled", "该邮件功能暂未开放，请刷新后重试")
 	case errors.Is(err, auth.ErrRegistrationClosed):
 		problem(w, 403, "registration_closed", "本站已关闭注册，已有账号仍可登录")
 	case errors.Is(err, auth.ErrInvalid):
@@ -251,11 +255,19 @@ func (a *API) Register(w http.ResponseWriter, r *http.Request) {
 		problem(w, 403, "setup_required", "请先完成首次安装")
 		return
 	}
-	var body contract.Credentials
+	var body contract.RegistrationRequest
 	if !readJSON(w, r, &body) {
 		return
 	}
-	user, e := a.auth.Register(w, r, body.Email, body.Password)
+	if body.Password == nil {
+		fail(w, auth.ErrInvalid)
+		return
+	}
+	code := ""
+	if body.Code != nil {
+		code = *body.Code
+	}
+	user, e := a.auth.RegisterWithCode(w, r, body.Email, *body.Password, code, a.appSecret)
 	respond(w, user, e)
 }
 func (a *API) Login(w http.ResponseWriter, r *http.Request) {

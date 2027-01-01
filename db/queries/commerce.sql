@@ -5,9 +5,18 @@ SELECT * FROM plans WHERE id=$1 AND active;
 -- name: ListOrders :many
 SELECT sqlc.embed(orders), CAST(COALESCE(p.provider,'') AS text) AS provider,
        CAST(COALESCE(NOT p.sandbox,false) AS boolean) AS payment_live,
-       CAST(CASE WHEN t.sandbox THEN 'sandbox' WHEN NOT t.sandbox THEN 'live' ELSE '' END AS text) AS target_environment
+       CAST(CASE WHEN t.sandbox THEN 'sandbox' WHEN NOT t.sandbox THEN 'live' ELSE '' END AS text) AS target_environment,
+       CAST(COALESCE(c.state,'') AS text) AS check_state,
+       CAST(COALESCE(c.attempts,0) AS integer) AS check_attempts,
+       CAST(COALESCE(c.last_at,0) AS bigint) AS check_last_at,
+       CAST(COALESCE(c.next_at,0) AS bigint) AS check_next_at,
+       CAST(COALESCE(r.state,'') AS text) AS refund_state
 FROM orders
+LEFT JOIN order_refunds r ON r.order_id=orders.id
 LEFT JOIN payment_sources p ON p.order_id=orders.id
+LEFT JOIN payment_checks c ON c.order_id=orders.id AND CAST(sqlc.arg(is_admin) AS boolean)
+    AND (p.provider='alipay' OR (p.provider='stripe' AND EXISTS (
+        SELECT 1 FROM stripe_attempts a WHERE a.order_id=orders.id AND a.session_id<>'')))
 LEFT JOIN entitlements e ON e.subscription_id=orders.target_id AND e.version=1
 LEFT JOIN payment_sources t ON t.order_id=e.order_id
 WHERE CAST(sqlc.arg(is_admin) AS boolean) OR orders.owner_id=sqlc.arg(owner_id)
@@ -15,8 +24,10 @@ ORDER BY orders.created_at DESC;
 -- name: OrderPayment :one
 SELECT CAST(COALESCE(p.provider,'') AS text) AS provider,
        CAST(COALESCE(NOT p.sandbox,false) AS boolean) AS payment_live,
+       CAST(COALESCE(r.state,'') AS text) AS refund_state,
        CAST(CASE WHEN t.sandbox THEN 'sandbox' WHEN NOT t.sandbox THEN 'live' ELSE '' END AS text) AS target_environment
 FROM orders
+LEFT JOIN order_refunds r ON r.order_id=orders.id
 LEFT JOIN payment_sources p ON p.order_id=orders.id
 LEFT JOIN entitlements e ON e.subscription_id=orders.target_id AND e.version=1
 LEFT JOIN payment_sources t ON t.order_id=e.order_id

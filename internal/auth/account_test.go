@@ -60,7 +60,11 @@ func signInBrowser(t *testing.T, s *Service, email string, register bool) (User,
 	r := httptest.NewRequest(http.MethodPost, "/", nil)
 	r.Header.Set("User-Agent", testAgent)
 	w := httptest.NewRecorder()
-	user, err := s.signIn(w, r, email, oldPassword, register)
+	signIn := s.Login
+	if register {
+		signIn = s.Register
+	}
+	user, err := signIn(w, r, email, oldPassword)
 	require.NoError(t, err)
 	return user, browserCookie(t, s, w)
 }

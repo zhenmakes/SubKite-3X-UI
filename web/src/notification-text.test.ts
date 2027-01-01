@@ -9,6 +9,18 @@ import { isDelivering, isRetryable, statusText } from './domain'
 import { notificationText } from './notification-text'
 
 describe('站内通知', () => {
+  it('到期和额度阈值明确显示，且可直接定位订阅', () => {
+    for (const days of [7, 3, 1]) {
+      expect(notificationText('subscription.expiry_' + days)).toMatchObject({
+        title: '订阅将在 ' + days + ' 天内到期', resource: 'subscription', tone: 'attention',
+      })
+    }
+    for (const n of [80, 90]) {
+      expect(notificationText('subscription.usage_' + n)).toMatchObject({
+        title: '流量使用已达 ' + n + '%', resource: 'subscription', tone: 'attention',
+      })
+    }
+  })
   it('赠送通知指向订单，明确免费且仍需交付', () => {
     const grant = notificationText('order.granted')
     expect(grant).toMatchObject({title: '管理员已赠送权益', resource: 'order', tone: 'success'})

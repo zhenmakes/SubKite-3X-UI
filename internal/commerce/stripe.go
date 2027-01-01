@@ -152,6 +152,13 @@ func (s *Service) checkoutStripe(ctx context.Context, id, owner string, live boo
 		} else if n != 1 {
 			return ErrConflict
 		}
+		// The redirect can go stale while the session is being created. A
+		// known session still needs reconciliation even after cancellation.
+		if !o.PaidAt.Valid && !o.GrantedAt.Valid {
+			if err = schedulePaymentCheck(ctx, tx, o); err != nil {
+				return err
+			}
+		}
 		cfg, err := payments.StripeLatest(ctx, tx)
 		if err != nil {
 			return err

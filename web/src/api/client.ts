@@ -9,6 +9,7 @@ import createClient from 'openapi-fetch'
 import type { paths, components } from './schema'
 import { isDelivering, sessionRefreshDelay } from '../domain'
 import { adminEntry } from '../entry'
+import { blocksDelivery } from '../after-sales'
 
 export type Model = components['schemas']
 export type SetupStatus = Model['SetupStatus']
@@ -79,7 +80,9 @@ export async function unwrap<T>(call: Promise<Result<T>>): Promise<NonNullable<T
       if (result.response.url.endsWith('/context')) throw new Error('关联记录不存在或当前账户无权查看进度。')
       throw new TicketUnavailable('工单不存在或当前账户无权访问。')
     }
-    if (problem?.code === 'registration_closed' || problem?.code === 'ordering_paused') void query.invalidateQueries({queryKey: ['site']})
+    if (problem && ['registration_closed', 'ordering_paused', 'email_disabled', 'invalid_code'].includes(problem.code)) {
+      void query.invalidateQueries({queryKey: ['site']})
+    }
     throw new Error(problem?.message || '操作未完成，请稍后重试。')
   }
   return result.data
@@ -215,8 +218,9 @@ export function useOrders(user: User) {
     queryFn: ({signal}) => adminEntry ? unwrap(api.GET('/api/admin/orders', {signal})) : unwrap(api.GET('/api/orders', {signal})),
     refetchInterval: q => {
       const rows = q.state.data
-      if (rows?.some(o => isDelivering(o.status))) return 2500
+      if (rows?.some(o => isDelivering(o.status) && !blocksDelivery(o.refundState))) return 2500
       if (rows?.some(o => o.status === 'pending')) return 10_000
+      if (rows?.some(o => blocksDelivery(o.refundState) && o.refundState !== 'refunded')) return 15_000
       // Keep the staff list current even when it opened before the first order.
       return adminEntry ? 30_000 : false
     },
@@ -227,7 +231,7 @@ export function useOrderEvents(user: User, order: Order) {
   return useInfiniteQuery({
     // Reload the latest page when payment, delivery or review status changes.
     queryKey: ['order-events', user.id, adminEntry, order.id, order.status, order.alipayAttempt, order.stripeAttempt,
-      order.epusdtAttempt, order.reviewPending, order.reviewReturned],
+      order.epusdtAttempt, order.reviewPending, order.reviewReturned, order.refundState],
     enabled: !adminEntry || user.role === 'admin',
     initialPageParam: '',
     queryFn: ({pageParam, signal}) => {
@@ -252,6 +256,7 @@ export function useOrder(user: User, id: string) {
         const untilExpiry = Math.max(1000, Date.parse(order.payBefore) - Date.now() + 500)
         return Math.min(5000, untilExpiry)
       }
+      if (blocksDelivery(order.refundState)) return order.refundState === 'refunded' ? false : 15_000
       return isDelivering(order.status) ? 2000 : false
     },
     staleTime: 0,

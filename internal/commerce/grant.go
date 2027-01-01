@@ -109,6 +109,11 @@ func (s *Service) increaseExpiry(ctx context.Context, tx *sql.Tx, q lockedQuerie
 			return sql.NullTime{}, ErrDisabled
 		}
 		expiry := monthBoundary(target.CycleAnchorAt.Time, int(target.TermMonths)+int(o.Months))
+		var bonus int
+		if err = tx.QueryRowContext(ctx, "SELECT COALESCE(SUM(days),0) FROM compensations WHERE subscription_id=$1 AND applied", target.ID).Scan(&bonus); err != nil {
+			return sql.NullTime{}, err
+		}
+		expiry = expiry.AddDate(0, 0, bonus)
 		if expiry.Year() > 9999 || !expiry.After(target.ExpiresAt.Time) {
 			return sql.NullTime{}, ErrDisabled
 		}

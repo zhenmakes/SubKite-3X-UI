@@ -35,7 +35,7 @@ func cycleIndex(anchor, now time.Time) int {
 }
 
 func resetDue(sub store.Subscription, now time.Time) bool {
-	return sub.MonthlyQuotaBytes > 0 && sub.NextResetAt.Valid && !sub.NextResetAt.Time.After(now) &&
+	return !sub.RefundHold && sub.MonthlyQuotaBytes > 0 && sub.NextResetAt.Valid && !sub.NextResetAt.Time.After(now) &&
 		sub.ExpiresAt.Valid && now.Before(sub.ExpiresAt.Time)
 }
 
@@ -51,7 +51,9 @@ func (s *Service) resetQuota(ctx context.Context, tx *sql.Tx, sub *store.Subscri
 		return ErrConflict
 	}
 	next := monthBoundary(sub.CycleAnchorAt.Time, cycleIndex(sub.CycleAnchorAt.Time, now)+1)
-	if !next.After(sub.NextResetAt.Time) || next.After(sub.ExpiresAt.Time) {
+	// A time compensation can extend service past the original final
+	// boundary. Keep the monthly cadence independent of the exact end date.
+	if !next.After(sub.NextResetAt.Time) {
 		return ErrConflict
 	}
 	quota := sub.UsedBytes + sub.MonthlyQuotaBytes
@@ -124,7 +126,7 @@ func (s *Service) RunMaintenance(ctx context.Context) {
 func (s *Service) resetLocalBatch(ctx context.Context, now time.Time, after string) (string, error) {
 	const size = 64
 	rows, err := s.pool.QueryContext(ctx, `SELECT id FROM subscriptions WHERE monthly_quota_bytes>0
-		AND NOT xui_delivery AND delivered_version=version AND next_reset_at<=$1 AND expires_at>$1
+		AND NOT xui_delivery AND NOT refund_hold AND delivered_version=version AND next_reset_at<=$1 AND expires_at>$1
 		AND id>$2 ORDER BY id LIMIT $3`, now.UTC(), after, size)
 	if err != nil {
 		return "", err

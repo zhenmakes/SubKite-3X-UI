@@ -31,3 +31,23 @@ func sealPassword(secret []byte, p store.SaveSettingsParams, password string) ([
 	}
 	return box.Seal(nil, nil, []byte(password), passwordContext(p)), nil
 }
+
+// OpenSMTPPassword authenticates the saved connection details before the
+// transport uses them. Anonymous SMTP has no credential to decrypt.
+func OpenSMTPPassword(secret []byte, site store.SiteSetting) ([]byte, error) {
+	if !site.SmtpEnabled || !validHost(site.SmtpHost) || site.SmtpPort < 1 || site.SmtpPort > 65535 ||
+		!validSender(site.SmtpFromAddress) || !validText(site.SmtpUsername, 254) ||
+		(site.SmtpUsername == "") != (len(site.SmtpPassword) == 0) {
+		return nil, Invalid("请核对邮件服务配置")
+	}
+	if site.SmtpUsername == "" {
+		return nil, nil
+	}
+	box, err := passwordCipher(secret)
+	if err != nil {
+		return nil, err
+	}
+	params := store.SaveSettingsParams{SmtpHost: site.SmtpHost, SmtpPort: site.SmtpPort,
+		SmtpTlsMode: site.SmtpTlsMode, SmtpUsername: site.SmtpUsername}
+	return box.Open(nil, nil, site.SmtpPassword, passwordContext(params))
+}
